@@ -16,3 +16,6 @@ cc "${flags[@]}" src/trakt.c src/metaep.c tests/stub_fichameta.c src/js.c src/me
 for mode in current missing stale; do
   TRAKT_META="$mode" "$dir/teste" | grep -E 'trakt-cw-vistas|PASS'
 done
+for pausa in old new; do
+  TRAKT_PAUSA="$pausa" "$dir/teste" | grep -E 'trakt-cw-vistas|PASS'
+done
