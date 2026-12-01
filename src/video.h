@@ -515,13 +515,18 @@ static inline float video_legenda_opacidade(const VideoLegendaEstilo *e) {
   return leg_opacidade_alpha(e ? e->opacidade : 0);
 }
 
-#define VIDEO_LEG_NCORES 6
+// Text colours (VideoLegendaEstilo.cor): White, Yellow, Green, Blue, Red,
+// Black, Light gray (#D0D0D0). New colours go LAST: the saved index of the
+// others must keep its colour.
+#define VIDEO_LEG_NCORES 7
+#define VIDEO_LEG_COR_PRETO 5          // Black in the text colours
+#define VIDEO_LEG_NCORES_BORDA 6       // border colours (corBorda), below
 // A borda tem preto puro como padrao; as demais amostras usam a paleta do texto.
 static inline unsigned video_legenda_borda_rgb(int indice) {
-  static const unsigned cores[VIDEO_LEG_NCORES] = {
+  static const unsigned cores[VIDEO_LEG_NCORES_BORDA] = {
     0x000000u, 0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u
   };
-  return cores[indice >= 0 && indice < VIDEO_LEG_NCORES ? indice : 0];
+  return cores[indice >= 0 && indice < VIDEO_LEG_NCORES_BORDA ? indice : 0];
 }
 // Nomes que o uMS aceita em charColor. Expostos porque a folha desenha os
 // rotulos e precisa da mesma ordem.

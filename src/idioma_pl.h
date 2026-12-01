@@ -1358,6 +1358,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "Kino (domyślnie): grafika i logo tytułu zostają na ekranie, aż wideo ruszy. Szczegółowy: źródło, dodatek i każdy krok otwierania. W trybie Kino przycisk W górę lub W dół pokazuje szczegóły. Tylko na tym telewizorze."),
   T("Cinema, legendas e perfis.", "Kino, napisy i profile."),
   T("Cinza", "Szary"),
+  T("Cinza claro", "Jasnoszary"),
   T("Cinza escuro", "Ciemnoszary"),
   T("Claro", "Jasny"),
   T("Claros", "Jasne"),

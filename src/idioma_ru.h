@@ -1357,6 +1357,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "Кино (по умолчанию): арт и логотип названия остаются на экране, пока не начнётся видео. Подробно: источник, дополнение и каждый шаг открытия. В режиме Кино кнопка Вверх или Вниз показывает детали. Только на этом телевизоре."),
   T("Cinema, legendas e perfis.", "Кино, субтитры и профили."),
   T("Cinza", "Серый"),
+  T("Cinza claro", "Светло-серый"),
   T("Cinza escuro", "Тёмно-серый"),
   T("Claro", "Светлый"),
   T("Claros", "Светлые"),

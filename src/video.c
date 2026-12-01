@@ -295,11 +295,12 @@ int video_dts_legenda_desenhar(double seconds, int delay, float x, float y,
 // FORA do #if do aparelho: a folha de faixas desenha os rotulos tambem no Mac,
 // onde o resto do modulo e stub. Deixa-los no lado da TV quebrava a ligacao da
 // build de desenvolvimento — que e onde a interface e conferida.
+// Light gray has no proven uMS name: subtitles the TV draws itself get white.
 const char *const VIDEO_LEG_CORES[VIDEO_LEG_NCORES] = {
-  "white", "yellow", "green", "blue", "red", "black"
+  "white", "yellow", "green", "blue", "red", "black", "white"
 };
 const char *const VIDEO_LEG_CORES_PT[VIDEO_LEG_NCORES] = {
-  "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto"
+  "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto", "Cinza claro"
 };
 
 static int extensaoLegenda(const char *ini, const char *fim) {
@@ -6144,7 +6145,7 @@ static void aplicarEstilo(void) {
     chamar("setSubtitleCharacterEdge", b, soLog);
     static const char *const colors[] = {"black", "white", "yellow", "green", "blue", "red"};
     int c = estilo.corBorda;
-    if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+    if (c < 0 || c >= VIDEO_LEG_NCORES_BORDA) c = 0;
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charEdgeColor\":\"%s\"}", midia, colors[c]);
     chamar("setSubtitleCharacterEdgeColor", b, soLog); }
   if (estilo.atrasoMs) {

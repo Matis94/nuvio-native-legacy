@@ -1526,7 +1526,7 @@ static void prefsLer(void) {
     else if (!strcmp(chave, "leg_borda")   && v >= 0 && v <= 3)  legEstilo.borda = v;
     else if (!strcmp(chave, "leg_atraso")  && v >= -LEG_ATRASO_MANUAL_MAX && v <= LEG_ATRASO_MANUAL_MAX) { legEstilo.atrasoMs = v; temAtraso = 1; }
     else if (!strcmp(chave, "leg_atraso_sinal") && v == 1) sinalNovo = 1;
-    else if (!strcmp(chave, "leg_cor_borda") && v >= -1 && v < VIDEO_LEG_NCORES) legEstilo.corBorda = v;
+    else if (!strcmp(chave, "leg_cor_borda") && v >= -1 && v < VIDEO_LEG_NCORES_BORDA) legEstilo.corBorda = v;
     else if (!strcmp(chave, "leg_cor_borda_explicita") && v == 1) bordaExplicita = 1;
     else if (!strcmp(chave, "leg_opacidade") && v >= 0 && v < LEG_OPAC_N) legEstilo.opacidade = v;
     else if (!strcmp(chave, "leg_familia") && v >= 0 && v < TXT_FAMILIA_N) legEstilo.familia = v;
@@ -1588,7 +1588,7 @@ const VideoLegendaEstilo *player_leg_estilo_padrao(void) {
 static int estiloPreparar(const VideoLegendaEstilo *estilo, int tocou) {
   if (!estilo || estilo->tamanho < TXT_LEG_PCT_MIN || estilo->tamanho > TXT_LEG_PCT_MAX ||
       estilo->tamanho % 10 || estilo->cor < 0 || estilo->cor >= VIDEO_LEG_NCORES ||
-      estilo->corBorda < -1 || estilo->corBorda >= VIDEO_LEG_NCORES ||
+      estilo->corBorda < -1 || estilo->corBorda >= VIDEO_LEG_NCORES_BORDA ||
       estilo->familia < 0 || estilo->familia >= TXT_FAMILIA_N ||
       estilo->fundo < 0 || estilo->fundo > 4 || estilo->posicao < 0 || estilo->posicao > 7 ||
       estilo->borda < 0 || estilo->borda > 3 || estilo->opacidade < 0 || estilo->opacidade >= LEG_OPAC_N ||
@@ -6181,7 +6181,7 @@ static const char *rotuloBotao(int i) {
 
 static void corLegenda(int i,int *r,int *g,int *b){
   static const unsigned char c[VIDEO_LEG_NCORES][3]={
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
+    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18},{208,208,208}};
   if(i<0||i>=VIDEO_LEG_NCORES)i=0;*r=c[i][0];*g=c[i][1];*b=c[i][2];
 }
 

@@ -93,7 +93,7 @@ static float animTopo;
 // As cores das legendas, na ordem de VIDEO_LEG_CORES (a mesma de player.c).
 static void corLegenda(int i, int *r, int *g, int *b) {
   static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
+    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18},{208,208,208}};
   if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
   *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
 }
@@ -1012,8 +1012,8 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // a faixa que o player da TV desenha segue o peso do aparelho.
     case 8: snprintf(dst, tam, "%s", i18n(e->negrito ? "Ligado" : "Desligado")); break;
     case EST_COR_BORDA: {
-      int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES ? e->corBorda : 0;
-      snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_NCORES - 1]);
+      int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES_BORDA ? e->corBorda : 0;
+      snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_COR_PRETO]);
       break; }
 #if ASS_NOVO
     case EST_LIBASS: snprintf(dst, tam, "%s", i18n(assperf_get(AP_LIBASS) ? "Ligado" : "Desligado")); break;
@@ -1113,9 +1113,9 @@ static const EstSlider EST_SL[EST_TOTAL] = {
   // The second subtitle: steps through the choices of its setting (the value
   // shown is the setting's own text); Delay in ms like the main.
   [EST2_TAM] = { 0, 26, 1, 1, 1 }, [EST2_FONTE] = { 0, TXT_FAMILIA_N, 1, 1, 1 },
-  [EST2_COR] = { 0, 6, 1, 1, 1 }, [EST2_OPAC] = { 0, 10, 1, 1, 1 }, [EST2_FUNDO] = { 0, 5, 1, 1, 1 },
+  [EST2_COR] = { 0, VIDEO_LEG_NCORES, 1, 1, 1 }, [EST2_OPAC] = { 0, 10, 1, 1, 1 }, [EST2_FUNDO] = { 0, 5, 1, 1, 1 },
   [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 4, 1, 1, 1 },
-  [EST2_COR_BORDA] = { 0, VIDEO_LEG_NCORES, 1, 1, 1 }, [EST2_NEGRITO] = { 0, 2, 1, 1, 1 },
+  [EST2_COR_BORDA] = { 0, VIDEO_LEG_NCORES_BORDA, 1, 1, 1 }, [EST2_NEGRITO] = { 0, 2, 1, 1, 1 },
   [EST2_ATRASO] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },
 };
 static int estSlider(int i) { return i >= 0 && i < EST_TOTAL && EST_SL[i].max > EST_SL[i].min; }
@@ -1133,6 +1133,8 @@ static int ctlRep;         // repeticoes seguidas da tecla (aceleracao do slider
 static float ctlAnim;      // 0..1: grade -> controle (mola)
 static float ctlFrac;      // posicao mostrada do marcador (mola: segurar desliza)
 static float ctlAmostra[VIDEO_LEG_NCORES];   // 0..1: a amostra em foco cresce
+// Swatches of a palette control: text colours, or the (shorter) border ones.
+static int paletaN(int controle) { return controle == EST_COR_BORDA ? VIDEO_LEG_NCORES_BORDA : VIDEO_LEG_NCORES; }
 
 static int estLer(int i) {
   const VideoLegendaEstilo *e = player_leg_estilo();
@@ -1197,7 +1199,7 @@ static void estAbrir(int i) {
          : i == EST_FONTE ? player_leg_estilo()->familia : 0;
   if (i == EST_COR_BORDA) {
     unsigned rgb = ajustes_leg_borda_rgb(player_leg_estilo()->corBorda);
-    for (int c = 0; c < VIDEO_LEG_NCORES; c++)
+    for (int c = 0; c < VIDEO_LEG_NCORES_BORDA; c++)
       if (video_legenda_borda_rgb(c) == rgb) { ctlSub = c; break; }
   }
   if (estSlider(i)) ctlFrac = estFrac(i);
@@ -1754,7 +1756,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
 #endif
     if (ok) { if (t > 1) estEscolher(ctlSub); ctl = -1; return 1; }
     if (t == 1) { if (dx) estPasso(ctl, dx, rep); }
-    else if (t == 2) { if (dx) estEscolher((ctlSub + dx + VIDEO_LEG_NCORES) % VIDEO_LEG_NCORES); }
+    else if (t == 2) { int n = paletaN(ctl); if (dx) estEscolher((ctlSub + dx + n) % n); }
     else {   // fontes: 2 colunas, bundled followed by imported faces
       int n = ctlSub + dx + dy * 2;
       if (n >= 0 && n < TXT_FAMILIA_N + legfontes_n()) estEscolher(n);
@@ -3013,24 +3015,25 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
   }
 }
 
-static int paletaColunas(float largura) {
+static int paletaColunas(float largura, int n) {
   float min = estiloToqueMin();
-  return min > 0 && largura + .01f < VIDEO_LEG_NCORES * min ? 3 : VIDEO_LEG_NCORES;
+  return min > 0 && largura + .01f < n * min ? 3 : n;
 }
 static void paletaCtl(GfxRect r, float a, int ativo) {
-  float d = 56.0f, vao = 34.0f, tot = d * VIDEO_LEG_NCORES + vao * (VIDEO_LEG_NCORES - 1);
+  const int n = paletaN(ctlVis);
+  float d = 56.0f, vao = 34.0f, tot = d * n + vao * (n - 1);
   float x = r.x + (r.w - tot) * 0.5f, cy = r.y + r.h * 0.5f, ar, ag, ab;
-  int i, telefone = telefoneui_ativo(), cols = paletaColunas(r.w);
+  int i, telefone = telefoneui_ativo(), cols = paletaColunas(r.w, n);
   float cw = 0, ch = 0;
   if (telefone) {
-    int rows = (VIDEO_LEG_NCORES + cols - 1) / cols;
+    int rows = (n + cols - 1) / cols;
     cw = estiloToqueMin(); if (cw < d + vao) cw = d + vao;
     ch = (r.h - 6.0f * (rows - 1)) / rows;
     x = r.x + (r.w - cw * cols) * .5f;
   }
   ajustes_acento_marca(&ar, &ag, &ab);
   fundoCtl(r, a);
-  for (i = 0; i < VIDEO_LEG_NCORES; i++) {
+  for (i = 0; i < n; i++) {
     int cr, cg, cb;
     float s = ctlAmostra[i], dd = d * (1.0f + 0.16f * s);
     float ai = a * anim_clamp(ctlAnim * 1.7f - (float)i * 0.12f, 0.0f, 1.0f);
@@ -3106,7 +3109,7 @@ static void sincCtl(GfxRect r, float a, int ativo) {
 static void controleEstilo(int i, GfxRect g, float a, int ativo) {
   if (estTipo(i) == 3) { fontesCtl(g, a, ativo); return; }
   { GfxRect ra = { g.x, g.y, g.w, IL_EST_CEL_H }, rb = { g.x, g.y + IL_EST_CEL_H + 6.0f, g.w, IL_EST_CEL_H };
-    if (telefoneui_ativo() && estTipo(i) == 2 && paletaColunas(g.w) < VIDEO_LEG_NCORES)
+    if (telefoneui_ativo() && estTipo(i) == 2 && paletaColunas(g.w, paletaN(i)) < paletaN(i))
       rb.h = g.h - (rb.y - g.y);
     celulaEstilo(i, -1, ra, a, 0);                      // o item, com o valor ao vivo
     if (ativo) ponteiro_alvo(ra.x, ra.y, ra.w, ra.h, NULL, ponteiroFecharCtl, 0, 0);

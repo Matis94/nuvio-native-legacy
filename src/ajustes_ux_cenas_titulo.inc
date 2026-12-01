@@ -478,15 +478,15 @@ static void ajcT_forcada(int op) {
   ajcChaveCanto(k);
 }
 static void ajcT_leg2(int op) {
-  static const float COR[7][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
-                                   { 0.4f, 0.7f, 1 }, { 1, 0.35f, 0.3f }, { 0.1f, 0.1f, 0.1f } };
+  static const float COR[8][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
+                                   { 0.4f, 0.7f, 1 }, { 1, 0.35f, 0.3f }, { 0.1f, 0.1f, 0.1f }, { 0.82f, 0.82f, 0.82f } };
   static const float FUN[6] = { 0.45f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
   static const char *PCT[6] = { "=", "0", "25", "50", "75", "100" };
   static const char *L[3] = { "PT", "EN", "ES" };
   float p = ajc_onda(2.0f), junto = ajcValor(AJ_LEG2_POS), yb = 74 + (276 - 74) * junto, tam, lw;
-  int c = valor[AJ_LEG2_COR] >= 0 && valor[AJ_LEG2_COR] < 7 ? valor[AJ_LEG2_COR] : 0, i;
+  int c = valor[AJ_LEG2_COR] >= 0 && valor[AJ_LEG2_COR] < 8 ? valor[AJ_LEG2_COR] : 0, i;
   int vf = valor[AJ_LEG2_FUNDO] >= 0 && valor[AJ_LEG2_FUNDO] < 6 ? valor[AJ_LEG2_FUNDO] : 0;
-  int vb = valor[AJ_LEG2_BORDA] >= 0 && valor[AJ_LEG2_BORDA] < 4 ? valor[AJ_LEG2_BORDA] : 0;
+  int vb = valor[AJ_LEG2_BORDA] >= 0 && valor[AJ_LEG2_BORDA] < 5 ? valor[AJ_LEG2_BORDA] : 0;
   // Tamanho real da opcao (ajustes_leg2_tamanho): 0 = auto, 90% da principal;
   // senao o percentual escolhido (60..300), nao mais a tabela antiga de 7.
   int pct2 = ajustes_leg2_tamanho();

@@ -1358,6 +1358,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "سينما (الافتراضي): تبقى صورة العنوان وشعاره على الشاشة حتى يبدأ الفيديو. مفصّل: المصدر والإضافة وكل خطوة من خطوات الفتح. في وضع السينما، أعلى أو أسفل يُظهر التفاصيل. ينطبق على هذا التلفاز فقط."),
   T("Cinema, legendas e perfis.", "السينما والترجمة والملفات الشخصية."),
   T("Cinza", "رمادي"),
+  T("Cinza claro", "رمادي فاتح"),
   T("Cinza escuro", "رمادي داكن"),
   T("Claro", "فاتح"),
   T("Claros", "فاتح"),

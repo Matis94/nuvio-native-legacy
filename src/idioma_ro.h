@@ -1357,6 +1357,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "Cinema (implicit): imaginea și logoul titlului rămân pe ecran până pornește videoclipul. Detaliat: sursa, add-on-ul și fiecare pas al deschiderii. În Cinema, Sus sau Jos arată detaliile. Doar pe acest televizor."),
   T("Cinema, legendas e perfis.", "Cinema, subtitrări și profiluri."),
   T("Cinza", "Gri"),
+  T("Cinza claro", "Gri deschis"),
   T("Cinza escuro", "Gri închis"),
   T("Claro", "Deschis"),
   T("Claros", "Deschise"),

@@ -982,7 +982,7 @@ static const char *V_VIDRO_FOSCO[] = { "Desligado", "Ligado", "Automático" };
 static const char *V_LEG_CONTORNO_COR[] = { "Preto", "Branco", "Cinza", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG2_POS[] = { "No topo", "Junto da principal" };
 static const char *V_LEG2_TAMANHO[] = { "Automático", "50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%", "210%", "220%", "230%", "240%", "250%", "260%", "270%", "280%", "290%", "300%" };
-static const char *V_LEG2_COR[] = { "Igual à principal", "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto" };
+static const char *V_LEG2_COR[] = { "Igual à principal", "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto", "Cinza claro" };
 static const char *V_LEG2_FUNDO[] = { "Igual à principal", "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
 // Outline (sharp) goes LAST: the saved index of Shadow must keep meaning Shadow.
 static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };
@@ -1104,7 +1104,7 @@ static const char *V_RESOLUCAO[] = { "Automática", "1080p", "4K (experimental)"
 static const char *V_AMPLIAR_UI[] = { "Pela TV", "Pelo app (4K)", "Automático" };
 static const char *V_AMPLIACAO_ALGO[] = { "Automático", "SGSR", "SGSR nítido", "FSR 1 (EASU+RCAS)", "Lanczos", "Bilinear" };
 
-static const char *V_LEG_COR[] = { "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto" };
+static const char *V_LEG_COR[] = { "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto", "Cinza claro" };   // = VIDEO_LEG_CORES
 static const char *V_LEG_COR_BORDA[] = { "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG_FUNDO[] = { "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
 static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };   // = VideoLegendaEstilo.borda
@@ -1753,7 +1753,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Mostrar opções avançadas",       V_LIGA, 2),   // local: avancadasLocal
   ESC("Posição da segunda legenda",      V_LEG2_POS, 2),      // local: legenda2PosLocal
   ESC("Tamanho", V_LEG2_TAMANHO, 27),  // local: legenda2TamanhoLocal
-  ESC("Cor",          V_LEG2_COR, 7),      // local: legenda2CorLocal
+  ESC("Cor",          V_LEG2_COR, VIDEO_LEG_NCORES + 1),      // local: legenda2CorLocal
   ESC("Fundo",        V_LEG2_FUNDO, 6),    // local: legenda2FundoLocal
   ESC("Borda",        V_LEG2_BORDA, 5),    // local: legenda2BordaLocal
   ACAO("Endereço do Emby"),
@@ -1877,14 +1877,14 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Borda", V_LEG_BORDA, 4),
   NUM("Atraso", -LEG_ATRASO_MANUAL_MAX, LEG_ATRASO_MANUAL_MAX, 100, " ms"),
   ESC("Negrito", V_LIGA, 2),
-  ESC("Cor da borda", V_LEG_COR_BORDA, VIDEO_LEG_NCORES),
+  ESC("Cor da borda", V_LEG_COR_BORDA, VIDEO_LEG_NCORES_BORDA),
   ACAO("Restaurar padrão"),
   ESC("Fonte da legenda", V_LEG2_FONTE, TXT_FAMILIA_N + 1),
   ESC("Opacidade", V_LEG2_OPAC, LEG_OPAC_N + 1),
   ESC("Posição", V_LEG2_POSICAO, 9),
   NUM("Atraso", -LEG_ATRASO_MANUAL_MAX, LEG_ATRASO_MANUAL_MAX, 100, " ms"),
   ESC("Negrito", V_LEG2_NEGRITO, 3),
-  ESC("Cor da borda", V_LEG2_COR_BORDA, VIDEO_LEG_NCORES + 1),
+  ESC("Cor da borda", V_LEG2_COR_BORDA, VIDEO_LEG_NCORES_BORDA + 1),
   ACAO("Restaurar padrão"),
   ESC("Exibição padrão das coleções", V_COLECAO_EXIBICAO, VT_LAY_N),
   ESC("Player", V_PLAYER_EXTERNO, 3),                    // local: playerExternoLocal
@@ -3625,7 +3625,7 @@ int ajustes_leg2_tamanho(void) {
   int v = valor[AJ_LEG2_TAMANHO];
   return v >= 1 && v <= 26 ? TXT_LEG_PCT_MIN + (v - 1) * 10 : 0;
 }
-int ajustes_leg2_cor(void) { int v = valor[AJ_LEG2_COR]; return v >= 1 && v <= 6 ? v - 1 : -1; }
+int ajustes_leg2_cor(void) { int v = valor[AJ_LEG2_COR]; return v >= 1 && v <= VIDEO_LEG_NCORES ? v - 1 : -1; }
 int ajustes_leg2_fundo(void) { int v = valor[AJ_LEG2_FUNDO]; return v >= 1 && v <= 5 ? v - 1 : -1; }
 int ajustes_leg2_borda(void) { int v = valor[AJ_LEG2_BORDA]; return v >= 1 && v <= 4 ? v - 1 : -1; }
 // #475: cor do contorno e da sombra da legenda; 0 = preto, como sempre foi.

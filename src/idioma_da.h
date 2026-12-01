@@ -1358,6 +1358,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "Biograf (standard): titlens billede og logo bliver på skærmen, til videoen starter. Detaljeret: kilden, tilføjelsen og hvert trin i åbningen. I Biograf viser Op eller Ned detaljerne. Gælder kun dette tv."),
   T("Cinema, legendas e perfis.", "Biograf, undertekster og profiler."),
   T("Cinza", "Grå"),
+  T("Cinza claro", "Lysegrå"),
   T("Cinza escuro", "Mørkegrå"),
   T("Claro", "Lys"),
   T("Claros", "Lyse"),

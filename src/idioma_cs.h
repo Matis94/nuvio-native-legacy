@@ -1358,6 +1358,7 @@
   T("Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.", "Kino (výchozí): obrázek a logo titulu zůstanou na obrazovce, dokud se video nespustí. Podrobná: zdroj, doplněk a každý krok otevírání. V režimu Kino zobrazí podrobnosti Nahoru nebo Dolů. Platí jen pro tuto TV."),
   T("Cinema, legendas e perfis.", "Kino, titulky a profily."),
   T("Cinza", "Šedá"),
+  T("Cinza claro", "Světle šedá"),
   T("Cinza escuro", "Tmavě šedá"),
   T("Claro", "Světlý"),
   T("Claros", "Světlé"),
