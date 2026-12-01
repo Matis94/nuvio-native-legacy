@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Nastavi u izboru profila"),
   T("Continuar no canto", "Zadrži u uglu"),
   T("Contorno", "Kontura"),
+  T("Contorno (nítido)", "Kontura (oštra)"),
   T("Contorno do vidro", "Obrub stakla"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Podešava zaobljenost uglova postera."),

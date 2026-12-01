@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Continuar na escolha de perfil"),
   T("Continuar no canto", "Manter no canto"),
   T("Contorno", "Contorno"),
+  T("Contorno (nítido)", "Contorno (nítido)"),
   T("Contorno do vidro", "Contorno do vidro"),
   T("Contraste", "Contraste"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Controla o arredondamento dos cantos dos cartazes."),

@@ -6136,8 +6136,9 @@ static void aplicarEstilo(void) {
   // VERIFICADO NA TELA: "uniform" desenha contorno em volta das letras.
   // "none" e o sem-borda. O retorno do uMS nao serve de prova aqui — ele
   // respondeu returnValue:true ate para valores inventados.
+  // The TV has one outline: Outline (sharp) (3) asks for the same "uniform".
   { const char *ed = estilo.borda == 2 ? "dropShadow"
-                   : (estilo.borda == 1 ? "uniform" : "none");
+                   : (estilo.borda == 1 || estilo.borda == 3 ? "uniform" : "none");
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charEdgeType\":\"%s\"}",
              midia, ed);
     chamar("setSubtitleCharacterEdge", b, soLog);

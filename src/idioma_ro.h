@@ -1558,6 +1558,7 @@
   T("Continuar na escolha de perfil", "Continuă în alegerea profilului"),
   T("Continuar no canto", "Păstrează-l în colț"),
   T("Contorno", "Contur"),
+  T("Contorno (nítido)", "Contur (clar)"),
   T("Contorno do vidro", "Contur sticlă"),
   T("Contraste", "Contrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Controlează cât de rotunjite sunt colțurile afișelor."),

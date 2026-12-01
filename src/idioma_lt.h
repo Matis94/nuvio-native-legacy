@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Tęsti profilio pasirinkime"),
   T("Continuar no canto", "Palikti kampe"),
   T("Contorno", "Kontūras"),
+  T("Contorno (nítido)", "Kontūras (ryškus)"),
   T("Contorno do vidro", "Stiklo kontūras"),
   T("Contraste", "Kontrastas"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Nustato plakatų kampų užapvalinimą."),

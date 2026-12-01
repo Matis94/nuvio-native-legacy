@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Folytatás a profilválasztóban"),
   T("Continuar no canto", "Maradjon a sarokban"),
   T("Contorno", "Körvonal"),
+  T("Contorno (nítido)", "Körvonal (éles)"),
   T("Contorno do vidro", "Üveg körvonala"),
   T("Contraste", "Kontraszt"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Azt szabályozza, mennyire lekerekítettek a poszterek sarkai."),

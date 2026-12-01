@@ -931,9 +931,19 @@ static void ass_trilha_escritas(ASS_Track *t, int de, int simples) {
  * opaque 2.25 px border in the border colour; libass blurs only the BORDER
  * when there is one, so the fill stays sharp. libass sigma =
  * \blur x 2/sqrt(ln 256). The subtitle fades as one (ass_desenhar_grupo).
- * Shadow (2) and None (0) are as they were. `rgb` = the border colour. */
+ * Shadow (2) and None (0) are as they were. `rgb` = the border colour.
+ * Outline (sharp) (3) is Nuvio Smart TV's webOS edge (text.c, TXT_ENF_NITIDO):
+ * an opaque 2 px border at 1080p with no blur. */
 static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, double fontSize, uint32_t rgb) {
   s->Blur = 0.0;
+  if (p->border == 3) {
+    double k = resY > 0 ? resY / 1080.0 : 1.0;
+    (void)fontSize;
+    s->Outline = 2.0 * k;
+    s->Shadow = 0.0;
+    s->OutlineColour = rgb << 8;
+    return;
+  }
   if (p->border == 1) {
     /* Stremio's ring (text.c sombraSuave, owner 16/11/2026): 8 shadows
      * 2.25 px out at 1080p, Gaussian sigma 1.125 px, whatever the size.

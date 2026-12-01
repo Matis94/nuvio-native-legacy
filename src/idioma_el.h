@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Συνέχεια στην επιλογή προφίλ"),
   T("Continuar no canto", "Κράτα το στη γωνία"),
   T("Contorno", "Περίγραμμα"),
+  T("Contorno (nítido)", "Περίγραμμα (ευκρινές)"),
   T("Contorno do vidro", "Περίγραμμα γυαλιού"),
   T("Contraste", "Αντίθεση"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Ελέγχει πόσο στρογγυλεμένες είναι οι γωνίες των αφισών."),

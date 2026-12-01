@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Xem tiếp ở màn chọn hồ sơ"),
   T("Continuar no canto", "Giữ nó ở góc"),
   T("Contorno", "Viền"),
+  T("Contorno (nítido)", "Viền (sắc nét)"),
   T("Contorno do vidro", "Viền kính"),
   T("Contraste", "Độ tương phản"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Điều chỉnh độ bo tròn góc của poster."),

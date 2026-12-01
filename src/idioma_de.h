@@ -1558,6 +1558,7 @@
   T("Continuar na escolha de perfil", "Weiterschauen in der Profilauswahl"),
   T("Continuar no canto", "In der Ecke weiterlaufen lassen"),
   T("Contorno", "Umriss"),
+  T("Contorno (nítido)", "Umriss (scharf)"),
   T("Contorno do vidro", "Glasrand"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Steuert die Rundung der Poster-Ecken."),

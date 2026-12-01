@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Lanjutkan di pemilihan profil"),
   T("Continuar no canto", "Biarkan di pojok"),
   T("Contorno", "Garis tepi"),
+  T("Contorno (nítido)", "Garis tepi (tajam)"),
   T("Contorno do vidro", "Garis tepi kaca"),
   T("Contraste", "Kontras"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Mengatur seberapa melengkung sudut poster."),

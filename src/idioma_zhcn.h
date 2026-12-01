@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "在选择资料时显示继续观看"),
   T("Continuar no canto", "保留在角落"),
   T("Contorno", "轮廓"),
+  T("Contorno (nítido)", "轮廓（锐利）"),
   T("Contorno do vidro", "玻璃描边"),
   T("Contraste", "对比度"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "控制海报圆角的圆润程度。"),

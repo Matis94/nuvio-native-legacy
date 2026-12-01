@@ -1558,6 +1558,7 @@
   T("Continuar na escolha de perfil", "Продовжити в обранні профілю"),
   T("Continuar no canto", "Залишити в кутку"),
   T("Contorno", "Контур"),
+  T("Contorno (nítido)", "Контур (чіткий)"),
   T("Contorno do vidro", "Контур скла"),
   T("Contraste", "Контраст"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Керує заокругленням кутів постерів."),

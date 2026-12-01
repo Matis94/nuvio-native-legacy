@@ -1558,6 +1558,7 @@
   T("Continuar na escolha de perfil", "Reprendre dans le choix du profil"),
   T("Continuar no canto", "Continuer dans le coin"),
   T("Contorno", "Contour"),
+  T("Contorno (nítido)", "Contour (net)"),
   T("Contorno do vidro", "Contour du verre"),
   T("Contraste", "Contraste"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Contrôle l'arrondi des coins des affiches."),

@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Продължаване при избора на профил"),
   T("Continuar no canto", "Остави в ъгъла"),
   T("Contorno", "Контур"),
+  T("Contorno (nítido)", "Контур (остър)"),
   T("Contorno do vidro", "Контур на стъклото"),
   T("Contraste", "Контраст"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Определя колко са заоблени ъглите на плакатите."),

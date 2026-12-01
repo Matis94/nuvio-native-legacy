@@ -1558,6 +1558,7 @@
   { "Continuar na escolha de perfil", "Continue on profile picker" },
   { "Continuar no canto", "Keep it in the corner" },
   { "Contorno", "Outline" },
+  { "Contorno (nítido)", "Outline (sharp)" },
   { "Contorno do vidro", "Glass outline" },
   { "Contraste", "Contrast" },
   { "Controla o arredondamento dos cantos dos pôsteres.", "Controls how rounded the poster corners are." },

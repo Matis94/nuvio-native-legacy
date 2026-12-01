@@ -953,7 +953,7 @@ static int estPos(int id) {
 }
 static const char *const EST_FUNDO[5] = { "Nenhum", "Escuro 25%", "Escuro 50%",
                                           "Escuro 75%", "Escuro 100%" };
-static const char *const EST_BORDA[3] = { "Nenhuma", "Contorno", "Sombra" };
+static const char *const EST_BORDA[4] = { "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };   // = borda
 
 /* Com o ASS desenhado pelo libass, fonte, cor, fundo, posicao, borda, negrito
  * e cor da borda sao do arquivo ate a pessoa mexer no campo (aqui ou nos
@@ -1002,7 +1002,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
     // a quem esta olhando a tela.
     case 5: snprintf(dst, tam, i18n("%d de 8"), e->posicao + 1); break;
-    case 6: snprintf(dst, tam, "%s", EST_BORDA[e->borda > 2 ? 2 : e->borda]); break;
+    case 6: snprintf(dst, tam, "%s", EST_BORDA[e->borda > 3 ? 3 : e->borda]); break;
     case 7: {
       int a = e->atrasoMs;
       if (!a) snprintf(dst, tam, "0 s");
@@ -1058,7 +1058,7 @@ static void ciclarEstilo(int linha) {
   }
   switch (linha) {
     case 4: e->fundo   = (e->fundo + 1) % 5; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
-    case 6: e->borda   = (e->borda + 1) % 3; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
+    case 6: e->borda   = (e->borda + 1) % 4; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
     case EST_RESTAURAR:
 #if ASS_NOVO
@@ -1114,7 +1114,7 @@ static const EstSlider EST_SL[EST_TOTAL] = {
   // shown is the setting's own text); Delay in ms like the main.
   [EST2_TAM] = { 0, 26, 1, 1, 1 }, [EST2_FONTE] = { 0, TXT_FAMILIA_N, 1, 1, 1 },
   [EST2_COR] = { 0, 6, 1, 1, 1 }, [EST2_OPAC] = { 0, 10, 1, 1, 1 }, [EST2_FUNDO] = { 0, 5, 1, 1, 1 },
-  [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 3, 1, 1, 1 },
+  [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 4, 1, 1, 1 },
   [EST2_COR_BORDA] = { 0, VIDEO_LEG_NCORES, 1, 1, 1 }, [EST2_NEGRITO] = { 0, 2, 1, 1, 1 },
   [EST2_ATRASO] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },
 };

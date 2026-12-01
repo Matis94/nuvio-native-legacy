@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Kontynuuj w wyborze profilu"),
   T("Continuar no canto", "Zostaw w rogu"),
   T("Contorno", "Kontur"),
+  T("Contorno (nítido)", "Kontur (ostry)"),
   T("Contorno do vidro", "Obrys szkła"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Określa, jak zaokrąglone są rogi plakatów."),

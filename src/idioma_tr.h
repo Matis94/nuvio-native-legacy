@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Profil seçiminde devam et"),
   T("Continuar no canto", "Köşede tut"),
   T("Contorno", "Çerçeve"),
+  T("Contorno (nítido)", "Çerçeve (keskin)"),
   T("Contorno do vidro", "Cam kenarlığı"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Afiş köşelerinin ne kadar yuvarlak olacağını belirler."),

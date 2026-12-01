@@ -1504,7 +1504,7 @@ static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo e
   TxtFamilia fam = legfontes_caminho(1) ? TXT_FAMILIA_IMPORTADA2 :
     ajustes_leg2_fonte_principal() && legfontes_caminho(0) ? TXT_FAMILIA_IMPORTADA1 : (TxtFamilia)e->familia;
   int enf = (c->negrito || e->negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
-  int enfBorda = enf | (borda == 1 ? TXT_ENF_SUAVE : 0);   // Outline: Stremio's soft shadow (text.h)
+  int enfBorda = enf | txt_borda_enfase(borda);   // Outline: Stremio's soft ring; Outline (sharp): no blur (text.h)
   int n = 0;
   snprintf(texto, sizeof texto, "%s", c->texto);
   for (linha = strtok_r(texto, "\n", &salva); linha && n < max; linha = strtok_r(NULL, "\n", &salva)) {
@@ -1611,7 +1611,7 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
    * in a group drawn once with the opacity. */
   player_legenda_app_marcar();   // tpkborda: the premultiplied layer (player.c)
   { static GfxGrupo grupo;
-    float m = borda == 1 ? txt_suave_margem(est) : 0.0f, yy = y, a, w = 0.0f, h = 0.0f;
+    float m = txt_borda_margem(est, borda), yy = y, a, w = 0.0f, h = 0.0f;
     for (i = 0; i < nl; i++) {
       TxtLinha l = ln[i].cor;
       float x = (x0 + x1) * 0.5f - (float)l.w * 0.5f;

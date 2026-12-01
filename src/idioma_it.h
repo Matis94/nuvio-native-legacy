@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Continua nella scelta del profilo"),
   T("Continuar no canto", "Tienilo nell'angolo"),
   T("Contorno", "Contorno"),
+  T("Contorno (nítido)", "Contorno (nitido)"),
   T("Contorno do vidro", "Contorno del vetro"),
   T("Contraste", "Contrasto"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Controlla quanto sono arrotondati gli angoli delle locandine."),

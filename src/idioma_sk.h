@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Pokračovať vo výbere profilu"),
   T("Continuar no canto", "Nechať v rohu"),
   T("Contorno", "Obrys"),
+  T("Contorno (nítido)", "Obrys (ostrý)"),
   T("Contorno do vidro", "Obrys skla"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Určuje, ako zaoblené sú rohy plagátov."),

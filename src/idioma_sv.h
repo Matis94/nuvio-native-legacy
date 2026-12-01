@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Fortsätt i profilvalet"),
   T("Continuar no canto", "Behåll i hörnet"),
   T("Contorno", "Kontur"),
+  T("Contorno (nítido)", "Kontur (skarp)"),
   T("Contorno do vidro", "Glaskant"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Styr hur runda affischernas hörn är."),

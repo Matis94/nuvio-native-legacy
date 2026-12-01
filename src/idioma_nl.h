@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Verder kijken bij profielkeuze"),
   T("Continuar no canto", "Houd het in de hoek"),
   T("Contorno", "Omtrek"),
+  T("Contorno (nítido)", "Omtrek (scherp)"),
   T("Contorno do vidro", "Glasrand"),
   T("Contraste", "Contrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Bepaalt hoe afgerond de hoeken van de posters zijn."),

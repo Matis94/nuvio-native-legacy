@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "المتابعة في منتقي الملفات الشخصية"),
   T("Continuar no canto", "أبقِه في الزاوية"),
   T("Contorno", "الإطار"),
+  T("Contorno (nítido)", "الإطار (حاد)"),
   T("Contorno do vidro", "إطار الزجاج"),
   T("Contraste", "التباين"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "يتحكم في مدى استدارة زوايا الملصق."),

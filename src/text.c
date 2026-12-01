@@ -1753,6 +1753,20 @@ float txt_suave_margem(TxtEstilo estilo) {
   camadaAtualizar();
   return (float)suaveMargemPx(estilo) / ESC_T;
 }
+// OUTLINE (SHARP): Nuvio Smart TV draws its webOS subtitle edge as eight
+// unblurred shadows `±2px ±2px 0` (subtitleAppearance.js, crisp, outline
+// width 2). Same ring as above with no blur: 2 px out at 1080p.
+#define NITIDO_ANEL 2.0f     // layout px (1080p)
+static float nitidoAnelPx(void) { return NITIDO_ANEL * ESC_T; }
+static int nitidoMargemPx(void) { return (int)ceilf(nitidoAnelPx()) + 1; }
+float txt_nitido_margem(TxtEstilo estilo) {
+  if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+  camadaAtualizar();
+  return (float)nitidoMargemPx() / ESC_T;
+}
+float txt_borda_margem(TxtEstilo estilo, int borda) {
+  return borda == 1 ? txt_suave_margem(estilo) : borda == 3 ? txt_nitido_margem(estilo) : 0.0f;
+}
 // Bilinear read of the blurred coverage (w x h, 0..255), 0 outside.
 static float suaveLer(const float *b, int w, int h, float fx, float fy) {
   int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
@@ -1765,22 +1779,23 @@ static float suaveLer(const float *b, int w, int h, float fx, float fy) {
   }
   return v;
 }
-static SDL_Surface *sombraSuave(SDL_Surface *src, TxtEstilo estilo) {
-  const float sigma = suaveSigmaPx(estilo), d = suaveAnelPx();
-  const int m = suaveMargemPx(estilo), raio = (int)ceilf(3.0f * sigma);
+// `nitido`: Outline (sharp), the ring without the blur (raio 0 = a copy).
+static SDL_Surface *sombraSuave(SDL_Surface *src, TxtEstilo estilo, int nitido) {
+  const float sigma = nitido ? 0.0f : suaveSigmaPx(estilo), d = nitido ? nitidoAnelPx() : suaveAnelPx();
+  const int m = nitido ? nitidoMargemPx() : suaveMargemPx(estilo), raio = nitido ? 0 : (int)ceilf(3.0f * sigma);
   const int w = src->w + 2 * m, h = src->h + 2 * m;
   static const int dir[8][2] = {{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
   float k[64], soma = 0.0f, *tmp = NULL, *blur = NULL;
   Uint8 cr = 0, cg = 0, cb = 0;
   SDL_Surface *out;
   int x, y, i;
-  if (sigma <= 0.0f || raio < 1 || raio >= 64 ||
+  if ((!nitido && (sigma <= 0.0f || raio < 1)) || raio >= 64 ||
       !(out = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888)))
     return src;
   tmp = (float *)calloc((size_t)w * (size_t)h, sizeof *tmp);
   blur = (float *)calloc((size_t)w * (size_t)h, sizeof *blur);
   if (!tmp || !blur) { free(tmp); free(blur); SDL_FreeSurface(out); return src; }
-  for (i = 0; i <= raio; i++) { k[i] = expf(-(float)(i * i) / (2.0f * sigma * sigma)); soma += i ? 2.0f * k[i] : k[i]; }
+  for (i = 0; i <= raio; i++) { k[i] = raio ? expf(-(float)(i * i) / (2.0f * sigma * sigma)) : 1.0f; soma += i ? 2.0f * k[i] : k[i]; }
   for (i = 0; i <= raio; i++) k[i] /= soma;
   SDL_LockSurface(src); SDL_LockSurface(out);
   /* The text colour (the border colour here) from the first covered pixel. */
@@ -1867,10 +1882,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   // nao pode devolver a textura da lingua anterior.
   if (camada)
     snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.226s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
-             (int)familia, (int)estilo, enfase & 7, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)familia, (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
   else
     snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.232s", pre, (int)familia,
-             (int)estilo, enfase & 7, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
 
   // Hash da chave para evitar o strcmp em quase todas as entradas: a busca
   // roda para CADA linha de CADA quadro, e comparar 288 bytes centenas de
@@ -1933,8 +1948,8 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
   float w = 0.0f;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
-                        : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_SUAVE);
-  if (cv && !trk && (enfase & TXT_ENF_SUAVE)) cv = sombraSuave(cv, estilo);
+                        : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_ANEL);
+  if (cv && !trk && (enfase & TXT_ENF_ANEL)) cv = sombraSuave(cv, estilo, !(enfase & TXT_ENF_SUAVE));
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }
 
@@ -2213,14 +2228,15 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
 
 // SUBTITLE BORDER (owner 14/11/2026). Outline (1) is Stremio's ring (see
 // sombraSuave): the TXT_ENF_SUAVE line, centred on the text, its margin
-// around the text's corner. Shadow (2) stays as it was: the glyphs 4 px
+// around the text's corner. Outline (sharp) (3) is placed the same way, with
+// the TXT_ENF_NITIDO line. Shadow (2) stays as it was: the glyphs 4 px
 // down-right at 82 %. The fade of the subtitle is the caller's group
 // (gfx_grupo_*): it draws this and the text at 1 and the finished picture
 // once with the opacity, so the border never shows through the letters.
 void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float margem, float alpha) {
   if (!b.tex || alpha <= 0.0f) return;
   if (borda == 2) txt_desenhar_alpha(b, x + 4.f, y + 4.f, .82f * alpha);
-  else if (borda == 1) txt_desenhar_alpha(b, x - margem, y - margem, alpha);
+  else if (borda == 1 || borda == 3) txt_desenhar_alpha(b, x - margem, y - margem, alpha);
 }
 
 void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha) {
@@ -2306,7 +2322,7 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   // e medir o portugues para desenhar o ingles poe as reticencias no lugar
   // errado — ou corta um texto que caberia inteiro.
   s = i18n(s);
-  const int medida = enfase & ~TXT_ENF_SUAVE;   // the outline ring is cut like its text
+  const int medida = enfase & ~TXT_ENF_ANEL;   // the outline ring is cut like its text
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
   if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida) <= maxW)
     return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);

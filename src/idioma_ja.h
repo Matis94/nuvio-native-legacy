@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "プロフィール選択で続きを再生"),
   T("Continuar no canto", "隅に残す"),
   T("Contorno", "輪郭"),
+  T("Contorno (nítido)", "輪郭（シャープ）"),
   T("Contorno do vidro", "ガラスの輪郭"),
   T("Contraste", "コントラスト"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "ポスターの角の丸みを調整します。"),

@@ -1559,6 +1559,7 @@
   T("Continuar na escolha de perfil", "Nadaljuj v izbiri profila"),
   T("Continuar no canto", "Pusti v kotu"),
   T("Contorno", "Obris"),
+  T("Contorno (nítido)", "Obris (oster)"),
   T("Contorno do vidro", "Obroba stekla"),
   T("Contraste", "Kontrast"),
   T("Controla o arredondamento dos cantos dos pôsteres.", "Določa, kako zaobljeni so vogali plakatov."),
