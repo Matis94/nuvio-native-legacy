@@ -3644,13 +3644,13 @@ unsigned ajustes_leg_borda_rgb(int corBorda) {
   ajustes_leg_contorno_rgb(&r, &g, &b);
   return (unsigned)(r << 16 | g << 8 | b);
 }
-// Outline is Stremio's soft shadow (owner 14/11/2026): with no border colour
-// chosen it is Stremio's rgb(34,34,34), not pure black; a chosen colour (or
-// the legacy outline colour when it isn't Black) stays as it is. Outline
-// (sharp) keeps pure Black, like Nuvio Smart TV.
+// Outline is Stremio's soft shadow (owner 14/11/2026): its Black is Stremio's
+// rgb(34,34,34), whether Black was chosen or is the default (Settings shows an
+// unset colour as Black too). Any other colour stays as it is. Outline (sharp)
+// keeps pure Black, like Nuvio Smart TV.
 unsigned ajustes_leg_borda_cor(int corBorda, int borda) {
   unsigned rgb = ajustes_leg_borda_rgb(corBorda);
-  return borda == 1 && corBorda < 0 && rgb == 0 ? 0x222222u : rgb;
+  return borda == 1 && rgb == 0 ? 0x222222u : rgb;
 }
 int ajustes_leg2_posicao(void) { int v = valor[AJ_LEG2_POSICAO]; return v >= 1 && v <= 8 ? v - 1 : -1; }
 int ajustes_leg2_atraso(void) { return valor[AJ_LEG2_ATRASO]; }
