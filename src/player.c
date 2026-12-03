@@ -6406,9 +6406,11 @@ static void desenharLegendaPrincipal(float *topoPilha);
 static void desenharLegendaExternaCorpo(void);
 /* A legenda e conteudo do filme, nao interface: o brilho do player nao a toca. */
 static void desenharLegendaExterna(void) {
-  const float osd = gfx_osd_mult;
+  const float osd = gfx_osd_mult, brilho = gfx_legenda_brilho;
   gfx_osd_mult = 1.0f;
+  gfx_legenda_brilho = ajustes_leg_hdr_brilho();
   desenharLegendaExternaCorpo();
+  gfx_legenda_brilho = brilho;
   gfx_osd_mult = osd;
 }
 static void desenharLegendaExternaCorpo(void) {

@@ -785,6 +785,7 @@ typedef enum {
   // Match frame rate (Android): switch the display to the video's refresh rate.
   // 0 Always (default), 1 Only if seamless (Media3's own vote), 2 Off. LOCAL, append-only.
   AJ_QUADROS_TAXA,
+  AJ_LEG_HDR_DIM,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1994,6 +1995,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Queimar ASS pelo TorBox", V_LIGA, 2),             // local: legendaQueimarLocal
   ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal
   ESC("Igualar taxa de quadros", V_QUADROS_TAXA, 3),   // local: frameRateMatchLocal (Android)
+  ESC("Escurecer legendas em HDR", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2366,6 +2368,7 @@ static const char *CHAVE[] = {
   "legendaQueimarLocal",
   "torboxAudioModoLocal",   /* was torboxAudioLocal (4 values, 13-14/11): new key, everyone starts on Passthrough */
   "frameRateMatchLocal",
+  "legHdrLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3147,6 +3150,15 @@ int ajustes_quadros_taxa(void) {
 #endif
 }
 int ajustes_hdr_ui(void)            { return valor[AJ_HDR_UI] != 1; }   // 1 = Desligado
+float ajustes_leg_hdr_brilho(void) {
+  if (!lig(AJ_LEG_HDR_DIM)) return 1.0f;
+  const char *hdr = video_hdr();
+  if (video_tem_dolby_vision() || (hdr &&
+      (!strncasecmp(hdr, "HDR", 3) || !strcasecmp(hdr, "PQ") || !strcasecmp(hdr, "HLG") ||
+       !strcasecmp(hdr, "DolbyVision") || !strcasecmp(hdr, "dolby_vision"))))
+    return 0.58f; // the previous HDR subtitle preset at 40% on the brightness slider
+  return 1.0f;
+}
 int ajustes_brilho_player(void)    { int v = valor[AJ_BRILHO_PLAYER]; return v < 0 || v > 3 ? 1 : v; }
 void ajustes_espelhar_enquetes(int ligado) { int n = ligado ? 0 : 1; if (valor[AJ_ENQUETES] != n) { valor[AJ_ENQUETES] = n; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); } }
 int ajustes_fonte_hdr(void)        { int v = valor[AJ_FONTE_HDR]; return v < 0 || v > 2 ? 0 : v; }
@@ -5331,6 +5343,8 @@ void ajustes_dir(const char *dir) {
       // padrao em vez de indexar fora do vetor.
       // Keep the stored 0=Off and 1=On values. Older modes 2 and 3 also enable HLS.
       if (i == AJ_WEBOS_HLS_MODE && v >= 0 && v <= 3) v = v == 0;
+      // Build 11 stored legHdrLocal as 0=Off / 1=On.
+      if (i == AJ_LEG_HDR_DIM && (v == 0 || v == 1)) v = !v;
       if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_ler(v - 1) + 1;
       if (i == AJ_LEG2_OPACIDADE && v == LEG_OPAC_N + 1) v = LEG_OPAC_N;
       if (i == AJ_LEG2_BORDA) viuLeg2Borda = 1;
@@ -5667,7 +5681,7 @@ static int gravar(void) {
     if (i == AJ_WEBOS_HLS_DTS || i == AJ_WEBOS_HLS_DV7) continue;
     int v = vv[i];
     if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_gravar(v - 1) + 1;
-    fprintf(f, "%s %d\n", CHAVE[i], i == AJ_WEBOS_HLS_MODE ? v == 0 : v);
+    fprintf(f, "%s %d\n", CHAVE[i], i == AJ_WEBOS_HLS_MODE || i == AJ_LEG_HDR_DIM ? !v : v);
   }
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
@@ -8555,6 +8569,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DESCANSO_ESTILO: return "Vitrine mostra títulos do catálogo em tela cheia, um de cada vez; OK abre o que está na tela. Relógio mostra a hora grande e a próxima estreia da Agenda. Só escurecer apaga a tela quase toda, com um relógio pequeno. Nos três nada fica parado no mesmo lugar.";
     case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo inteiro, ou só o que está na sua lista e em Continuar assistindo.";
     case AJ_PROPORCAO_PADRAO: return "Como a imagem do filme ocupa a tela quando o vídeo começa. Último usado mantém o que você escolheu por último no player. Os outros modos valem em todo vídeo, e você ainda pode trocar durante a reprodução com a tecla 0 ou o botão Proporção. Em TVs que não recortam a imagem, os modos de zoom caem para Original.";
+    case AJ_LEG_HDR_DIM: return "Reduz o brilho das legendas desenhadas pelo aplicativo quando o vídeo está em HDR.";
     case AJ_HDR_UI: return "Com HDR ou Dolby Vision, a interface fica esbranquiçada. Automático reduz o branco em um quinto e adensa os vidros, só com HDR ativo. Onde o player não informa o HDR, não muda nada.";
     case AJ_BRILHO_PLAYER: return "Escurece os controles, o título e a barra do player (as legendas não mudam). Com o filme tocando e a barra parada, ela ainda baixa um degrau até você apertar uma tecla.";
     case AJ_BUSCA_CINEMETA: return "Só a busca. Ligado (padrão): consulta o catálogo do Nuvio e, se ele falhar, o Cinemeta; um add-on Cinemeta instalado também responde. Desligado: o Cinemeta fica de fora da busca. Não mexe nas fileiras da Home (use Fileiras da Home) nem na ficha do título.";

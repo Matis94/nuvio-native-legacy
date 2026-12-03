@@ -344,8 +344,12 @@ static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
   { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
   { "Ciano", "Cyan", "Cyjan" },
+  { "Escurecer legendas em HDR", "Dim subtitles in HDR", "Przyciemniaj napisy w HDR" },
   { "Laranja", "Orange", "Pomarańczowy" },
   { "Magenta", "Magenta", "Magenta" },
+  { "Reduz o brilho das legendas desenhadas pelo aplicativo quando o vídeo está em HDR.",
+    "Reduces the brightness of app-rendered subtitles during HDR playback.",
+    "Zmniejsza jasność napisów rysowanych przez aplikację podczas odtwarzania HDR." },
   { "Verde claro", "Light green", "Jasnozielony" },
   { "Verde vivo", "Bright green", "Jaskrawozielony" },
   { "Vermelho claro", "Light red", "Jasnoczerwony" },

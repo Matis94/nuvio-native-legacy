@@ -106,6 +106,7 @@ static const Item TELA[] = {
       // 06/11: saiu do .tpk; a LG nunca teve).
       OPC(AJ_LEG_SYNC_AUDIO), OPC(AJ_LEG_SYNC_AUDIO_MOVEL),
 #endif
+      OPC(AJ_LEG_HDR_DIM),
     ROT("Legenda principal"),
       OPC(AJ_LEG1_TAMANHO), OPC(AJ_LEG1_FONTE), OPC(AJ_LEG1_COR), OPC(AJ_LEG1_OPACIDADE),
       OPC(AJ_LEG1_FUNDO), OPC(AJ_LEG1_POSICAO), OPC(AJ_LEG1_BORDA), OPC(AJ_LEG1_COR_BORDA),

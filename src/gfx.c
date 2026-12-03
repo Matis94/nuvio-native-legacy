@@ -103,6 +103,7 @@ float gfx_desliza_atual = 0.0f;
 float gfx_opacidade_grupo = 1.0f;
 float gfx_osd_mult = 1.0f;
 float gfx_hdr_ui = 1.0f;
+float gfx_legenda_brilho = 1.0f;
 int gfx_hdr_output;
 // Tamanho real do alvo da tela (em retina, maior que 1920x1080). Guardado aqui
 // porque toda volta de FBO precisa restaurar o viewport com ele.
@@ -2485,7 +2486,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   // UI EM HDR (esmaecer.h): o texto pelo uFoco do proprio shader (o RGB dele
   // vem da textura); retangulos de cor e logos pela cor. Arte nao muda.
-  if (modo == GFX_TEXTO) foco = 1.0f - gfx_hdr_ui;
+  if (modo == GFX_MARCA && gfx_legenda_brilho < 0.999f) {
+    cr *= gfx_legenda_brilho; cg *= gfx_legenda_brilho; cb *= gfx_legenda_brilho;
+  }
+  if (modo == GFX_TEXTO) foco = 1.0f - gfx_hdr_ui * gfx_legenda_brilho;
   else if (gfx_hdr_ui < 0.999f && (!tex || modo == GFX_MARCA))
     esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
