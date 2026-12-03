@@ -478,13 +478,12 @@ static void ajcT_forcada(int op) {
   ajcChaveCanto(k);
 }
 static void ajcT_leg2(int op) {
-  static const float COR[8][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
-                                   { 0.4f, 0.7f, 1 }, { 1, 0.35f, 0.3f }, { 0.1f, 0.1f, 0.1f }, { 0.82f, 0.82f, 0.82f } };
   static const float FUN[6] = { 0.45f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
   static const char *PCT[6] = { "=", "0", "25", "50", "75", "100" };
   static const char *L[3] = { "PT", "EN", "ES" };
   float p = ajc_onda(2.0f), junto = ajcValor(AJ_LEG2_POS), yb = 74 + (276 - 74) * junto, tam, lw;
-  int c = valor[AJ_LEG2_COR] >= 0 && valor[AJ_LEG2_COR] < 8 ? valor[AJ_LEG2_COR] : 0, i;
+  int c = ajustes_leg2_cor(), i, r, g, b;
+  video_legenda_componentes(video_legenda_texto_rgb(c >= 0 ? c : player_leg_estilo()->cor), &r, &g, &b);
   int vf = valor[AJ_LEG2_FUNDO] >= 0 && valor[AJ_LEG2_FUNDO] < 6 ? valor[AJ_LEG2_FUNDO] : 0;
   int vb = valor[AJ_LEG2_BORDA] >= 0 && valor[AJ_LEG2_BORDA] < 5 ? valor[AJ_LEG2_BORDA] : 0;
   // Tamanho real da opcao (ajustes_leg2_tamanho): 0 = auto, 90% da principal;
@@ -511,8 +510,8 @@ static void ajcT_leg2(int op) {
   if (op == AJ_LEG2_TAMANHO) tm = tam * (0.82f + 0.18f * ajc_onda(2.4f));
   if (op == AJ_LEG2_FUNDO) fundo = (vf == 0 ? 0.45f : FUN[vf]) * (0.35f + 0.65f * p);
   if (op == AJ_LEG2_BORDA) borda = vb >= 2 ? 1.0f : 0.0f;
-  if (op == AJ_LEG2_COR && c == 6 && fundo < 0.3f) fundo = 0.5f;
-  ajc_legenda(320, yb, tm, fundo, COR[c][0], COR[c][1], COR[c][2], borda, 1);
+  if (op == AJ_LEG2_COR && c == VIDEO_LEG_COR_PRETO && fundo < 0.3f) fundo = 0.5f;
+  ajc_legenda(320, yb, tm, fundo, r / 255.0f, g / 255.0f, b / 255.0f, borda, 1);
   ajc_foco(320 - lw * 0.5f - 6, yb - 34 * tam - 4, lw + 12, 34 * tam + 12, 8, 0.4f + 0.6f * p);
   if (op == AJ_LEG2_TAMANHO) {   // a regua do tamanho
     const char *rot = textoValor(AJ_LEG2_TAMANHO);   // o rotulo real: "Automático", "60%".."300%"
@@ -521,10 +520,13 @@ static void ajcT_leg2(int op) {
     ajc_icone("aj_type", 90, 160, 44, 0.85f);
   }
   if (op == AJ_LEG2_COR) {
-    for (i = 1; i < 7; i++) {
-      float x = 130 + i * 70;
-      ajc_bolinha(x, 160, 52, COR[i][0], COR[i][1], COR[i][2], 1);
-      if (i == c || (c == 0 && i == 1)) ajc_foco(x - 30, 130, 60, 60, 30, 1);
+    int ativo = c >= 0 ? c : player_leg_estilo()->cor;
+    int primeiro = ativo / 6 * 6;
+    for (i = primeiro; i < primeiro + 6 && i < VIDEO_LEG_NCORES; i++) {
+      float x = 200 + (i - primeiro) * 70;
+      video_legenda_componentes(video_legenda_texto_rgb(i), &r, &g, &b);
+      ajc_bolinha(x, 160, 52, r / 255.0f, g / 255.0f, b / 255.0f, 1);
+      if (i == ativo) ajc_foco(x - 30, 130, 60, 60, 30, 1);
     }
     ajc_icone("aj_palette", 66, 160, 40, 0.85f);
   }

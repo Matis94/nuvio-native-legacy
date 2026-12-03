@@ -339,6 +339,47 @@ static void conferirOrdem(void) {
 #define I18N_CACHE 1024
 static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 
+/* New subtitle labels have English and Polish translations. They live
+ * outside the generated positional tables, whose indexes stay intact. */
+static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
+  { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
+  { "Aparência avançada", "Advanced appearance", "Zaawansowany wygląd" },
+  { "Azul-marinho", "Navy blue", "Granatowy" },
+  { "Brilho das legendas HDR", "HDR subtitle brightness", "Jasność napisów HDR" },
+  { "Cantos do fundo", "Background corner radius", "Zaokrąglenie tła" },
+  { "Ciano", "Cyan", "Cyjan" },
+  { "Cinza claro (#D9D9D9)", "Light gray (#D9D9D9)", "Jasnoszary (#D9D9D9)" },
+  { "Cor das legendas HDR", "HDR subtitle color", "Kolor napisów HDR" },
+  { "Cor do fundo da legenda", "Subtitle background color", "Kolor tła napisów" },
+  { "Espessura do contorno", "Outline width", "Grubość konturu" },
+  { "Estilo HDR das legendas", "HDR subtitle style", "Styl napisów HDR" },
+  { "Ligado (legado)", "On (legacy)", "Włączony (dotychczasowy)" },
+  { "Magenta", "Magenta", "Magenta" },
+  { "Opacidade da sombra", "Shadow opacity", "Krycie cienia" },
+  { "Opacidade do fundo da legenda", "Subtitle background opacity", "Krycie tła napisów" },
+  { "Tamanho da sombra", "Shadow size", "Rozmiar cienia" },
+  { "Verde claro", "Light green", "Jasnozielony" },
+  { "Verde vivo", "Bright green", "Jaskrawozielony" },
+  { "Vermelho claro", "Light red", "Jasnoczerwony" },
+};
+static int i18nLegBusca(const char *s) {
+  int lo = 0, hi = (int)(sizeof TAB_LEG / sizeof *TAB_LEG) - 1;
+  while (lo <= hi) {
+    int m = (lo + hi) / 2;
+    int c = strcmp(s, TAB_LEG[m].pt);
+    if (!c) return m;
+    if (c < 0) hi = m - 1; else lo = m + 1;
+  }
+  return -1;
+}
+static const char *i18nCacheChave(int idx) {
+  return idx < TAB_N ? TAB[idx].pt : TAB_LEG[idx - TAB_N].pt;
+}
+static const char *i18nCacheTraducao(int idx, int lg) {
+  if (idx < TAB_N) return traduzida(idx, lg);
+  return lg == IDIOMA_PL ? TAB_LEG[idx - TAB_N].pl : TAB_LEG[idx - TAB_N].en;
+}
+
 static int i18nPausado;
 void i18n_pausar(int pausar) { i18nPausado = pausar; }
 const char *i18n(const char *s) {
@@ -356,15 +397,17 @@ const char *i18n(const char *s) {
   if (!ordemOk) return s;
   for (p = (const unsigned char *)s; *p; p++, n++) { h ^= *p; h *= 1099511628211ull; }
   slot = (unsigned)(h % I18N_CACHE);
-  if (cache[slot].h == h && cache[slot].n == n && (cache[slot].idx < 0 || !strcmp(s, TAB[cache[slot].idx].pt)))
-    return cache[slot].idx < 0 ? s : traduzida(cache[slot].idx, lg);
+  if (cache[slot].h == h && cache[slot].n == n && (cache[slot].idx < 0 || !strcmp(s, i18nCacheChave(cache[slot].idx))))
+    return cache[slot].idx < 0 ? s : i18nCacheTraducao(cache[slot].idx, lg);
   while (lo <= hi) {
     int m = (lo + hi) / 2;
     int c = strcmp(s, TAB[m].pt);
     if (c == 0) { cache[slot].h = h; cache[slot].n = n; cache[slot].idx = m; return traduzida(m, lg); }
     if (c < 0) hi = m - 1; else lo = m + 1;
   }
-  cache[slot].h = h; cache[slot].n = n; cache[slot].idx = -1;
+  int leg = i18nLegBusca(s);
+  cache[slot].h = h; cache[slot].n = n; cache[slot].idx = leg < 0 ? -1 : TAB_N + leg;
+  if (leg >= 0) return i18nCacheTraducao(TAB_N + leg, lg);
   // NAO ADIANTA RECLAMAR AQUI, e eu tentei: text.c chama i18n em cada linha
   // DESENHADA, entao esta funcao ve tambem titulo de filme, sinopse e cada
   // fragmento de quebra de linha. Uma medicao de 25 s no Mac produziu 96

@@ -63,6 +63,10 @@ void assrender_aplicar_invalidacao(void);
 // Pixels do alvo por unidade de layout (1 em 1080p, 2 em 4K): o libass renderiza
 // neste tamanho e o quadro e desenhado 1:1 (#335). Chamar antes de definir_layout.
 void assrender_pixels_por_unidade(float f);
+typedef void (*AssFundoDesenhar)(float x, float y, float w, float h,
+                                  float raio, unsigned cor, float alpha);
+int  assrender_desenhar_estilo(double posSeg, int atrasoMs, float alpha, float entrada,
+                               float x, float y, float w, float h, AssFundoDesenhar fundo);
 int  assrender_desenhar(double posSeg, int atrasoMs, float alpha,
                         float x, float y, float w, float h);
 

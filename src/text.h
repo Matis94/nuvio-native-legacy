@@ -322,21 +322,19 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 // empty border on every side. Only for the border line of a subtitle
 // (txt_desenhar_borda).
 #define TXT_ENF_SUAVE 4
-// SUBTITLE OUTLINE (SHARP), Nuvio Smart TV's webOS look: the same 8-copy ring
-// 2 px out at 1080p with NO blur (`±2px ±2px 0`), a hard edge. Same rules as
-// TXT_ENF_SUAVE, with txt_nitido_margem() of empty border.
+// A sharp rounded stroke and a separate blurred glyph silhouette.
 #define TXT_ENF_NITIDO 8
-// Both outline rings: never part of the glyph raster or its measure.
-#define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO)
-// The empty border of a TXT_ENF_SUAVE line, in layout units, for `estilo`.
+#define TXT_ENF_SOMBRA 16
+#define TXT_ENF_EFEITO (TXT_ENF_SUAVE | TXT_ENF_NITIDO | TXT_ENF_SOMBRA)
+#define TXT_ENF_LARGURA_SHIFT 5
+float txt_efeito_margem(int efeito);
 float txt_suave_margem(TxtEstilo estilo);
-// The empty border of a TXT_ENF_NITIDO line, in layout units.
 float txt_nitido_margem(TxtEstilo estilo);
-// For a subtitle Border (0 none, 1 Outline, 2 Shadow, 3 Outline (sharp)): the
-// emphasis of its border line and that line's empty margin (0 for 0 and 2).
-static inline int txt_borda_enfase(int borda) {
-  return borda == 1 ? TXT_ENF_SUAVE : borda == 3 ? TXT_ENF_NITIDO : 0;
+static inline int txt_borda_enfase_largura(int borda, int largura) {
+  int efeito = borda == 1 ? TXT_ENF_SUAVE : borda == 3 ? TXT_ENF_NITIDO : 0;
+  return efeito && largura != 2 ? efeito | (largura << TXT_ENF_LARGURA_SHIFT) : efeito;
 }
+static inline int txt_borda_enfase(int borda) { return txt_borda_enfase_largura(borda, 2); }
 float txt_borda_margem(TxtEstilo estilo, int borda);
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,

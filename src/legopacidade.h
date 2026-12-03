@@ -3,19 +3,19 @@
 
 // Keep persisted 0/1/2/3 = 100/75/50/25%. New choices are appended, so
 // player preferences from older releases retain exactly the same appearance.
-#define LEG_OPAC_N 20
+#define LEG_OPAC_N 21
 #define LEG_OPAC_ROTULOS "100%", "95%", "90%", "85%", "80%", "75%", \
   "70%", "65%", "60%", "55%", "50%", "45%", "40%", "35%", "30%", \
-  "25%", "20%", "15%", "10%", "5%"
+  "25%", "20%", "15%", "10%", "5%", "0%"
 
 static inline int leg_opacidade_pct(int modo) {
   static const unsigned char percentuais[LEG_OPAC_N] = {
-    100,75,50,25,95,90,85,80,70,65,60,55,45,40,35,30,20,15,10,5
+    100,75,50,25,95,90,85,80,70,65,60,55,45,40,35,30,20,15,10,5,0
   };
   return percentuais[modo>=0 && modo<LEG_OPAC_N ? modo : 0];
 }
 static inline int leg_opacidade_modo(int pct) {
-  if(pct<5)pct=5;
+  if(pct<0)pct=0;
   if(pct>100)pct=100;
   pct=((pct+2)/5)*5;
   for(int i=0;i<LEG_OPAC_N;i++)if(leg_opacidade_pct(i)==pct)return i;

@@ -1,6 +1,7 @@
 // Subtitle selector and second subtitle drawing. See legendasui.h.
 #include "legendasui.h"
 #include "legfontes.h"
+#include "legdesenho.h"
 #include "legenda2.h"
 #include "legenda.h"
 #include "faixas.h"
@@ -1483,13 +1484,10 @@ static float bandaFim;
 static float larguraSecundaria(void) { return NV_TELA_W - 120.0f; }
 
 static void corEstilo(int i, int *r, int *g, int *b) {
-  static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18},{208,208,208}};
-  if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
-  *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
+  video_legenda_componentes(ajustes_leg_rgb(i), r, g, b);
 }
 
-typedef struct { TxtLinha cor, borda; } Leg2Linha;
+typedef LegLinhaVisual Leg2Linha;
 
 // Arabic/Hebrew: shape + visual order of an already wrapped line (bidi.c),
 // in place. Latin text is left byte-identical.
@@ -1498,13 +1496,12 @@ static void visualLinha(TxtFamilia fam, TxtEstilo est, char *linha) {
   if (txt_bidi_legenda(fam, est, linha, v, sizeof v) > 0) memcpy(linha, v, strlen(v) + 1);
 }
 
-static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo est, int r, int g, int b, int borda, unsigned corBorda,
+static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo est, int r, int g, int b,
                    float maxW, Leg2Linha *out, int max) {
   char texto[768], *linha, *salva;
   TxtFamilia fam = legfontes_caminho(1) ? TXT_FAMILIA_IMPORTADA2 :
     ajustes_leg2_fonte_principal() && legfontes_caminho(0) ? TXT_FAMILIA_IMPORTADA1 : (TxtFamilia)e->familia;
   int enf = (c->negrito || e->negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
-  int enfBorda = enf | txt_borda_enfase(borda);   // Outline: Stremio's soft ring; Outline (sharp): no blur (text.h)
   int n = 0;
   snprintf(texto, sizeof texto, "%s", c->texto);
   for (linha = strtok_r(texto, "\n", &salva); linha && n < max; linha = strtok_r(NULL, "\n", &salva)) {
@@ -1514,16 +1511,14 @@ static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo e
       if (atual[0] && txt_linha_corta_enfase(est, tent, r, g, b, 255, 1e9f, fam, enf).w > maxW) {
         if (n >= max) break;
         visualLinha(fam, est, atual);
-        out[n].cor = txt_linha_corta_enfase(est, atual, r, g, b, 255, maxW, fam, enf);
-        out[n].borda = borda ? txt_linha_corta_enfase(est, atual, (corBorda >> 16) & 255, (corBorda >> 8) & 255, corBorda & 255, 255, maxW, fam, enfBorda) : (TxtLinha){0};
+        out[n] = leg_linha_visual(e, est, atual, r, g, b, maxW, fam, enf);
         n++;
         snprintf(atual, sizeof atual, "%s", pal);
       } else snprintf(atual, sizeof atual, "%s", tent);
     }
     if (atual[0] && n < max) {
       visualLinha(fam, est, atual);
-      out[n].cor = txt_linha_corta_enfase(est, atual, r, g, b, 255, maxW, fam, enf);
-      out[n].borda = borda ? txt_linha_corta_enfase(est, atual, (corBorda >> 16) & 255, (corBorda >> 8) & 255, corBorda & 255, 255, maxW, fam, enfBorda) : (TxtLinha){0};
+      out[n] = leg_linha_visual(e, est, atual, r, g, b, maxW, fam, enf);
       n++;
     }
   }
@@ -1574,6 +1569,11 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
   if (g->lugarPrincipal) posicao = -1;           // the main's dialogue spot wins (06/11)
   if ((posicao >= 0 || g->lugarPrincipal) && g->baseY <= 0.0f) return;   // needs the real safe anchor
   n = legenda2_cues(g->pos, cues, LEGENDA_SIMULTANEAS);
+  if (n <= 0 && faixas_estilo_segunda()) {
+    cues[0] = (LegendaCue){0};
+    snprintf(cues[0].texto, sizeof cues[0].texto, "%s", i18n("Assim a legenda vai aparecer"));
+    n = 1;
+  }
   if (n <= 0) return;
   secundario = estiloSecundario(principal, &est, &r, &gg, &b, &fundo, &borda);
   alpha = leg_opacidade_alpha(e->opacidade) * g->alpha;
@@ -1590,7 +1590,7 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
     }
   }
   for (i = 0; i < n && nl < LEG2_LINHAS; i++)
-    nl += quebrar(&cues[i], e, est, r, gg, b, borda, ajustes_leg_borda_cor(e->corBorda, borda), x1 - x0, ln + nl, LEG2_LINHAS - nl);
+    nl += quebrar(&cues[i], e, est, r, gg, b, x1 - x0, ln + nl, LEG2_LINHAS - nl);
   if (g->lugarPrincipal) {
     // Signs & Songs main: the second is the dialogue, where the main's would be.
     for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? 5.0f : 0.0f);
@@ -1611,22 +1611,25 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
    * in a group drawn once with the opacity. */
   player_legenda_app_marcar();   // tpkborda: the premultiplied layer (player.c)
   { static GfxGrupo grupo;
-    float m = txt_borda_margem(est, borda), yy = y, a, w = 0.0f, h = 0.0f;
+    float m = leg_margem(e), yy = y, a, w = 0.0f, h = 0.0f;
     for (i = 0; i < nl; i++) {
       TxtLinha l = ln[i].cor;
       float x = (x0 + x1) * 0.5f - (float)l.w * 0.5f;
-      if (fundo) gfx_cor((GfxRect){ x - 18, yy - 6, (float)l.w + 36, (float)l.h + 12 }, .16f, 0, 0, 0, fundo * .16f * alpha);
+      leg_fundo_desenhar(e, (GfxRect){ x - 18, yy - 6, (float)l.w + 36, (float)l.h + 12 }, alpha, g->alpha);
       if ((float)l.w > w) w = (float)l.w;
       h += (float)l.h + (i ? 5.0f : 0.0f);
       yy += (float)l.h + 5.0f;
+    }
+    if (alpha <= 0.0f) {
+      if (posicao < 0 && !g->junto && !g->lugarPrincipal) bandaFim = yy;
+      return;
     }
     a = gfx_grupo_comecar(&grupo, (GfxRect){ (x0 + x1) * 0.5f - w * 0.5f - m, y - m, w + 2.0f * m + 6.0f, h + 2.0f * m + 6.0f },
                           alpha) ? 1.0f : alpha;
     for (i = 0; i < nl; i++) {
       TxtLinha l = ln[i].cor;
       float x = (x0 + x1) * 0.5f - (float)l.w * 0.5f;
-      txt_desenhar_borda(ln[i].borda, x, y, borda, m, a);
-      txt_desenhar_alpha(l, x, y, a);
+      leg_linha_desenhar(e, ln[i], x, y, a);
       y += (float)l.h + 5.0f;
     }
     gfx_grupo_terminar(&grupo, alpha); }
@@ -1650,7 +1653,7 @@ float legendasui_altura_secundaria(const LegendasGeo *g) {
   if (n <= 0) return 0.0f;
   secundario = estiloSecundario(principal, &est, &r, &gg, &b, &fundo, &borda);
   for (i = 0; i < n && nl < LEG2_LINHAS; i++)
-    nl += quebrar(&cues[i], e, est, r, gg, b, borda, ajustes_leg_borda_cor(e->corBorda, borda), larguraSecundaria(), ln + nl, LEG2_LINHAS - nl);
+    nl += quebrar(&cues[i], e, est, r, gg, b, larguraSecundaria(), ln + nl, LEG2_LINHAS - nl);
   for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? 5.0f : 0.0f);
   return altura;
 }
