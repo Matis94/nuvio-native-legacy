@@ -872,7 +872,7 @@ static const char *const EST_ROT[EST_TOTAL] = {
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
   "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
-  [EST_HDR_DIM] = "Escurecer legendas em HDR"
+  [EST_HDR_DIM] = "Dim subtitles in HDR"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */

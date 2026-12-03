@@ -339,80 +339,17 @@ static void conferirOrdem(void) {
 #define I18N_CACHE 1024
 static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 
-/* Subtitle strings added outside the generated positional tables. */
-enum { LEG_HDR_TITULO = 2, LEG_HDR_DESCRICAO = 5 };
+/* New subtitle labels have English and Polish translations. They live
+ * outside the generated positional tables, whose indexes stay intact. */
 static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
   { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
   { "Ciano", "Cyan", "Cyjan" },
-  [LEG_HDR_TITULO] = { "Escurecer legendas em HDR", NULL, NULL },
   { "Laranja", "Orange", "Pomarańczowy" },
   { "Magenta", "Magenta", "Magenta" },
-  [LEG_HDR_DESCRICAO] = { "Reduz o brilho das legendas desenhadas pelo aplicativo quando o vídeo está em HDR.", NULL, NULL },
   { "Verde claro", "Light green", "Jasnozielony" },
   { "Verde vivo", "Bright green", "Jaskrawozielony" },
   { "Vermelho claro", "Light red", "Jasnoczerwony" },
-};
-static const struct { const char *titulo, *descricao; } TAB_HDR[IDIOMA_N] = {
-  [IDIOMA_EN] = { "Dim subtitles in HDR",
-    "Reduces the brightness of app-rendered subtitles during HDR playback." },
-  [IDIOMA_RO] = { "Redu luminozitatea subtitrărilor în HDR",
-    "Reduce luminozitatea subtitrărilor afișate de aplicație în timpul redării HDR." },
-  [IDIOMA_UK] = { "Приглушувати субтитри в HDR",
-    "Зменшує яскравість субтитрів, які відображає застосунок під час відтворення HDR." },
-  [IDIOMA_RU] = { "Приглушать субтитры в HDR",
-    "Уменьшает яркость субтитров, которые отображает приложение при воспроизведении HDR." },
-  [IDIOMA_FR] = { "Atténuer les sous-titres en HDR",
-    "Réduit la luminosité des sous-titres affichés par l’application pendant la lecture HDR." },
-  [IDIOMA_DE] = { "Untertitel bei HDR dimmen",
-    "Verringert bei der HDR-Wiedergabe die Helligkeit der von der App dargestellten Untertitel." },
-  [IDIOMA_ES] = { "Atenuar los subtítulos en HDR",
-    "Reduce el brillo de los subtítulos que muestra la aplicación durante la reproducción HDR." },
-  [IDIOMA_IT] = { "Attenua i sottotitoli in HDR",
-    "Riduce la luminosità dei sottotitoli visualizzati dall’app durante la riproduzione HDR." },
-  [IDIOMA_NL] = { "Ondertiteling dimmen bij HDR",
-    "Vermindert bij HDR-weergave de helderheid van ondertitels die de app weergeeft." },
-  [IDIOMA_PL] = { "Przyciemniaj napisy w HDR",
-    "Zmniejsza jasność napisów rysowanych przez aplikację podczas odtwarzania HDR." },
-  [IDIOMA_TR] = { "HDR’de altyazıları karart",
-    "HDR oynatımı sırasında uygulamanın gösterdiği altyazıların parlaklığını azaltır." },
-  [IDIOMA_PTPT] = { "Atenuar legendas em HDR",
-    "Reduz o brilho das legendas apresentadas pela aplicação durante a reprodução em HDR." },
-  [IDIOMA_SV] = { "Dämpa undertexterna i HDR",
-    "Minskar ljusstyrkan för undertexter som appen visar vid HDR-uppspelning." },
-  [IDIOMA_DA] = { "Dæmp undertekster i HDR",
-    "Sænker lysstyrken for undertekster, som appen viser under HDR-afspilning." },
-  [IDIOMA_NO] = { "Demp undertekster i HDR",
-    "Reduserer lysstyrken på undertekstene appen viser under HDR-avspilling." },
-  [IDIOMA_CS] = { "Ztlumit titulky v HDR",
-    "Snižuje jas titulků, které aplikace zobrazuje při přehrávání HDR." },
-  [IDIOMA_SK] = { "Stlmiť titulky pri HDR",
-    "Znižuje jas titulkov, ktoré aplikácia zobrazuje pri prehrávaní HDR." },
-  [IDIOMA_SL] = { "Zatemni podnapise pri HDR",
-    "Zmanjša svetlost podnapisov, ki jih aplikacija prikazuje med predvajanjem HDR." },
-  [IDIOMA_HU] = { "Feliratok halványítása HDR-ben",
-    "Csökkenti az alkalmazás által megjelenített feliratok fényerejét HDR-lejátszáskor." },
-  [IDIOMA_LT] = { "Pritemdyti subtitrus HDR režimu",
-    "Sumažina programėlės rodomų subtitrų ryškumą atkuriant HDR vaizdo įrašus." },
-  [IDIOMA_BS] = { "Zatamni titlove u HDR-u",
-    "Smanjuje svjetlinu titlova koje aplikacija prikazuje tokom HDR reprodukcije." },
-  [IDIOMA_SR] = { "Zatamni titlove u HDR-u",
-    "Smanjuje svetlinu titlova koje aplikacija prikazuje tokom HDR reprodukcije." },
-  [IDIOMA_BG] = { "Затъмняване на субтитрите в HDR",
-    "Намалява яркостта на субтитрите, които приложението показва при възпроизвеждане в HDR." },
-  [IDIOMA_EL] = { "Μείωση φωτεινότητας υποτίτλων σε HDR",
-    "Μειώνει τη φωτεινότητα των υποτίτλων που εμφανίζει η εφαρμογή κατά την αναπαραγωγή HDR." },
-  [IDIOMA_ID] = { "Redupkan subtitel dalam HDR",
-    "Mengurangi kecerahan subtitel yang ditampilkan aplikasi selama pemutaran HDR." },
-  [IDIOMA_VI] = { "Giảm độ sáng phụ đề trong HDR",
-    "Giảm độ sáng của phụ đề do ứng dụng hiển thị khi phát video HDR." },
-  [IDIOMA_JA] = { "HDR再生時に字幕を暗くする",
-    "HDR再生中にアプリが表示する字幕の明るさを抑えます。" },
-  [IDIOMA_ZHCN] = { "HDR 播放时调暗字幕",
-    "播放 HDR 视频时，降低由应用渲染的字幕亮度。" },
-  [IDIOMA_ZHTW] = { "HDR 播放時調暗字幕",
-    "播放 HDR 影片時，降低由應用程式繪製的字幕亮度。" },
-  [IDIOMA_AR] = { "تعتيم الترجمة في HDR",
-    "يقلل سطوع الترجمة التي يعرضها التطبيق أثناء تشغيل فيديو HDR." },
+
 };
 static int i18nLegBusca(const char *s) {
   int lo = 0, hi = (int)(sizeof TAB_LEG / sizeof *TAB_LEG) - 1;
@@ -429,12 +366,7 @@ static const char *i18nCacheChave(int idx) {
 }
 static const char *i18nCacheTraducao(int idx, int lg) {
   if (idx < TAB_N) return traduzida(idx, lg);
-  idx -= TAB_N;
-  if (idx == LEG_HDR_TITULO || idx == LEG_HDR_DESCRICAO) {
-    if (lg < 0 || lg >= IDIOMA_N) lg = IDIOMA_EN;
-    return idx == LEG_HDR_TITULO ? TAB_HDR[lg].titulo : TAB_HDR[lg].descricao;
-  }
-  return lg == IDIOMA_PL ? TAB_LEG[idx].pl : TAB_LEG[idx].en;
+  return lg == IDIOMA_PL ? TAB_LEG[idx - TAB_N].pl : TAB_LEG[idx - TAB_N].en;
 }
 
 static int i18nPausado;
