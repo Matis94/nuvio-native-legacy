@@ -32,7 +32,7 @@ jobs:
       NUVIO_WEBOS_HLS: '1'
       # Build name: "Nuvio Legacy 2.0.9.2 (<label>)" and the .ipk file name.
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
-      # webOS package keeps the three-part 2.0.9 of appinfo.json.
+      # webOS package uses the three-part version from appinfo.json.
       NUVIO_VERSION: 2.0.9.2
       NUVIO_BUILD_LABEL: "stable build9"
       NUVIO_BUILD_SLUG: stable-build9
@@ -413,10 +413,10 @@ jobs:
           import json, os, pathlib
           p = pathlib.Path("deploy/app/appinfo.json")
           data = json.loads(p.read_text())
-          assert data["version"] == "2.0.9"
+          assert data["version"] == "2.0.10"
           assert data["id"] == "space.nuvio.native.legacy"
-          # webOS requires a three-component technical version. Keep 2.0.9
-          # and expose the custom release revision in the install label.
+          # The package version comes from appinfo.json. The install label shows
+          # the public release version and build label.
           label = os.environ["NUVIO_BUILD_LABEL"]
           data["title"] = f"Nuvio Legacy 2.0.9.2 ({label})"
           data["appDescription"] = f"Nuvio webOS 2.0.9.2 ({label})"
@@ -432,7 +432,7 @@ jobs:
           PY
           bash tools/arm.sh --ipk --build
           git checkout -- tools/arm.sh
-          mv output/space.nuvio.native.legacy_2.0.9_arm.ipk "output/space.nuvio.native.legacy_2.0.9.2_arm-$NUVIO_BUILD_SLUG.ipk"
+          mv output/space.nuvio.native.legacy_2.0.10_arm.ipk "output/space.nuvio.native.legacy_2.0.9.2_arm-$NUVIO_BUILD_SLUG.ipk"
       - name: Check ARM dynamic dependencies
         run: |
           readelf -h nuvio-proto.arm | grep 'Machine:.*ARM'
