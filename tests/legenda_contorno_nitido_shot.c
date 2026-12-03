@@ -1,6 +1,5 @@
-// Subtitle Outline (sharp) (borda 3) = Nuvio Smart TV's webOS edge: 8 shadows
-// `±2px ±2px 0`, no blur. Next to the stem the ring is as dark as Outline's,
-// and it ends hard: 4 px out the frame is untouched (Outline still shades it).
+// Outline (sharp) expands each glyph with a rounded stroke. It stays
+// dark next to the stem and ends before the outer edge of the soft Outline.
 //   bash tests/legenda_contorno_nitido_shot.sh <dir>
 #include "gfx.h"
 #include "text.h"
@@ -37,6 +36,7 @@ static void salvar(const char *dir, const char *id, int x0, int y0, int w, int h
 
 // One subtitle line on a bright frame with the given border (1 or 3).
 static void linha(const char *dir, const char *id, const char *texto, int borda, unsigned rgb) {
+  txt_novo_quadro();
   TxtEstilo est = TXT_LEG_120;
   TxtLinha cor = txt_linha_corta_enfase(est, texto, 255, 255, 255, 255, 1e9f, TXT_FAMILIA_JAKARTA, 0);
   TxtLinha bor = txt_linha_corta_enfase(est, texto, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255, 1e9f,

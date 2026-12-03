@@ -1790,16 +1790,18 @@ static void contornoNitido(SDL_Surface *src, SDL_Surface *out, int margem, float
                            Uint8 r, Uint8 g, Uint8 b) {
   for (int dy = -margem; dy <= margem; dy++) {
     for (int dx = -margem; dx <= margem; dx++) {
-      float peso = raio + .5f - sqrtf((float)(dx * dx + dy * dy));
+      float peso = raio + 1.0f - sqrtf((float)(dx * dx + dy * dy));
       if (peso <= 0.0f) continue;
       if (peso > 1.0f) peso = 1.0f;
       for (int y = 0; y < src->h; y++) {
         const Uint8 *p = (const Uint8 *)src->pixels + y * src->pitch;
         Uint8 *q = (Uint8 *)out->pixels + (y + margem + dy) * out->pitch + 4 * (margem + dx);
         for (int x = 0; x < src->w; x++) {
-          Uint8 a = (Uint8)(p[4 * x + 3] * peso + .5f);
-          if (a <= q[4 * x + 3]) continue;
-          q[4 * x] = r; q[4 * x + 1] = g; q[4 * x + 2] = b; q[4 * x + 3] = a;
+          unsigned a = (unsigned)(p[4 * x + 3] * peso + .5f);
+          if (!a) continue;
+          Uint8 *pixel = q + 4 * x;
+          pixel[0] = r; pixel[1] = g; pixel[2] = b;
+          pixel[3] += (Uint8)(((255 - pixel[3]) * a + 127) / 255);
         }
       }
     }
