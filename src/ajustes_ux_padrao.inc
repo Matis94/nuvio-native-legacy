@@ -392,7 +392,3 @@
   0, /* burn embedded ASS in with TorBox: On (V_LIGA 0); only acts with plan Pro */
   0, /* original audio with burn-in: Passthrough (V_TB_AUDIO 0) */
   0, // frameRateMatchLocal: Always (V_QUADROS_TAXA 0)
-  1, 0, 15, 1, 0, 0, 0, // Primary subtitle appearance (mirrors player.txt)
-  0, 0, 0, 0, 0, 0, 0, // Secondary subtitle appearance (inherit)
-  0, 0, 8, // HDR subtitles disabled, white, brightness slider at 40%
-  0, 0, 0, // Secondary HDR style inherits the primary settings.

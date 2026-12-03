@@ -785,12 +785,6 @@ typedef enum {
   // Match frame rate (Android): switch the display to the video's refresh rate.
   // 0 Always (default), 1 Only if seamless (Media3's own vote), 2 Off. LOCAL, append-only.
   AJ_QUADROS_TAXA,
-  AJ_LEG1_LARGURA, AJ_LEG1_SOMBRA, AJ_LEG1_SOMBRA_OP, AJ_LEG1_SOMBRA_TAM,
-  AJ_LEG1_FUNDO_COR, AJ_LEG1_FUNDO_OP, AJ_LEG1_FUNDO_RAIO,
-  AJ_LEG2_LARGURA, AJ_LEG2_SOMBRA, AJ_LEG2_SOMBRA_OP, AJ_LEG2_SOMBRA_TAM,
-  AJ_LEG2_FUNDO_COR, AJ_LEG2_FUNDO_OP, AJ_LEG2_FUNDO_RAIO,
-  AJ_LEG_HDR, AJ_LEG_HDR_COR, AJ_LEG_HDR_BRILHO,
-  AJ_LEG2_HDR, AJ_LEG2_HDR_COR, AJ_LEG2_HDR_BRILHO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -991,7 +985,7 @@ static const char *V_LEG2_TAMANHO[] = { "Automático", "50%", "60%", "70%", "80%
 static const char *V_LEG2_COR[] = { "Igual à principal", VIDEO_LEG_ROTULOS };
 static const char *V_LEG2_FUNDO[] = { "Igual à principal", "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
 // Outline (sharp) goes LAST: the saved index of Shadow must keep meaning Shadow.
-static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno", "Contorno (nítido)" };
+static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };
 static const char *V_SAIDA_PLAYER[] = { "Voltar para a home (minimizar na ilha)",
                                         "Voltar para a página do título" };
 static const char *V_LIVETV_MODO[] = { "A (padrão)", "B (sem seleção de faixa)", "C (payload de live)" };
@@ -1113,26 +1107,7 @@ static const char *V_AMPLIACAO_ALGO[] = { "Automático", "SGSR", "SGSR nítido",
 static const char *V_LEG_COR[] = { VIDEO_LEG_ROTULOS };   // = VIDEO_LEG_CORES
 static const char *V_LEG_COR_BORDA[] = { "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG_FUNDO[] = { "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
-static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Contorno (nítido)" };
-#define LEG_OP_LARGURA "1 px", "2 px", "3 px", "4 px", "5 px"
-static const char *V_LV_LARGURA[] = { LEG_OP_LARGURA };
-static const char *V_LV2_LARGURA[] = { "Igual à principal", LEG_OP_LARGURA };
-#define LEG_OP_SOMBRA "Desligado", "Ligado"
-static const char *V_LV_SOMBRA[] = { LEG_OP_SOMBRA };
-static const char *V_LEG2_HDR[] = { "Igual à principal", LEG_OP_SOMBRA };
-static const char *V_LV2_SOMBRA[] = { "Igual à principal", LEG_OP_SOMBRA, "Ligado (legado)" };
-#define LEG_OP_PCT "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"
-static const char *V_LV_PCT[] = { LEG_OP_PCT };
-static const char *V_LV2_PCT[] = { "Igual à principal", LEG_OP_PCT };
-#define LEG_OP_TAM "1 px", "2 px", "3 px", "4 px", "5 px", "6 px", "7 px", "8 px"
-static const char *V_LV_TAM[] = { LEG_OP_TAM };
-static const char *V_LV2_TAM[] = { "Igual à principal", LEG_OP_TAM };
-#define LEG_OP_COR "Preto", "Cinza escuro", "Branco", "Dourado", "Azul-marinho"
-static const char *V_LV_COR[] = { LEG_OP_COR };
-static const char *V_LV2_COR[] = { "Igual à principal", LEG_OP_COR };
-#define LEG_OP_RAIO "0 px", "2 px", "4 px", "6 px", "8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px"
-static const char *V_LV_RAIO[] = { LEG_OP_RAIO };
-static const char *V_LV2_RAIO[] = { "Igual à principal", LEG_OP_RAIO };
+static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };   // = VideoLegendaEstilo.borda
 static const char *V_LEG_OPAC[] = { LEG_OPAC_ROTULOS };
 static const char *V_LEG_POS[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
 static const char *V_LEG2_FONTE[] = { "Igual à principal", "Inter", "LG Display", "Droid Sans", "Montserrat", "Roboto", "Atkinson Hyperlegible Next", "JetBrains Sans", "Plus Jakarta Sans" };
@@ -1780,7 +1755,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tamanho", V_LEG2_TAMANHO, 27),  // local: legenda2TamanhoLocal
   ESC("Cor",          V_LEG2_COR, VIDEO_LEG_NCORES + 1),      // local: legenda2CorLocal
   ESC("Fundo",        V_LEG2_FUNDO, 6),    // local: legenda2FundoLocal
-  ESC("Borda",        V_LEG2_BORDA, 4),    // local: legenda2BordaLocal
+  ESC("Borda",        V_LEG2_BORDA, 5),    // local: legenda2BordaLocal
   ACAO("Endereço do Emby"),
   ACAO("Entrar no Emby"),
   ACAO("Sair do Emby"),
@@ -1899,7 +1874,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Opacidade", V_LEG_OPAC, LEG_OPAC_N),
   ESC("Fundo", V_LEG_FUNDO, 5),
   ESC("Posição", V_LEG_POS, 8),
-  ESC("Borda", V_LEG_BORDA, 3),
+  ESC("Borda", V_LEG_BORDA, 4),
   NUM("Atraso", -LEG_ATRASO_MANUAL_MAX, LEG_ATRASO_MANUAL_MAX, 100, " ms"),
   ESC("Negrito", V_LIGA, 2),
   ESC("Cor da borda", V_LEG_COR_BORDA, VIDEO_LEG_NCORES_BORDA),
@@ -2019,26 +1994,6 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Queimar ASS pelo TorBox", V_LIGA, 2),             // local: legendaQueimarLocal
   ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal
   ESC("Igualar taxa de quadros", V_QUADROS_TAXA, 3),   // local: frameRateMatchLocal (Android)
-  ESC("Espessura do contorno", V_LV_LARGURA, 5),
-  ESC("Sombra", V_LV_SOMBRA, 2),
-  ESC("Opacidade da sombra", V_LV_PCT, 21),
-  ESC("Tamanho da sombra", V_LV_TAM, 8),
-  ESC("Cor do fundo da legenda", V_LV_COR, 5),
-  ESC("Opacidade do fundo da legenda", V_LV_PCT, 21),
-  ESC("Cantos do fundo", V_LV_RAIO, 13),
-  ESC("Espessura do contorno", V_LV2_LARGURA, 6),
-  ESC("Sombra", V_LV2_SOMBRA, 4),
-  ESC("Opacidade da sombra", V_LV2_PCT, 22),
-  ESC("Tamanho da sombra", V_LV2_TAM, 9),
-  ESC("Cor do fundo da legenda", V_LV2_COR, 6),
-  ESC("Opacidade do fundo da legenda", V_LV2_PCT, 22),
-  ESC("Cantos do fundo", V_LV2_RAIO, 14),
-  ESC("Estilo HDR das legendas", V_LV_SOMBRA, 2),
-  ESC("Cor das legendas HDR", V_LEG_COR, VIDEO_LEG_NCORES),
-  ESC("Brilho das legendas HDR", V_LV_PCT, 21),
-  ESC("Estilo HDR das legendas", V_LEG2_HDR, 3),
-  ESC("Cor das legendas HDR", V_LEG2_COR, VIDEO_LEG_NCORES + 1),
-  ESC("Brilho das legendas HDR", V_LV2_PCT, 22),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2228,7 +2183,7 @@ static const char *CHAVE[] = {
   // LOCAL e SEM o "-" (sobrevive ao fechamento); o resto e acao/estado.
   "jellyfinLocal", "-jellyfinServidor", "-jellyfinEntrar", "-jellyfinSair",
   "avancadasLocal",
-  "legenda2PosLocal", "legenda2EscalaLocal", "legenda2CorLocal", "legenda2FundoLocal", "legenda2ContornoLocal",
+  "legenda2PosLocal", "legenda2EscalaLocal", "legenda2CorLocal", "legenda2FundoLocal", "legenda2BordaLocal",
   "-embyServidor", "-embyEntrar", "-embySair", "-plexEntrar", "-plexServidor", "-plexSair",
   "fontePrioridadeLocal", "fonteHdrLocal",
   "logoAppLocal", "aberturaAppLocal",
@@ -2411,12 +2366,6 @@ static const char *CHAVE[] = {
   "legendaQueimarLocal",
   "torboxAudioModoLocal",   /* was torboxAudioLocal (4 values, 13-14/11): new key, everyone starts on Passthrough */
   "frameRateMatchLocal",
-  "-legWidth", "-legShadow", "-legShadowOpacity", "-legShadowSize",
-  "-legBackgroundColor", "-legBackgroundOpacity", "-legBackgroundRadius",
-  "leg2WidthLocal", "leg2ShadowLocal", "leg2ShadowOpacityLocal", "leg2ShadowSizeLocal",
-  "leg2BackgroundColorLocal", "leg2BackgroundOpacityLocal", "leg2BackgroundRadiusLocal",
-  "legHdrLocal", "legHdrColorLocal", "legHdrBrightnessLocal",
-  "leg2HdrLocal", "leg2HdrColorLocal", "leg2HdrBrightnessLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2737,14 +2686,9 @@ static int ajFalhaDefinir(int op, int novo) {
   return ok;
 }
 // These rows are views of player.txt, not independent Settings values.
-static int ajLegendaPrincipal(int op) {
-  return (op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_COR_BORDA) ||
-         (op >= AJ_LEG1_LARGURA && op <= AJ_LEG1_FUNDO_RAIO);
-}
+static int ajLegendaPrincipal(int op) { return op >= AJ_LEG1_TAMANHO && op <= AJ_LEG1_COR_BORDA; }
 static int ajLegendaSecundaria(int op) {
-  return (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) || (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR)
-      || (op >= AJ_LEG2_LARGURA && op <= AJ_LEG2_FUNDO_RAIO)
-      || (op >= AJ_LEG2_HDR && op <= AJ_LEG2_HDR_BRILHO);
+  return (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) || (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR);
 }
 static int ajFonte(int op) { return op == AJ_LEG1_FONTE || op == AJ_LEG2_FONTE || op == AJ_FONTE_UI; }
 static int ajFonteSlot(int op) { return op == AJ_FONTE_UI ? LEGFONTE_INTERFACE : op == AJ_LEG2_FONTE; }
@@ -2767,44 +2711,9 @@ static const char *ajFonteNome(int op, int v) {
 #endif
   return v == base + n ? i18n("Excluir fonte importada") : "";
 }
-static const int legVisualPasso[LEG_VIS_N] = { 1, 1, 5, 1, 1, 5, 2 };
-static const int legVisualMin[LEG_VIS_N] = { 1, 0, 0, 1, 0, 0, 0 };
-
-int ajustes_leg_visual_op(int secundaria, int campo) {
-  return campo >= 0 && campo < LEG_VIS_N
-    ? (secundaria ? AJ_LEG2_LARGURA : AJ_LEG1_LARGURA) + campo : -1;
-}
-int ajustes_leg_hdr_op(int secundaria, int campo) {
-  return campo >= 0 && campo <= 2 ? (secundaria ? AJ_LEG2_HDR : AJ_LEG_HDR) + campo : -1;
-}
-static int legHdrValor(int secundaria, int campo) {
-  int v = secundaria ? valor[AJ_LEG2_HDR + campo] : 0;
-  return v ? v - 1 : valor[AJ_LEG_HDR + campo];
-}
-int ajustes_leg_hdr_ativo(int secundaria) {
-  const char *hdr = video_hdr();
-  return legHdrValor(secundaria, 0) && (video_tem_dolby_vision() || (hdr &&
-    (!strncasecmp(hdr, "HDR", 3) || !strcasecmp(hdr, "HLG") || !strcasecmp(hdr, "PQ") ||
-     !strcasecmp(hdr, "DolbyVision") || !strcasecmp(hdr, "Dolby Vision") ||
-     !strcasecmp(hdr, "dolby_vision"))));
-}
-unsigned ajustes_leg_rgb(int cor, int secundaria) {
-  if (!ajustes_leg_hdr_ativo(secundaria)) return video_legenda_texto_rgb(cor);
-  unsigned rgb = video_legenda_texto_rgb(legHdrValor(secundaria, 1));
-  int r, g, b, fator = 300 + 35 * legHdrValor(secundaria, 2);
-  video_legenda_componentes(rgb, &r, &g, &b);
-  return (unsigned)((r * fator + 500) / 1000) << 16 |
-         (unsigned)((g * fator + 500) / 1000) << 8 |
-         (unsigned)((b * fator + 500) / 1000);
-}
 static int ajLegendaValor(int op) {
   player_leg_estilo_carregar();
   const VideoLegendaEstilo *e = player_leg_estilo();
-  if (op >= AJ_LEG1_LARGURA && op <= AJ_LEG1_FUNDO_RAIO) {
-    int c = op - AJ_LEG1_LARGURA;
-    int v = leg_visual_valor(e->visual, e->fundo, c);
-    return (v - legVisualMin[c] + legVisualPasso[c] / 2) / legVisualPasso[c];
-  }
   switch (op) {
     case AJ_LEG1_TAMANHO: return e->tamanho;
     case AJ_LEG1_FONTE: return ajFonteAtual(op);
@@ -2812,31 +2721,27 @@ static int ajLegendaValor(int op) {
     case AJ_LEG1_OPACIDADE: return leg_opacidade_indice(e->opacidade);
     case AJ_LEG1_FUNDO: return e->fundo;
     case AJ_LEG1_POSICAO: return e->posicao;
-    case AJ_LEG1_BORDA: return leg_borda_indice(e->borda);
+    case AJ_LEG1_BORDA: return e->borda;
     case AJ_LEG1_ATRASO: return e->atrasoMs;
     case AJ_LEG1_NEGRITO: return !e->negrito;
     default: return e->corBorda < 0 ? 0 : e->corBorda;
   }
 }
 static void ajLegendaEspelhar(void) {
-  for (int op = 0; op < AJ_N; op++) if (ajLegendaPrincipal(op)) valor[op] = ajLegendaValor(op);
+  for (int op = AJ_LEG1_TAMANHO; op <= AJ_LEG1_COR_BORDA; op++) valor[op] = ajLegendaValor(op);
 }
 static int ajLegendaDefinir(int op, int v) {
   player_leg_estilo_carregar();
   VideoLegendaEstilo e = *player_leg_estilo();
   int tocou = -1;
-  if (op >= AJ_LEG1_LARGURA && op <= AJ_LEG1_FUNDO_RAIO) {
-    int c = op - AJ_LEG1_LARGURA;
-    leg_visual_definir(e.visual, c, v * legVisualPasso[c] + legVisualMin[c]);
-    tocou = c >= LEG_VIS_FUNDO_COR ? PLR_LEG_FUNDO : PLR_LEG_BORDA;
-  } else switch (op) {
+  switch (op) {
     case AJ_LEG1_TAMANHO: e.tamanho = v; break;
     case AJ_LEG1_FONTE: e.familia = v; break;
     case AJ_LEG1_COR: if (e.cor != v) tocou = PLR_LEG_COR; e.cor = v; break;
     case AJ_LEG1_OPACIDADE: e.opacidade = leg_opacidade_do_indice(v); break;
-    case AJ_LEG1_FUNDO: e.fundo = v; e.visual[LEG_VIS_FUNDO_OP] = 0; break;
+    case AJ_LEG1_FUNDO: e.fundo = v; break;
     case AJ_LEG1_POSICAO: e.posicao = v; break;
-    case AJ_LEG1_BORDA: e.borda = leg_borda_do_indice(v); break;
+    case AJ_LEG1_BORDA: e.borda = v; break;
     case AJ_LEG1_ATRASO: e.atrasoMs = v; break;
     case AJ_LEG1_NEGRITO: e.negrito = !v; break;
     case AJ_LEG1_COR_BORDA: e.corBorda = v; break;
@@ -3473,8 +3378,6 @@ float ajustes_tamanho_ajustes(void) {
 // The phone always uses List. Keep the stored TV preference unchanged.
 static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajOpcaoDisponivel(int op) {
-  if (op == AJ_LEG_HDR_COR || op == AJ_LEG_HDR_BRILHO) return legHdrValor(0, 0);
-  if (op == AJ_LEG2_HDR_COR || op == AJ_LEG2_HDR_BRILHO) return legHdrValor(1, 0);
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
                    op == AJ_FALHA_PROVEDOR_ORDEM || op == AJ_FALHA_ADDON_ORDEM ||
@@ -3535,14 +3438,8 @@ int ajustes_leg_queimar(void) {
 // Generic read/step of a setting by op (the Style column's Second rows):
 // the same effect as Left/Right in Settings, saved and applied live.
 const char *ajustes_op_rotulo(int op) { return op >= 0 && op < AJ_N ? rotuloOpcao(op) : ""; }
-const char *ajustes_op_texto(int op) {
-  if (ajLegendaPrincipal(op)) valor[op] = ajLegendaValor(op);
-  return op >= 0 && op < AJ_N ? textoValor(op) : "";
-}
-int ajustes_op_indice(int op) {
-  if (ajLegendaPrincipal(op)) return ajLegendaValor(op);
-  return op >= 0 && op < AJ_N ? valor[op] : 0;
-}
+const char *ajustes_op_texto(int op) { return op >= 0 && op < AJ_N ? textoValor(op) : ""; }
+int ajustes_op_indice(int op) { return op >= 0 && op < AJ_N ? valor[op] : 0; }
 int ajustes_op_definir(int op, int v) { return op >= 0 && op < AJ_N ? definirValorDireto(op, v) : 0; }
 int ajustes_op_n(int op) { return op >= 0 && op < AJ_N ? nValores(op) : 0; }
 int ajustes_op_passo(int op, int dir) { return op >= 0 && op < AJ_N ? definirValorDireto(op, passoAdiante(op, dir < 0 ? -1 : 1)) : 0; }
@@ -3557,8 +3454,6 @@ int ajustes_leg2_op(int campo) {
 void ajustes_leg2_restaurar(void) {
   int i;
   for (i = 0; i < AJ2_N; i++) { int op = ajustes_leg2_op(i); if (op >= 0) valor[op] = valorPadrao[op]; }
-  for (i = AJ_LEG2_LARGURA; i <= AJ_LEG2_FUNDO_RAIO; i++) valor[i] = valorPadrao[i];
-  for (i = AJ_LEG2_HDR; i <= AJ_LEG2_HDR_BRILHO; i++) valor[i] = valorPadrao[i];
   gravar();
 }
 int ajustes_teclado_android(void) { int v = valor[AJ_TECLADO_ANDROID]; return v < 0 || v > 2 ? 0 : v; }   // 0 auto, 1 do app, 2 do Android
@@ -3732,10 +3627,7 @@ int ajustes_leg2_tamanho(void) {
 }
 int ajustes_leg2_cor(void) { int v = valor[AJ_LEG2_COR]; return v >= 1 && v <= VIDEO_LEG_NCORES ? v - 1 : -1; }
 int ajustes_leg2_fundo(void) { int v = valor[AJ_LEG2_FUNDO]; return v >= 1 && v <= 5 ? v - 1 : -1; }
-int ajustes_leg2_borda(void) {
-  int v = valor[AJ_LEG2_BORDA];
-  return v >= 1 && v <= 3 ? leg_borda_do_indice(v - 1) : -1;
-}
+int ajustes_leg2_borda(void) { int v = valor[AJ_LEG2_BORDA]; return v >= 1 && v <= 4 ? v - 1 : -1; }
 // #475: cor do contorno e da sombra da legenda; 0 = preto, como sempre foi.
 void ajustes_leg_contorno_rgb(int *r, int *g, int *b) {
   static const unsigned char c[][3] = { {0,0,0}, {255,255,255}, {128,128,128}, {255,222,48},
@@ -3780,15 +3672,7 @@ void ajustes_leg2_estilo(const VideoLegendaEstilo *principal, VideoLegendaEstilo
   if (out->tamanho > TXT_LEG_PCT_MAX) out->tamanho = TXT_LEG_PCT_MAX;
   out->tamanho = out->tamanho / 10 * 10;
   if (c >= 0) out->cor = c;
-  if (f >= 0) {
-    out->fundo = f;
-    for (int i = LEG_VIS_FUNDO_COR; i <= LEG_VIS_FUNDO_RAIO; i++) out->visual[i] = 0;
-  }
-  for (int i = 0; i < LEG_VIS_N; i++) {
-    int v = valor[AJ_LEG2_LARGURA + i];
-    if (i == LEG_VIS_SOMBRA && v == 3) out->visual[i] = LEG_SOMBRA_ANTIGA;
-    else if (v > 0) leg_visual_definir(out->visual, i, (v - 1) * legVisualPasso[i] + legVisualMin[i]);
-  }
+  if (f >= 0) out->fundo = f;
   if (b >= 0) out->borda = b;
   if (valor[AJ_LEG2_FONTE] > 0) out->familia = valor[AJ_LEG2_FONTE] - 1;
   if (valor[AJ_LEG2_OPACIDADE] > 0)
@@ -5332,8 +5216,8 @@ void ajustes_dir(const char *dir) {
     int sinopseAntiga = -1, sinopseQuatro = -1, viuSinopse = 0;
     int dtsSaidaAntiga = -1, dtsModoAntigo = -1, viuDtsTpk = 0, viuHlsMode = 0;
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
-  int leg2BordaAntiga = -1, viuLeg2Borda = 0, viuLeg2Sombra = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
+    int leg2Contorno = -1, leg2Sombra = 0, viuLeg2Borda = 0;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
@@ -5426,12 +5310,16 @@ void ajustes_dir(const char *dir) {
       if (v >= 0 && v <= 20) leg2TamanhoAntigo = v;
       continue;
     }
-    if (!strcmp(chave, "legenda2BordaLocal")) {
-      if (v >= 0 && v <= 4) leg2BordaAntiga = v;
-      continue;
-    }
     if (!strcmp(chave, "legenda2OpacidadeLocal")) {
       if (v >= 0 && v <= 4) leg2OpacidadeAntiga = v;
+      continue;
+    }
+    if (!strcmp(chave, "legenda2ContornoLocal")) {
+      if (v >= 0 && v <= 3) leg2Contorno = v;
+      continue;
+    }
+    if (!strcmp(chave, "leg2ShadowLocal")) {
+      leg2Sombra = v == 2 || v == 3;
       continue;
     }
     // Outline is aesthetic: migrate its removed Automatic value to On.
@@ -5443,6 +5331,9 @@ void ajustes_dir(const char *dir) {
       // padrao em vez de indexar fora do vetor.
       // Keep the stored 0=Off and 1=On values. Older modes 2 and 3 also enable HLS.
       if (i == AJ_WEBOS_HLS_MODE && v >= 0 && v <= 3) v = v == 0;
+      if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_ler(v - 1) + 1;
+      if (i == AJ_LEG2_OPACIDADE && v == LEG_OPAC_N + 1) v = LEG_OPAC_N;
+      if (i == AJ_LEG2_BORDA) viuLeg2Borda = 1;
       valor[i] = limita(i, v);
       if (i == AJ_MEDIDOR) viuMedidor = 1;
       if (i == AJ_CAPITULOS) viuCap = 1;
@@ -5455,17 +5346,13 @@ void ajustes_dir(const char *dir) {
       if (i == AJ_HERO_SINOPSE_TAM) viuSinopse = 1;
       if (i == AJ_DTS_AC3) viuDtsTpk = 1;
       if (i == AJ_WEBOS_HLS_MODE) viuHlsMode = 1;
-      if (i == AJ_LEG2_BORDA) viuLeg2Borda = 1;
-      if (i == AJ_LEG2_SOMBRA) viuLeg2Sombra = 1;
       if (i == AJ_LEG2_TAMANHO && v >= 0 && v < 27) viuLeg2Escala = 1;
       if (i == AJ_LEG2_OPACIDADE && v >= 0 && v <= LEG_OPAC_N) viuLeg2Opacidade = 1;
       break;
     }
   }
-  if (!viuLeg2Borda && leg2BordaAntiga >= 0) {
-    valor[AJ_LEG2_BORDA] = leg2BordaAntiga == 3 ? 1 : leg2BordaAntiga == 4 ? 3 : leg2BordaAntiga;
-    if (!viuLeg2Sombra && leg2BordaAntiga > 0) valor[AJ_LEG2_SOMBRA] = leg2BordaAntiga == 3 ? 3 : 1;
-  }
+  if (!viuLeg2Borda && leg2Contorno >= 0)
+    valor[AJ_LEG2_BORDA] = leg2Contorno == 3 ? 4 : leg2Contorno == 1 && leg2Sombra ? 3 : leg2Contorno;
   if (!viuHlsMode)
     valor[AJ_WEBOS_HLS_MODE] = !(lig(AJ_WEBOS_HLS_DTS) || lig(AJ_WEBOS_HLS_DV7));
   // One HLS switch (owner 21/11): the old "HLS: MPEG-TS" key stays only as
@@ -5778,7 +5665,9 @@ static int gravar(void) {
       continue;
     }
     if (i == AJ_WEBOS_HLS_DTS || i == AJ_WEBOS_HLS_DV7) continue;
-    fprintf(f, "%s %d\n", CHAVE[i], i == AJ_WEBOS_HLS_MODE ? vv[i] == 0 : vv[i]);
+    int v = vv[i];
+    if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_gravar(v - 1) + 1;
+    fprintf(f, "%s %d\n", CHAVE[i], i == AJ_WEBOS_HLS_MODE ? v == 0 : v);
   }
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));

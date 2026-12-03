@@ -1,7 +1,6 @@
 #ifndef NV_PLAINASS_H
 #define NV_PLAINASS_H
 #include "legenda.h"
-#include "legvisual.h"
 
 /* Generated plain subtitles are distinct from authored ASS: the user's
  * controls still own the style. Logical Unicode stays unchanged for libass. */
@@ -12,7 +11,6 @@ typedef struct {
   int overrides;    // Authored ASS: only explicitly changed fields.
   int emMil;        // the font's em in thousandths of the ASS FontSize (libass sizes by
                     // the win ascent + descent); 0 = 800. Sets Outline's soft shadow.
-  int visual[LEG_VIS_N];
 } PlainAssStyle;
 
 #define PLAIN_ASS_COLOR   1

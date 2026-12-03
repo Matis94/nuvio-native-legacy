@@ -343,24 +343,13 @@ static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
  * outside the generated positional tables, whose indexes stay intact. */
 static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
   { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
-  { "Aparência avançada", "Advanced appearance", "Zaawansowany wygląd" },
-  { "Azul-marinho", "Navy blue", "Granatowy" },
-  { "Brilho das legendas HDR", "HDR subtitle brightness", "Jasność napisów HDR" },
-  { "Cantos do fundo", "Background corner radius", "Zaokrąglenie tła" },
   { "Ciano", "Cyan", "Cyjan" },
-  { "Cinza claro (#D9D9D9)", "Light gray (#D9D9D9)", "Jasnoszary (#D9D9D9)" },
-  { "Cor das legendas HDR", "HDR subtitle color", "Kolor napisów HDR" },
-  { "Cor do fundo da legenda", "Subtitle background color", "Kolor tła napisów" },
-  { "Espessura do contorno", "Outline width", "Grubość konturu" },
-  { "Estilo HDR das legendas", "HDR subtitle style", "Styl napisów HDR" },
-  { "Ligado (legado)", "On (legacy)", "Włączony (dotychczasowy)" },
+  { "Laranja", "Orange", "Pomarańczowy" },
   { "Magenta", "Magenta", "Magenta" },
-  { "Opacidade da sombra", "Shadow opacity", "Krycie cienia" },
-  { "Opacidade do fundo da legenda", "Subtitle background opacity", "Krycie tła napisów" },
-  { "Tamanho da sombra", "Shadow size", "Rozmiar cienia" },
   { "Verde claro", "Light green", "Jasnozielony" },
   { "Verde vivo", "Bright green", "Jaskrawozielony" },
   { "Vermelho claro", "Light red", "Jasnoczerwony" },
+
 };
 static int i18nLegBusca(const char *s) {
   int lo = 0, hi = (int)(sizeof TAB_LEG / sizeof *TAB_LEG) - 1;

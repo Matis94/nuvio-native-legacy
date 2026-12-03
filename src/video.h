@@ -17,7 +17,6 @@
 #ifndef NV_VIDEO_H
 #define NV_VIDEO_H
 #include "legopacidade.h"
-#include "legvisual.h"
 
 // Registra no barramento e sobe o laco de eventos. 1 se deu certo.
 // Falhar aqui nao e fatal: o app segue sem video.
@@ -508,7 +507,6 @@ typedef struct {
   int familia;    // TxtFamilia; aplicada ao overlay externo (OpenSubtitles)
   int negrito;    // 1 = peso negrito no overlay (so o que o app desenha)
   int corBorda;   // -1 unset (legacy outline); 0 Black, 1 White, 2 Yellow, 3 Green, 4 Blue, 5 Red
-  int visual[LEG_VIS_N];
 } VideoLegendaEstilo;
 
 // Subtitle opacity: VideoLegendaEstilo.opacidade (a stable ID, legopacidade.h)
@@ -517,12 +515,13 @@ static inline float video_legenda_opacidade(const VideoLegendaEstilo *e) {
   return leg_opacidade_alpha(e ? e->opacidade : 0);
 }
 
-// Text colours (VideoLegendaEstilo.cor): White, Yellow, Green, Blue, Red,
-// Black, Light gray (#D0D0D0). New colours go LAST: the saved index of the
-// others must keep its colour.
-#define VIDEO_LEG_NCORES 15
+// Keep the runtime palette compact. Saved IDs 6 and 7 both mean light gray.
+#define VIDEO_LEG_NCORES 14
 #define VIDEO_LEG_ROTULOS "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto", "Cinza claro", \
-  "Cinza claro (#D9D9D9)", "Amarelo vivo", "Ciano", "Verde vivo", "Magenta", "Vermelho claro", "Laranja", "Verde claro"
+  "Amarelo vivo", "Ciano", "Verde vivo", "Magenta", "Vermelho claro", "Laranja", "Verde claro"
+static inline int video_legenda_cor_ler(int id) { return id >= 7 ? id - 1 : id; }
+static inline int video_legenda_cor_gravar(int cor) { return cor >= 7 ? cor + 1 : cor; }
+
 #define VIDEO_LEG_COR_PRETO 5          // Black in the text colours
 #define VIDEO_LEG_NCORES_BORDA 6       // border colours (corBorda), below
 // A borda tem preto puro como padrao; as demais amostras usam a paleta do texto.
@@ -532,12 +531,10 @@ static inline unsigned video_legenda_borda_rgb(int indice) {
   };
   return cores[indice >= 0 && indice < VIDEO_LEG_NCORES_BORDA ? indice : 0];
 }
-// Nomes que o uMS aceita em charColor. Expostos porque a folha desenha os
-// rotulos e precisa da mesma ordem.
 static inline unsigned video_legenda_texto_rgb(int indice) {
   static const unsigned cores[VIDEO_LEG_NCORES] = {
-    0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u, 0x121212u, 0xd0d0d0u,
-    0xd9d9d9u, 0xffff00u, 0x00ffffu, 0x00ff00u, 0xff00ffu, 0xff6b6bu, 0xffa500u, 0x90ee90u
+    0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u, 0x121212u, 0xd9d9d9u,
+     0xffff00u, 0x00ffffu, 0x00ff00u, 0xff00ffu, 0xff6b6bu, 0xffa500u, 0x90ee90u
   };
   return cores[indice >= 0 && indice < VIDEO_LEG_NCORES ? indice : 0];
 }
@@ -545,6 +542,8 @@ static inline void video_legenda_componentes(unsigned rgb, int *r, int *g, int *
   *r = (rgb >> 16) & 255; *g = (rgb >> 8) & 255; *b = rgb & 255;
 }
 
+// Nomes que o uMS aceita em charColor. Expostos porque a folha desenha os
+// rotulos e precisa da mesma ordem.
 extern const char *const VIDEO_LEG_CORES[VIDEO_LEG_NCORES];
 extern const char *const VIDEO_LEG_CORES_PT[VIDEO_LEG_NCORES];
 

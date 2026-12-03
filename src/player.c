@@ -28,7 +28,6 @@
 #include "horafmt.h"
 #include "player.h"
 #include "legfontes.h"
-#include "legdesenho.h"
 #include "memlog.h"
 #ifdef NV_HTTP_BUFFER_DIAG
 #include "ramoverlay.h"
@@ -1498,23 +1497,18 @@ static const char *prefsArquivo(void) {
 // -1 preserves the legacy outline preference until a border colour is chosen.
 // Owner 14/11/2026: Stremio's look is the default (Plus Jakarta Sans, Outline =
 // Stremio's soft shadow); opacity is a % in steps of 10.
-static VideoLegendaEstilo legEstilo = { 120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_JAKARTA, 0, -1, {0} };
+static VideoLegendaEstilo legEstilo = { 120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_JAKARTA, 0, -1 };
 // Ver player_leg_estilo_tocou, em player.h: o que a pessoa mexeu vence o que o
 // arquivo ASS pede. Persistido junto com o resto — a preferencia nao pode
 // valer so ate desligar a TV.
 static int legTocado = PLR_LEG_NADA;
-
-static const char *const legChaveVisual[LEG_VIS_N] = {
-  "leg_contorno_largura", "leg_sombra", "leg_sombra_opacidade", "leg_sombra_tamanho",
-  "leg_fundo_cor", "leg_fundo_opacidade", "leg_fundo_raio"
-};
 
 static int prefsGravar(void);
 static void prefsLer(void) {
   prefsLidas = 1;
   legEstilo.corBorda = -1;
   FILE *f = fopen(prefsArquivo(), "r");
-  char chave[64]; int v, sinalNovo = 0, temAtraso = 0, bordaExplicita = 0;
+  char chave[64]; int v, sinalNovo = 0, temAtraso = 0, bordaExplicita = 0, sombra = 0;
   if (!f) return;
   while (fscanf(f, "%63s %d", chave, &v) == 2) {
     // Valor de outra versao (ou arquivo editado a mao) cai no padrao em vez de
@@ -1526,26 +1520,25 @@ static void prefsLer(void) {
       if(v>=0&&v<=4)legEstilo.tamanho=antigo[v];
       else if(v>=TXT_LEG_PCT_MIN&&v<=TXT_LEG_PCT_MAX)legEstilo.tamanho=(v/10)*10;
     }
-    else if (!strcmp(chave, "leg_cor")     && v >= 0 && v < VIDEO_LEG_NCORES) legEstilo.cor = v;
+    else if (!strcmp(chave, "leg_cor")) {
+      int cor = video_legenda_cor_ler(v);
+      if (cor >= 0 && cor < VIDEO_LEG_NCORES) legEstilo.cor = cor;
+    }
     else if (!strcmp(chave, "leg_fundo")   && v >= 0 && v <= 4)  legEstilo.fundo = v;
     else if (!strcmp(chave, "leg_pos")     && v >= 0 && v <= 7)  legEstilo.posicao = v;
     else if (!strcmp(chave, "leg_borda")   && v >= 0 && v <= 3)  legEstilo.borda = v;
+    else if (!strcmp(chave, "leg_sombra")) sombra = v == 1 || v == 2;
     else if (!strcmp(chave, "leg_atraso")  && v >= -LEG_ATRASO_MANUAL_MAX && v <= LEG_ATRASO_MANUAL_MAX) { legEstilo.atrasoMs = v; temAtraso = 1; }
     else if (!strcmp(chave, "leg_atraso_sinal") && v == 1) sinalNovo = 1;
     else if (!strcmp(chave, "leg_cor_borda") && v >= -1 && v < VIDEO_LEG_NCORES_BORDA) legEstilo.corBorda = v;
     else if (!strcmp(chave, "leg_cor_borda_explicita") && v == 1) bordaExplicita = 1;
-    else if (!strcmp(chave, "leg_opacidade") && v >= 0 && v < LEG_OPAC_N) legEstilo.opacidade = v;
+    else if (!strcmp(chave, "leg_opacidade") && v >= 0 && v <= LEG_OPAC_N) legEstilo.opacidade = v < LEG_OPAC_N ? v : leg_opacidade_modo(5);
     else if (!strcmp(chave, "leg_familia") && v >= 0 && v < TXT_FAMILIA_N) legEstilo.familia = v;
     else if (!strcmp(chave, "leg_negrito") && (v == 0 || v == 1)) legEstilo.negrito = v;
     else if (!strcmp(chave, "leg_tocado")  && v >= 0) legTocado = v;
-    else for (int i = 0; i < LEG_VIS_N; i++)
-      if (!strcmp(chave, legChaveVisual[i]) && leg_visual_valido(i, v)) legEstilo.visual[i] = v;
   }
   fclose(f);
-  if (legEstilo.borda == 2) {
-    legEstilo.borda = 0;
-    legEstilo.visual[LEG_VIS_SOMBRA] = LEG_SOMBRA_ANTIGA;
-  }
+  if (!legEstilo.borda && sombra) legEstilo.borda = 2;
   // New default font (owner 14/11/2026: keep saved choices): a font nobody
   // picked was the old default, Inter; it becomes Plus Jakarta Sans. A font
   // the person picked (PLR_LEG_FONTE) stays.
@@ -1567,7 +1560,7 @@ static int prefsGravar(void) {
   if (!f) return 0;
   fprintf(f, "aspecto %d\n", aspecto);
   fprintf(f, "leg_tamanho %d\n", legEstilo.tamanho);
-  fprintf(f, "leg_cor %d\n",     legEstilo.cor);
+  fprintf(f, "leg_cor %d\n",     video_legenda_cor_gravar(legEstilo.cor));
   fprintf(f, "leg_fundo %d\n",   legEstilo.fundo);
   fprintf(f, "leg_pos %d\n",     legEstilo.posicao);
   fprintf(f, "leg_borda %d\n",   legEstilo.borda);
@@ -1579,7 +1572,6 @@ static int prefsGravar(void) {
   fprintf(f, "leg_tocado %d\n", legTocado);
   fprintf(f, "leg_cor_borda %d\n", legEstilo.corBorda);
   fprintf(f, "leg_cor_borda_explicita 1\n");
-  for (int i = 0; i < LEG_VIS_N; i++) fprintf(f, "%s %d\n", legChaveVisual[i], legEstilo.visual[i]);
   int erro = ferror(f);
   if (fclose(f)) erro = 1;
   if (erro || rename(temporario, destino)) { remove(temporario); return 0; }
@@ -1595,7 +1587,7 @@ void player_leg_estilo_mudou(void) {
   if (prefsGravar()) sync_proteger_ajustes_locais();
 }
 const VideoLegendaEstilo *player_leg_estilo_padrao(void) {
-  static const VideoLegendaEstilo padrao = {120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_JAKARTA, 0, -1, {0}};
+  static const VideoLegendaEstilo padrao = {120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_JAKARTA, 0, -1};
   return &padrao;
 }
 static int estiloPreparar(const VideoLegendaEstilo *estilo, int tocou) {
@@ -1607,7 +1599,6 @@ static int estiloPreparar(const VideoLegendaEstilo *estilo, int tocou) {
       estilo->borda < 0 || estilo->borda > 3 || estilo->opacidade < 0 || estilo->opacidade >= LEG_OPAC_N ||
       estilo->negrito < 0 || estilo->negrito > 1 ||
       estilo->atrasoMs < -LEG_ATRASO_MANUAL_MAX || estilo->atrasoMs > LEG_ATRASO_MANUAL_MAX) return 0;
-  for (int i = 0; i < LEG_VIS_N; i++) if (!leg_visual_valido(i, estilo->visual[i])) return 0;
   player_leg_estilo_carregar();
   VideoLegendaEstilo antes = legEstilo;
   legEstilo = *estilo;
@@ -6193,8 +6184,8 @@ static const char *rotuloBotao(int i) {
   }
 }
 
-static void corLegenda(int i,int *r,int *g,int *b){
-  video_legenda_componentes(ajustes_leg_rgb(i, 0), r, g, b);
+static void corLegenda(int i, int *r, int *g, int *b) {
+  video_legenda_componentes(video_legenda_texto_rgb(i), r, g, b);
 }
 
 // Um bloco ASS na tela: quem manda em cada coisa.
@@ -6206,7 +6197,7 @@ static void corLegenda(int i,int *r,int *g,int *b){
 // esquerda, 2/5/8 centro, 3/6/9 direita.
 #define PLR_LEG_LINHAS 6
 #define PLR_LEG_LARG   1660.0f
-typedef struct { LegLinhaVisual linhas[PLR_LEG_LINHAS]; int n; float w, h; TxtEstilo est; } LegBloco;
+typedef struct { TxtLinha cor[PLR_LEG_LINHAS], borda[PLR_LEG_LINHAS]; int n; float w, h; TxtEstilo est; } LegBloco;
 
 static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, int g, int b,
                        TxtFamilia fam, int enf) {
@@ -6215,10 +6206,12 @@ static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, in
   // Arabic/Hebrew: shape + visual order of the ALREADY WRAPPED line (bidi.c).
   // Latin text comes back byte-identical.
   if (txt_bidi_legenda(fam, est, linha, visual, sizeof visual) > 0) linha = visual;
-  bl->linhas[bl->n] = leg_linha_visual(&legEstilo, est, linha, r, g, b, PLR_LEG_LARG, fam, enf);
-  TxtLinha l = bl->linhas[bl->n].cor;
-  if (l.w > bl->w) bl->w = l.w;
-  bl->h += l.h + (bl->n ? 5 : 0);
+  bl->cor[bl->n]   = txt_linha_corta_enfase(est, linha, r, g, b, 255, PLR_LEG_LARG, fam, enf);
+  { unsigned cor = ajustes_leg_borda_cor(legEstilo.corBorda, legEstilo.borda);
+    bl->borda[bl->n] = legEstilo.borda ? txt_linha_corta_enfase(est, linha, (cor >> 16) & 255, (cor >> 8) & 255, cor & 255, 255, PLR_LEG_LARG, fam,
+                                                                 enf | txt_borda_enfase(legEstilo.borda)) : (TxtLinha){0}; }
+  if (bl->cor[bl->n].w > bl->w) bl->w = bl->cor[bl->n].w;
+  bl->h += bl->cor[bl->n].h + (bl->n ? 5 : 0);
   bl->n++;
 }
 
@@ -6271,7 +6264,7 @@ int player_legenda_app_quer(void) {
 // alinha: 0 esquerda (x0 e a borda esquerda), 1 centro (x0 e o centro),
 // 2 direita (x0 e a borda direita).
 static float blocoX(const LegBloco *bl, int i, float x0, int alinha) {
-  float w = (float)bl->linhas[i].cor.w;
+  float w = (float)bl->cor[i].w;
   return alinha == 0 ? x0 : alinha == 1 ? x0 - w * .5f : x0 - w;
 }
 // Owner 14/11/2026: the subtitle fades as ONE picture (Stremio, CSS opacity
@@ -6279,29 +6272,30 @@ static float blocoX(const LegBloco *bl, int i, float x0, int alinha) {
 // group drawn once with the opacity. The background box stays as it was.
 static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, int alinha) {
   static GfxGrupo grupo;
-  float m = leg_margem(&legEstilo), yy = y, a;
+  float m = txt_borda_margem(bl->est, legEstilo.borda), yy = y, a;
   GfxRect caixa = { 0, y - m, 0, bl->h + 2.0f * m + 6.0f };
   int i;
   if (bl->n <= 0) return;
   player_legenda_app_marcar();
-  for (i = 0; i < bl->n; i++) {
-    TxtLinha l = bl->linhas[i].cor;
-    float x = blocoX(bl, i, x0, alinha);
-    leg_fundo_desenhar(&legEstilo, (GfxRect){x-18, yy-6, l.w+36, l.h+12}, alpha, entrada);
-    yy += l.h + 5;
+  if (legEstilo.fundo) {
+    float fa = legEstilo.fundo * .16f * alpha;
+    for (i = 0; i < bl->n; i++) {
+      TxtLinha l = bl->cor[i];
+      float x = blocoX(bl, i, x0, alinha);
+      gfx_cor((GfxRect){x-18,yy-6,l.w+36,l.h+12},.16f,0,0,0,fa); yy += l.h + 5;
+    }
   }
-  if (alpha <= 0.0f) return;
   for (i = 0; i < bl->n; i++) {
     float x = blocoX(bl, i, x0, alinha);
     if (!i || x - m < caixa.x) { if (i) caixa.w += caixa.x - (x - m); caixa.x = x - m; }
-    if (x + bl->linhas[i].cor.w + m + 6.0f > caixa.x + caixa.w) caixa.w = x + bl->linhas[i].cor.w + m + 6.0f - caixa.x;
+    if (x + bl->cor[i].w + m + 6.0f > caixa.x + caixa.w) caixa.w = x + bl->cor[i].w + m + 6.0f - caixa.x;
   }
   a = gfx_grupo_comecar(&grupo, caixa, alpha) ? 1.0f : alpha;
   for (i = 0; i < bl->n; i++) {
-    TxtLinha l = bl->linhas[i].cor;
+    TxtLinha l = bl->cor[i];
     float x = blocoX(bl, i, x0, alinha);
-    leg_linha_desenhar(&legEstilo, bl->linhas[i], x, y, a);
-    y += l.h + 5;
+    txt_desenhar_borda(bl->borda[i], x, y, legEstilo.borda, m, a);
+    txt_desenhar_alpha(l, x, y, a); y += l.h + 5;
   }
   gfx_grupo_terminar(&grupo, alpha);
 }
@@ -6460,12 +6454,6 @@ static void desenharLegendaExternaCorpo(void) {
   if (junto) { g2.baseY = topo >= 0.0f ? topo : baseLegendaPrincipal(); legendasui_desenhar_secundaria(&g2); }
 }
 
-static void desenharFundoAss(float x, float y, float w, float h, float raio, unsigned cor, float alpha) {
-  int r, g, b;
-  video_legenda_componentes(cor, &r, &g, &b);
-  gfx_cor((GfxRect){x, y, w, h}, raio, r / 255.0f, g / 255.0f, b / 255.0f, alpha);
-}
-
 #ifdef NV_TPK
 /* Como a externa acima: o brilho do player (gfx_osd_mult, 0,80 no padrao e
  * menos com o degrau automatico) multiplicava a COR do libass — a mascara
@@ -6537,11 +6525,9 @@ static void desenharLegendaPrincipal(float *topoPilha){
       corLegenda(legEstilo.cor, &r, &g, &b);
       style.rgb = (r << 16) | (g << 8) | b;
       style.background = legEstilo.fundo >= 0 && legEstilo.fundo <= 4 ? legEstilo.fundo : 0;
-      memcpy(style.visual, legEstilo.visual, sizeof style.visual);
       style.border = legEstilo.borda; style.bold = legEstilo.negrito;
       style.outlineRgb = (int)ajustes_leg_borda_cor(legEstilo.corBorda, legEstilo.borda);
-      style.overrides = legTocado | (ajustes_leg_hdr_ativo(0) ? PLR_LEG_COR : 0);
-      if (legEstilo.fundo && legEstilo.visual[LEG_VIS_SOMBRA]) style.overrides |= PLR_LEG_FUNDO;
+      style.overrides = legTocado;
       if (assrender_fonte_local_ativa(legfontes_caminho(0))) {
         snprintf(style.font, sizeof style.font, "%s", legfontes_nome_ass(0));
         style.overrides |= PLAIN_ASS_FONT;
@@ -6564,8 +6550,8 @@ static void desenharLegendaPrincipal(float *topoPilha){
       if (!video_tpk_cor(&mz, &fx, &hdr)) mz = fx = hdr = 0;
       assrender_definir_cor_video(mz, fx, hdr, video_altura()); }
 #endif
-    assrender_desenhar_estilo(posLeg, atraso, alpha, entrada,
-                              0, 0, NV_TELA_W, NV_TELA_H, desenharFundoAss);
+    assrender_desenhar(posLeg, atraso, alpha,
+                        0, 0, NV_TELA_W, NV_TELA_H);
     // R4: libass nao informa onde pintou. Estima duas linhas no tamanho da
     // folha acima da base, para a segunda legenda empilhada nao cobri-las.
     *topoPilha = baseLegendaPrincipal() - (2.0f * 58.0f + 5.0f) * (float)escalaFonteAss();
@@ -6641,7 +6627,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
     int an = c->an > 0 && c->an <= 9 ? c->an : 2;
     int alinha = (an - 1) % 3;        // 0 esq, 1 centro, 2 dir
     int fila   = (an - 1) / 3;        // 0 base, 1 meio, 2 topo
-    if (c->cor >= 0 && !ajustes_leg_hdr_ativo(0) && !player_leg_estilo_tocado(PLR_LEG_COR)) { cr = (c->cor >> 16) & 255; cg = (c->cor >> 8) & 255; cb = c->cor & 255; }
+    if (c->cor >= 0 && !player_leg_estilo_tocado(PLR_LEG_COR)) { cr = (c->cor >> 16) & 255; cg = (c->cor >> 8) & 255; cb = c->cor & 255; }
     montarBloco(c, est, cr, cg, cb, &bl);
     if (!bl.n) continue;
     if (c->posX >= 0.f && c->posY >= 0.f && c->resX > 0.f && c->resY > 0.f) {

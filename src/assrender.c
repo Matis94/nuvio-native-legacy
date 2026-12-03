@@ -934,72 +934,30 @@ static void ass_trilha_escritas(ASS_Track *t, int de, int simples) {
  * Shadow (2) and None (0) are as they were. `rgb` = the border colour.
  * Outline (sharp) (3) is Nuvio Smart TV's webOS edge (text.c, TXT_ENF_NITIDO):
  * an opaque 2 px border at 1080p with no blur. */
-static int ass_fundo_personalizado(const PlainAssStyle *p) {
-  return p->visual[LEG_VIS_FUNDO_OP] || p->visual[LEG_VIS_FUNDO_COR] ||
-         p->visual[LEG_VIS_FUNDO_RAIO] || (p->background && p->visual[LEG_VIS_SOMBRA]);
-}
-static void ass_sombra_estilo(ASS_Style *s, const PlainAssStyle *p, double k) {
-  int antiga = p->visual[LEG_VIS_SOMBRA] == LEG_SOMBRA_ANTIGA;
-  int opacity = leg_visual_valor(p->visual, p->background, LEG_VIS_SOMBRA_OP);
-  s->Shadow = p->visual[LEG_VIS_SOMBRA]
-    ? leg_visual_valor(p->visual, p->background, LEG_VIS_SOMBRA_TAM) * k : 0.0;
-  if (s->BorderStyle == 1) {
-    unsigned cor = antiga ? (unsigned)p->outlineRgb : 0u;
-    s->BackColour = (cor << 8) | (unsigned)(255 - (255 * opacity + 50) / 100);
-  }
-}
-static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, uint32_t rgb) {
-  double k = resY > 0 ? resY / 1080.0 : 1.0;
-  double largura = leg_visual_valor(p->visual, p->background, LEG_VIS_LARGURA);
-  s->Blur = p->border == 1 ? largura * .5625 * k / (2.0 / sqrt(log(256.0))) : 0.0;
-  s->Outline = p->border == 1 ? largura * 1.125 * k : p->border == 3 ? largura * k : 0.0;
-  s->OutlineColour = rgb << 8;
-  ass_sombra_estilo(s, p, k);
-}
-
-/* Plain text and explicit ASS overrides use the app box so libass can use
- * BackColour for the shadow. Build one padded box per visible row; ASS fill
- * images may be split by the font or by overrides. */
-static void ass_desenhar_fundo(const AssCpuFrame *frame, const PlainAssStyle *p, float x, float y,
-                               float entrada, float alpha, AssFundoDesenhar fundo) {
-  if (!fundo || !ass_fundo_personalizado(p) ||
-      (!__atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE) && !(p->overrides & PLAIN_ASS_BG)))
+static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, double fontSize, uint32_t rgb) {
+  s->Blur = 0.0;
+  if (p->border == 3) {
+    double k = resY > 0 ? resY / 1080.0 : 1.0;
+    (void)fontSize;
+    s->Outline = 2.0 * k;
+    s->Shadow = 0.0;
+    s->OutlineColour = rgb << 8;
     return;
-  float opacity = p->visual[LEG_VIS_FUNDO_OP]
-    ? leg_visual_valor(p->visual, p->background, LEG_VIS_FUNDO_OP) * .01f * entrada
-    : p->background * .16f * alpha;
-  if (opacity <= 0.0f) return;
-  float k = frame->k > 1 ? (float)frame->k : 1.0f;
-  float esc = frame->esc > .01f ? frame->esc : k;
-  GfxRect linhas[32];
-  int n = 0;
-  for (int i = 0; i < frame->count; i++) {
-    const AssCpuImage *im = &frame->images[i];
-    if (!im->rgba && (im->type != IMAGE_TYPE_CHARACTER || (im->color & 255) == 255)) continue;
-    float e = im->esc > .01f ? im->esc : esc;
-    GfxRect r = {(float)im->x / e, (float)im->y / e, im->w / e, im->h / e};
-    int j;
-    for (j = 0; j < n; j++) {
-      GfxRect *l = &linhas[j];
-      float overlap = fminf(l->y + l->h, r.y + r.h) - fmaxf(l->y, r.y);
-      if (overlap < .5f * fminf(l->h, r.h) || r.x > l->x + l->w + 80 || l->x > r.x + r.w + 80)
-        continue;
-      float direita = fmaxf(l->x + l->w, r.x + r.w), base = fmaxf(l->y + l->h, r.y + r.h);
-      l->x = fminf(l->x, r.x); l->y = fminf(l->y, r.y);
-      l->w = direita - l->x; l->h = base - l->y;
-      break;
-    }
-    if (j == n && n < (int)(sizeof linhas / sizeof *linhas)) linhas[n++] = r;
   }
-  unsigned cor = leg_fundo_rgb(p->visual[LEG_VIS_FUNDO_COR]);
-  for (int i = 0; i < n; i++) {
-    GfxRect l = linhas[i];
-    l.x += x + frame->ox - 18.0f; l.y += y + frame->oy - 6.0f;
-    l.w += 36.0f; l.h += 12.0f;
-    float raio = p->visual[LEG_VIS_FUNDO_RAIO]
-      ? leg_visual_valor(p->visual, p->background, LEG_VIS_FUNDO_RAIO) / l.h : .16f;
-    fundo(l.x, l.y, l.w, l.h, raio, cor, opacity);
+  if (p->border == 1) {
+    /* Stremio's ring (text.c sombraSuave, owner 16/11/2026): 8 shadows
+     * 2.25 px out at 1080p, Gaussian sigma 1.125 px, whatever the size.
+     * libass's nearest is a 2.25 px border blurred by that sigma. */
+    double k = resY > 0 ? resY / 1080.0 : 1.0;
+    (void)fontSize;
+    s->Outline = 2.25 * k;
+    s->Shadow = 0.0;
+    s->Blur = 1.125 * k / (2.0 / sqrt(log(256.0)));
+    s->OutlineColour = rgb << 8;   // opaque border = the ring
+    return;
   }
+  s->Outline = 0;
+  s->Shadow = p->border == 2 ? 4 : 0;
 }
 
 static unsigned assTrackStyleVer;
@@ -1029,8 +987,8 @@ static void ass_plain_style_locked(const PlainAssStyle *p) {
       if (p->overrides & PLAIN_ASS_OUTLINE) s->OutlineColour = (uint32_t)p->outlineRgb << 8;
       if (p->overrides & PLAIN_ASS_BORDER) s->BorderStyle = 1;
       if (p->overrides & PLAIN_ASS_BG) {
-        s->BorderStyle = p->background && !ass_fundo_personalizado(p) ? 4 : 1;
-        s->BackColour = s->BorderStyle == 4 ? (unsigned)(255 - p->background * 255 * 16 / 100) : 46u;
+        s->BorderStyle = p->background ? 4 : 1;
+        s->BackColour = p->background ? (unsigned)(255 - p->background * 255 * 16 / 100) : 46u;
       }
       // BackColour carries shadow RGB unless it is a background box.
       if ((p->overrides & PLAIN_ASS_OUTLINE) && s->BorderStyle == 1)
@@ -1038,7 +996,7 @@ static void ass_plain_style_locked(const PlainAssStyle *p) {
       /* Last: Outline's ring takes the border colour (the chosen one, or
        * the author's OutlineColour). */
       if (p->overrides & PLAIN_ASS_BORDER)
-        ass_borda_estilo(s, p, assTrack->PlayResY, s->OutlineColour >> 8);
+        ass_borda_estilo(s, p, assTrack->PlayResY, s->FontSize, s->OutlineColour >> 8);
       if (p->overrides & PLAIN_ASS_POS) s->MarginV = p->marginV * assTrack->PlayResY / 1080;
       if (p->overrides & PLAIN_ASS_BOLD) s->Bold = p->bold;
     }
@@ -1057,10 +1015,13 @@ static void ass_plain_style_locked(const PlainAssStyle *p) {
   s->FontSize = p->size;
   s->PrimaryColour = s->SecondaryColour = ((uint32_t)p->rgb << 8);
   s->OutlineColour = (uint32_t)p->outlineRgb << 8;
+  // BorderStyle=4 uses BackColour for the existing black background box.
+  // Without that box, BackColour is the shadow, at its original opacity.
+  s->BackColour = p->background ? (unsigned)(255 - (p->background * 255 * 16 / 100))
+                   : (p->border == 2 ? (uint32_t)p->outlineRgb << 8 : 0u) | 46u;
   s->Bold = p->bold ? 1 : 0;
-  s->BorderStyle = p->background && !ass_fundo_personalizado(p) ? 4 : 1;
-  s->BackColour = s->BorderStyle == 4 ? (unsigned)(255 - p->background * 255 * 16 / 100) : 46u;
-  ass_borda_estilo(s, p, assTrack->PlayResY, (uint32_t)p->outlineRgb & 0xFFFFFFu);
+  s->BorderStyle = p->background ? 4 : 1;
+  ass_borda_estilo(s, p, assTrack->PlayResY, p->size, (uint32_t)p->outlineRgb & 0xFFFFFFu);
   s->MarginV = p->marginV;
   s->MarginL = s->MarginR = 130;
   /* Direct style edits leave libass's per-event collision position cached.
@@ -4698,16 +4659,15 @@ static long long ass_grade_desde(long long ms) {
 static long long assUltimoAgora = LLONG_MIN;
 static int assParadoN;                // chamadas seguidas com o mesmo `agora`
 
-int assrender_desenhar_estilo(double posSeg, int atrasoMs, float alpha, float entrada,
-                              float x, float y, float w, float h, AssFundoDesenhar fundo) {
+int assrender_desenhar(double posSeg, int atrasoMs, float alpha,
+                       float x, float y, float w, float h) {
   unsigned generation;
   int i, n = 0, reset, corChave, reenviar, segurar, saltou = 0, quadroNovo = 0;
   int corAtiva, cr, cg, cb, adiante = 0;
   long long agora, pedido;
   AssCpuFrame novo;
   (void)w; (void)h;
-  if (entrada <= 0.001f) return 0;
-  if (alpha <= 0.001f && (!fundo || plainPed.visual[LEG_VIS_FUNDO_OP] <= 1)) return 0;
+  if (alpha <= 0.001f) return 0;
   memset(&novo, 0, sizeof novo);
   generation = __atomic_load_n(&assGeracao, __ATOMIC_ACQUIRE);
   agora = ass_na_grade((long long)llround(posSeg * 1000.0) + (long long)atrasoMs);
@@ -4844,12 +4804,6 @@ int assrender_desenhar_estilo(double posSeg, int atrasoMs, float alpha, float en
       pthread_mutex_unlock(&assFilaTrava);
       return 0;
     }
-    ass_desenhar_fundo(&assAtual, &plainPed, x, y, entrada, alpha, fundo);
-    if (alpha <= 0.001f) {
-      n = assAtual.count;
-      pthread_mutex_unlock(&assFilaTrava);
-      return n;
-    }
     corChave = assCorAtiva ? (int)(((unsigned)assCorR << 16) | ((unsigned)assCorG << 8) | (unsigned)assCorB) : -1;
     reenviar = assAtual.serial != assTexSerial || corChave != assTexCorChave;
     /* Plain text fades as ONE picture (owner 14/11/2026, ass_borda_estilo). */
@@ -4910,11 +4864,7 @@ int assrender_desenhar_estilo(double posSeg, int atrasoMs, float alpha, float en
       assMain = novo; memset(&novo, 0, sizeof novo);
       assMainValido = 1;
     }
-    if (assMainValido) {
-      ass_desenhar_fundo(&assMain, &plainPed, x, y, entrada, alpha, fundo);
-      if (alpha > 0.001f) n = ass_main_desenhar(x, y, alpha, corAtiva, cr, cg, cb, quadroNovo);
-      else n = assMain.count;
-    }
+    if (assMainValido) n = ass_main_desenhar(x, y, alpha, corAtiva, cr, cg, cb, quadroNovo);
     temTexto = assMainValido && n > 0;
     inicioMax = assMainValido ? assMain.inicioMax : -1;
     ass_gl_trava(&assFilaTrava);
@@ -5055,9 +5005,9 @@ void assrender_definir_cor(int enabled, int r, int g, int b) {
   (void)enabled; (void)r; (void)g; (void)b;
 }
 void assrender_aplicar_invalidacao(void) {}
-int assrender_desenhar_estilo(double posSeg, int atrasoMs, float alpha, float entrada,
-                              float x, float y, float w, float h, AssFundoDesenhar fundo) {
-  (void)posSeg; (void)atrasoMs; (void)alpha; (void)entrada; (void)fundo; (void)x; (void)y; (void)w; (void)h; return 0;
+int assrender_desenhar(double posSeg, int atrasoMs, float alpha,
+                       float x, float y, float w, float h) {
+  (void)posSeg; (void)atrasoMs; (void)alpha; (void)x; (void)y; (void)w; (void)h; return 0;
 }
 void assrender_definir_layout(float x, float y, float w, float h,
                               int videoW, int videoH, double escalaFonte) {
@@ -5074,8 +5024,3 @@ void assrender_geracao(unsigned geracao) { assGeracao = geracao; }
 void assrender_preaquecer(void) {}
 
 #endif
-
-int assrender_desenhar(double posSeg, int atrasoMs, float alpha,
-                       float x, float y, float w, float h) {
-  return assrender_desenhar_estilo(posSeg, atrasoMs, alpha, 1.0f, x, y, w, h, NULL);
-}

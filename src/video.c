@@ -298,7 +298,7 @@ int video_dts_legenda_desenhar(double seconds, int delay, float x, float y,
 // Light gray has no proven uMS name: subtitles the TV draws itself get white.
 const char *const VIDEO_LEG_CORES[VIDEO_LEG_NCORES] = {
   "white", "yellow", "green", "blue", "red", "black", "white",
-  "white", "yellow", "white", "green", "white", "red", "yellow", "green"
+  "yellow", "white", "green", "white", "red", "yellow", "green"
 };
 const char *const VIDEO_LEG_CORES_PT[VIDEO_LEG_NCORES] = { VIDEO_LEG_ROTULOS };
 
@@ -6124,12 +6124,8 @@ static void aplicarEstilo(void) {
   // O fundo e a dupla cor+opacidade: sem declarar a cor, mudar so a opacidade
   // nao tem o que revelar.
   { int f = estilo.fundo; if (f < 0) f = 0; if (f > 4) f = 4;
-    int saved = estilo.visual[LEG_VIS_FUNDO_OP];
-    int op = saved ? ((saved - 1) * 255 + 50) / 100 : f == 4 ? 255 : f * 64;
-    const char *bg = estilo.visual[LEG_VIS_FUNDO_COR] == 2 ? "white" :
-                     estilo.visual[LEG_VIS_FUNDO_COR] == 3 ? "yellow" :
-                     estilo.visual[LEG_VIS_FUNDO_COR] == 4 ? "blue" : "black";
-    snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"bgColor\":\"%s\"}", midia, bg);
+    int op = f == 4 ? 255 : f * 64;
+    snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"bgColor\":\"black\"}", midia);
     chamar("setSubtitleBackgroundColor", b, soLog);
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"bgOpacity\":%d}", midia, op);
     chamar("setSubtitleBackgroundOpacity", b, soLog); }
@@ -6141,8 +6137,8 @@ static void aplicarEstilo(void) {
   // "none" e o sem-borda. O retorno do uMS nao serve de prova aqui — ele
   // respondeu returnValue:true ate para valores inventados.
   // The TV has one outline: Outline (sharp) (3) asks for the same "uniform".
-  { const char *ed = (estilo.borda == 1 || estilo.borda == 3) ? "uniform"
-                   : (estilo.borda == 2 || estilo.visual[LEG_VIS_SOMBRA] ? "dropShadow" : "none");
+  { const char *ed = estilo.borda == 2 ? "dropShadow"
+                   : (estilo.borda == 1 || estilo.borda == 3 ? "uniform" : "none");
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charEdgeType\":\"%s\"}",
              midia, ed);
     chamar("setSubtitleCharacterEdge", b, soLog);

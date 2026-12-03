@@ -987,10 +987,9 @@ static void ajcCenaServico(int op, const char *icone) {
 // Legendas: a cena do player com a legenda (e a segunda) desenhada como a
 // opcao diz.
 static void ajcCenaLegenda(int op) {
-  static const float COR[7][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 0.9f, 0.2f }, { 0.4f, 0.9f, 0.4f },
-                                   { 0.4f, 0.7f, 1 }, { 1, 0.35f, 0.3f }, { 0.1f, 0.1f, 0.1f } };
   static const float FUN[6] = { 0.5f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
-  int c = valor[AJ_LEG2_COR] >= 0 && valor[AJ_LEG2_COR] < 7 ? valor[AJ_LEG2_COR] : 0;
+  int c = ajustes_leg2_cor(), r, g, b;
+  video_legenda_componentes(video_legenda_texto_rgb(c >= 0 ? c : player_leg_estilo()->cor), &r, &g, &b);
   // Tamanho real da opcao (ajustes_leg2_tamanho), nao mais a tabela antiga
   // de 7: 0 = auto, 90% da principal; senao o percentual escolhido (60..300).
   int pct2 = ajustes_leg2_tamanho();
@@ -1007,7 +1006,7 @@ static void ajcCenaLegenda(int op) {
     float yb = 52 + (300 - 18 * 2 - 52) * junto + 24 * tam;
     if (op == AJ_LEG2_TAMANHO) tam *= 0.85f + 0.15f * ajc_onda(2.5f);
     ajc_legenda(320, yb, tam * 0.9f, op == AJ_LEG2_FUNDO ? fun * (0.5f + 0.5f * ajc_onda(2.5f)) + 0.1f : fun,
-                COR[c][0], COR[c][1], COR[c][2], borda, 1);
+                r / 255.0f, g / 255.0f, b / 255.0f, borda, 1);
     if (op == AJ_LEG2_POS || op == AJ_LEG2_COR || op == AJ_LEG2_TAMANHO || op == AJ_LEG2_FUNDO) {
       float lw = 220 * tam * 0.9f;
       ajc_foco(320 - lw * 0.5f, yb - 32 * tam * 0.9f, lw, 32 * tam * 0.9f, 6, 0.4f + 0.6f * ajc_onda(2.0f));

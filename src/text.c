@@ -1743,31 +1743,24 @@ static SDL_Surface *rasterTracking(TxtEstilo estilo, const char *s, SDL_Color co
 // on each side.
 #define SUAVE_ANEL  2.25f    // 0.15rem, layout px (1080p)
 #define SUAVE_SIGMA 1.125f   // blur 0.15rem -> sigma 0.075rem
-static float efeitoSigma(int efeito) {
-  int largura = efeito >> TXT_ENF_LARGURA_SHIFT;
-  if (!largura) largura = 2;
-  if (efeito & TXT_ENF_SOMBRA) return (.5f + .5f * largura) * ESC_T;
-  return efeito & TXT_ENF_SUAVE ? SUAVE_SIGMA * .5f * largura * ESC_T : 0.0f;
-}
-static float efeitoRaio(int efeito) {
-  int largura = efeito >> TXT_ENF_LARGURA_SHIFT;
-  if (!largura) largura = 2;
-  if (efeito & TXT_ENF_SUAVE) return SUAVE_ANEL * .5f * largura * ESC_T;
-  return efeito & TXT_ENF_NITIDO ? largura * ESC_T : 0.0f;
-}
-static int efeitoMargemPx(int efeito) {
-  return (int)ceilf(efeitoRaio(efeito) + 3.0f * efeitoSigma(efeito)) + 1;
-}
-float txt_efeito_margem(int efeito) {
-  if (!(efeito & TXT_ENF_EFEITO)) return 0.0f;
-  camadaAtualizar();
-  return (float)efeitoMargemPx(efeito) / ESC_T;
+static float suaveSigmaPx(TxtEstilo estilo) { (void)estilo; return SUAVE_SIGMA * ESC_T; }
+static float suaveAnelPx(void) { return SUAVE_ANEL * ESC_T; }
+static int suaveMargemPx(TxtEstilo estilo) {
+  return (int)ceilf(suaveAnelPx() + 3.0f * suaveSigmaPx(estilo)) + 1;
 }
 float txt_suave_margem(TxtEstilo estilo) {
-  return estilo >= 0 && estilo < TXT_NFONTES ? txt_efeito_margem(txt_borda_enfase(1)) : 0.0f;
+  if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+  camadaAtualizar();
+  return (float)suaveMargemPx(estilo) / ESC_T;
 }
+// OUTLINE (SHARP): a rounded, unblurred 2 px stroke at 1080p.
+#define NITIDO_ANEL 2.0f     // layout px (1080p)
+static float nitidoAnelPx(void) { return NITIDO_ANEL * ESC_T; }
+static int nitidoMargemPx(void) { return (int)ceilf(nitidoAnelPx()) + 1; }
 float txt_nitido_margem(TxtEstilo estilo) {
-  return estilo >= 0 && estilo < TXT_NFONTES ? txt_efeito_margem(txt_borda_enfase(3)) : 0.0f;
+  if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+  camadaAtualizar();
+  return (float)nitidoMargemPx() / ESC_T;
 }
 float txt_borda_margem(TxtEstilo estilo, int borda) {
   return borda == 1 ? txt_suave_margem(estilo) : borda == 3 ? txt_nitido_margem(estilo) : 0.0f;
@@ -1808,31 +1801,43 @@ static void contornoNitido(SDL_Surface *src, SDL_Surface *out, int margem, float
   }
 }
 
-static SDL_Surface *sombraSuave(SDL_Surface *src, int efeito, Uint8 cr, Uint8 cg, Uint8 cb) {
-  const float sigma = efeitoSigma(efeito), d = efeitoRaio(efeito);
-  const int m = efeitoMargemPx(efeito), raio = (int)ceilf(3.0f * sigma);
+/* Fixed 2 px rounded stroke, with no blur. */
+static SDL_Surface *bordaNitida(SDL_Surface *src, SDL_Color cor) {
+  int m = nitidoMargemPx();
+  SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, src->w + 2 * m,
+                                                   src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
+  if (!out) return src;
+  SDL_FillRect(out, NULL, 0);
+  SDL_LockSurface(src); SDL_LockSurface(out);
+  contornoNitido(src, out, m, nitidoAnelPx(), cor.r, cor.g, cor.b);
+  SDL_UnlockSurface(out); SDL_UnlockSurface(src);
+  SDL_FreeSurface(src);
+  return out;
+}
+
+static SDL_Surface *sombraSuave(SDL_Surface *src, TxtEstilo estilo) {
+  const float sigma = suaveSigmaPx(estilo), d = suaveAnelPx();
+  const int m = suaveMargemPx(estilo), raio = (int)ceilf(3.0f * sigma);
   const int w = src->w + 2 * m, h = src->h + 2 * m;
   static const int dir[8][2] = {{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
   float k[64], soma = 0.0f, *tmp = NULL, *blur = NULL;
+  Uint8 cr = 0, cg = 0, cb = 0;
   SDL_Surface *out;
   int x, y, i;
-  if (raio >= 64 ||
+  if (sigma <= 0.0f || raio < 1 || raio >= 64 ||
       !(out = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888)))
     return src;
-  if (efeito & TXT_ENF_NITIDO) {
-    SDL_FillRect(out, NULL, 0);
-    SDL_LockSurface(src); SDL_LockSurface(out);
-    contornoNitido(src, out, m, d, cr, cg, cb);
-    SDL_UnlockSurface(out); SDL_UnlockSurface(src);
-    SDL_FreeSurface(src);
-    return out;
-  }
   tmp = (float *)calloc((size_t)w * (size_t)h, sizeof *tmp);
   blur = (float *)calloc((size_t)w * (size_t)h, sizeof *blur);
   if (!tmp || !blur) { free(tmp); free(blur); SDL_FreeSurface(out); return src; }
   for (i = 0; i <= raio; i++) { k[i] = raio ? expf(-(float)(i * i) / (2.0f * sigma * sigma)) : 1.0f; soma += i ? 2.0f * k[i] : k[i]; }
   for (i = 0; i <= raio; i++) k[i] /= soma;
   SDL_LockSurface(src); SDL_LockSurface(out);
+  /* The text colour (the border colour here) from the first covered pixel. */
+  for (y = 0; y < src->h && !cr && !cg && !cb; y++) {
+    const Uint8 *p = (const Uint8 *)src->pixels + y * src->pitch;
+    for (x = 0; x < src->w; x++) if (p[4 * x + 3] > 128) { cr = p[4 * x]; cg = p[4 * x + 1]; cb = p[4 * x + 2]; break; }
+  }
   /* Horizontal pass: source alpha (placed at the margin) -> tmp. */
   for (y = 0; y < src->h; y++) {
     const Uint8 *p = (const Uint8 *)src->pixels + y * src->pitch;
@@ -1863,11 +1868,11 @@ static SDL_Surface *sombraSuave(SDL_Surface *src, int efeito, Uint8 cr, Uint8 cg
     Uint8 *q = (Uint8 *)out->pixels + y * out->pitch;
     for (x = 0; x < w; x++) {
       float resto = 1.0f, a;
-      for (i = 0; (efeito & TXT_ENF_SUAVE) && i < 8; i++) {
+      for (i = 0; i < 8; i++) {
         float v = suaveLer(blur, w, h, (float)x - d * (float)dir[i][0], (float)y - d * (float)dir[i][1]) / 255.0f;
         resto *= 1.0f - (v > 1.0f ? 1.0f : v);
       }
-      a = efeito & TXT_ENF_SOMBRA ? blur[(size_t)y * (size_t)w + x] : 255.0f * (1.0f - resto);
+      a = 255.0f * (1.0f - resto);
       q[4 * x] = cr; q[4 * x + 1] = cg; q[4 * x + 2] = cb;
       q[4 * x + 3] = (Uint8)(a > 255.0f ? 255 : a + 0.5f);
     }
@@ -1912,10 +1917,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   // nao pode devolver a textura da lingua anterior.
   if (camada)
     snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.226s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
-             (int)familia, (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)familia, (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
   else
     snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.232s", pre, (int)familia,
-             (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
 
   // Hash da chave para evitar o strcmp em quase todas as entradas: a busca
   // roda para CADA linha de CADA quadro, e comparar 288 bytes centenas de
@@ -1978,9 +1983,9 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
   float w = 0.0f;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
-                        : rasterLinha(estilo, s, cor, familia, enfase & (TXT_ENF_NEGRITO | TXT_ENF_ITALICO));
-  if (cv && !trk && (enfase & TXT_ENF_EFEITO))
-    cv = sombraSuave(cv, enfase, cor.r, cor.g, cor.b);
+                        : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_ANEL);
+  if (cv && !trk && (enfase & TXT_ENF_SUAVE)) cv = sombraSuave(cv, estilo);
+  else if (cv && !trk && (enfase & TXT_ENF_NITIDO)) cv = bordaNitida(cv, cor);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }
 
@@ -2353,7 +2358,7 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   // e medir o portugues para desenhar o ingles poe as reticencias no lugar
   // errado — ou corta um texto que caberia inteiro.
   s = i18n(s);
-  const int medida = enfase & (TXT_ENF_NEGRITO | TXT_ENF_ITALICO);   // the outline ring is cut like its text
+  const int medida = enfase & ~TXT_ENF_ANEL;   // the outline ring is cut like its text
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
   if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida) <= maxW)
     return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);

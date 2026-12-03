@@ -550,7 +550,6 @@ static int velVisivel(void) { return video_velocidade_suportada() && !player_id_
 // (Android: ExoPlayer cannot change the tempo of a bitstream it does not decode).
 static int velFocavel(void) { return velVisivel() && !video_velocidade_bloqueada(); }
 
-static int estDetalhes;
 static void extMontar(int forcar);
 void faixas_abrir(void) { faixas_abrir_em(0); }
 
@@ -574,7 +573,6 @@ void faixas_abrir_em(int col) {
   int n;
   faixas_idioma_principal_atualizar();
   aberta = 1;
-  estDetalhes = 0;
   modo = (col == 1) ? 1 : 0;
   coluna = modo;                 // audio -> col 0; legenda -> col 1
   ctl = -1;
@@ -843,7 +841,7 @@ static int nLinhas(int col) {
 // Oito linhas "rotulo: valor". OK cicla o valor e aplica NA HORA — as
 // personalizacoes abaixo usam somente metodos presentes no firmware. A ultima
 // linha restaura o conjunto inteiro sem exigir dezenas de toques no controle.
-enum { EST_FONTE = 1, EST_COR = 2, EST_BORDA = 6, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
+enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
 #if ASS_NOVO
        /* ASS/SSA tracks on the .tpk (owner 26-27/10): with libass on, the
         * column is size and opacity of the dialogue, delay, contrast, gamma,
@@ -863,9 +861,6 @@ enum { EST_FONTE = 1, EST_COR = 2, EST_BORDA = 6, EST_RESTAURAR = 9, EST_COR_BOR
        EST_ALVO,
        EST2_TAM, EST2_FONTE, EST2_COR, EST2_OPAC, EST2_FUNDO, EST2_POSICAO, EST2_LUGAR,
        EST2_BORDA, EST2_COR_BORDA, EST2_NEGRITO, EST2_ATRASO, EST2_RESTAURAR,
-       EST_AVANCADO, EST_LARGURA, EST_SOMBRA, EST_SOMBRA_OP, EST_SOMBRA_TAM,
-       EST_FUNDO_COR, EST_FUNDO_OP, EST_FUNDO_RAIO,
-       EST_HDR, EST_HDR_COR, EST_HDR_BRILHO,
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
   "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
@@ -875,10 +870,7 @@ static const char *const EST_ROT[EST_TOTAL] = {
 #endif
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
-  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
-  "Aparência avançada", "Espessura do contorno", "Sombra", "Opacidade da sombra", "Tamanho da sombra",
-  "Cor do fundo da legenda", "Opacidade do fundo da legenda", "Cantos do fundo",
-  "Estilo HDR das legendas", "Cor das legendas HDR", "Brilho das legendas HDR"
+  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
@@ -898,19 +890,7 @@ static int est2Op(int i) {
   }
 }
 static int estAlvo;          // 0 = the main subtitle, 1 = the second
-static int estAparenciaOp(int i) {
-  if (i >= EST_LARGURA && i <= EST_FUNDO_RAIO) return ajustes_leg_visual_op(estAlvo, i - EST_LARGURA);
-  if (i >= EST_HDR && i <= EST_HDR_BRILHO) return ajustes_leg_hdr_op(estAlvo, i - EST_HDR);
-  return -1;
-}
-static int estAjusteOp(int i) {
-  int op = estAparenciaOp(i);
-  return op >= 0 ? op : est2Op(i);
-}
 static int estAlvoMexeu;     // the person picked; burn-in no longer opens on Second
-int faixas_estilo_segunda(void) {
-  return faixas_estilo_topo() && estAlvo && legenda2_estado() == LEG2_ATIVA;
-}
 static int estSegunda(void) { return legenda2_estado() == LEG2_ATIVA; }
 
 
@@ -932,19 +912,7 @@ static void estMapa(void) {
   else {
     estLinhas[estNLinhas++] = EST_ALVO;
   }
-  if (estDetalhes) {
-    estLinhas[estNLinhas++] = EST_AVANCADO;
-    for (i = EST_LARGURA; i <= EST_FUNDO_RAIO; i++) estLinhas[estNLinhas++] = i;
-    estLinhas[estNLinhas++] = EST_HDR;
-    int hdr = ajustes_op_indice(ajustes_leg_hdr_op(estAlvo, 0));
-    if (estAlvo ? hdr == 2 || (!hdr && ajustes_op_indice(ajustes_leg_hdr_op(0, 0))) : hdr) {
-      estLinhas[estNLinhas++] = EST_HDR_COR;
-      estLinhas[estNLinhas++] = EST_HDR_BRILHO;
-    }
-    return;
-  }
   if (estAlvo == 1) {
-    estLinhas[estNLinhas++] = EST_AVANCADO;
     for (i = EST2_TAM; i <= EST2_RESTAURAR; i++) estLinhas[estNLinhas++] = i;
     return;
   }
@@ -955,7 +923,6 @@ static void estMapa(void) {
       /* libass's dialogue Size/Opacity, then the engine rows. */
       /* Picture sync (legimagem.c) is the Samsung TV's picture delay: .tpk only. */
       static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
-                               EST_COR, EST_BORDA, EST_COR_BORDA, EST_AVANCADO,
 #ifdef NV_TPK
                                EST_SINC,
 #endif
@@ -967,14 +934,11 @@ static void estMapa(void) {
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
     for (i = 0; i <= EST_COR_BORDA; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
     estLinhas[estNLinhas++] = EST_LIBASS;
-    estLinhas[estNLinhas++] = EST_AVANCADO;
     estLinhas[estNLinhas++] = EST_RESTAURAR;
     return;
   }
 #endif
-  for (i = 0; i <= EST_COR_BORDA; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
-  estLinhas[estNLinhas++] = EST_AVANCADO;
-  estLinhas[estNLinhas++] = EST_RESTAURAR;
+  for (i = 0; i <= EST_COR_BORDA; i++) estLinhas[estNLinhas++] = i;
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -986,7 +950,7 @@ static int estPos(int id) {
 }
 static const char *const EST_FUNDO[5] = { "Nenhum", "Escuro 25%", "Escuro 50%",
                                           "Escuro 75%", "Escuro 100%" };
-static const char *const EST_BORDA_ROT[] = { "Nenhuma", "Contorno", "Contorno (nítido)" };
+static const char *const EST_BORDA[4] = { "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };   // = borda
 
 /* Com o ASS desenhado pelo libass, fonte, cor, fundo, posicao, borda, negrito
  * e cor da borda sao do arquivo ate a pessoa mexer no campo (aqui ou nos
@@ -999,7 +963,7 @@ static int estCampoAss(int linha) {
     case EST_COR: return PLR_LEG_COR;
     case 4: return PLR_LEG_FUNDO;
     case 5: return PLR_LEG_POSICAO;
-    case EST_BORDA: return PLR_LEG_BORDA;
+    case 6: return PLR_LEG_BORDA;
     case 8: return PLR_LEG_NEGRITO;
     case EST_COR_BORDA: return PLR_LEG_COR_BORDA;
     default: return 0;
@@ -1017,11 +981,6 @@ static int estiloPreservadoAss(int linha) {
 
 static void valorEstilo(int linha, char *dst, size_t tam) {
   const VideoLegendaEstilo *e = player_leg_estilo();
-  int op = estAparenciaOp(linha);
-  if (op >= 0) {
-    snprintf(dst, tam, "%s", i18n(ajustes_op_texto(op)));
-    return;
-  }
   if (estiloPreservadoAss(linha)) {
     snprintf(dst, tam, "%s", i18n("Preservado pelo ASS"));
     return;
@@ -1040,7 +999,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
     // a quem esta olhando a tela.
     case 5: snprintf(dst, tam, i18n("%d de 8"), e->posicao + 1); break;
-    case EST_BORDA: snprintf(dst, tam, "%s", i18n(EST_BORDA_ROT[leg_borda_indice(e->borda)])); break;
+    case 6: snprintf(dst, tam, "%s", EST_BORDA[e->borda > 3 ? 3 : e->borda]); break;
     case 7: {
       int a = e->atrasoMs;
       if (!a) snprintf(dst, tam, "0 s");
@@ -1088,17 +1047,6 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
 // Atraso) abrem um controle dentro do painel (ver estiloTecla).
 static void ciclarEstilo(int linha) {
   VideoLegendaEstilo *e = player_leg_estilo();
-  int op = estAparenciaOp(linha);
-  if (op >= 0) {
-    int v = ajustes_op_indice(op), n = ajustes_op_n(op);
-    if (n > 0) ajustes_op_definir(op, (v + 1) % n);
-    return;
-  }
-  if (linha == EST_AVANCADO) {
-    estDetalhes = !estDetalhes;
-    foco[FX_COL_ESTILO] = estPos(EST_AVANCADO);
-    return;
-  }
   if (linha == EST_ALVO) { estAlvo = !estAlvo; estAlvoMexeu = 1; foco[FX_COL_ESTILO] = 0; return; }
   if (linha == EST2_RESTAURAR) {
     ajustes_leg2_restaurar();
@@ -1106,8 +1054,8 @@ static void ciclarEstilo(int linha) {
     return;
   }
   switch (linha) {
-    case 4: e->fundo = (e->fundo + 1) % 5; e->visual[LEG_VIS_FUNDO_OP] = 0; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
-    case EST_BORDA: e->borda = leg_borda_do_indice((leg_borda_indice(e->borda) + 1) % 3); player_leg_estilo_tocou(PLR_LEG_BORDA); break;
+    case 4: e->fundo   = (e->fundo + 1) % 5; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
+    case 6: e->borda   = (e->borda + 1) % 4; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
     case EST_RESTAURAR:
 #if ASS_NOVO
@@ -1150,7 +1098,7 @@ typedef struct { int min, max, toque, segura, teto; } EstSlider;   // max == min
 // teto = quantas vezes o passo pode crescer segurando (aceleracao).
 static const EstSlider EST_SL[EST_TOTAL] = {
   [0] = { 50, 300, 10, 20, 1 },                                   // Tamanho %
-  [3] = { 0, 100, 5, 5, 1 },
+  [3] = { 5, 100, 5, 5, 1 },                                      // Opacidade: 5..100%, step 5%
   [5] = { 0, 7, 1, 1, 1 },                                        // Posicao: 8 niveis
   [7] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },     // Atraso: 0,1 s / 0,5 s
 #if ASS_NOVO
@@ -1163,12 +1111,9 @@ static const EstSlider EST_SL[EST_TOTAL] = {
   // shown is the setting's own text); Delay in ms like the main.
   [EST2_TAM] = { 0, 26, 1, 1, 1 }, [EST2_FONTE] = { 0, TXT_FAMILIA_N, 1, 1, 1 },
   [EST2_COR] = { 0, VIDEO_LEG_NCORES, 1, 1, 1 }, [EST2_OPAC] = { 0, LEG_OPAC_N, 1, 1, 1 }, [EST2_FUNDO] = { 0, 5, 1, 1, 1 },
-  [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 3, 1, 1, 1 },
+  [EST2_POSICAO] = { 0, 8, 1, 1, 1 }, [EST2_LUGAR] = { 0, 1, 1, 1, 1 }, [EST2_BORDA] = { 0, 4, 1, 1, 1 },
   [EST2_COR_BORDA] = { 0, VIDEO_LEG_NCORES_BORDA, 1, 1, 1 }, [EST2_NEGRITO] = { 0, 2, 1, 1, 1 },
   [EST2_ATRASO] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },
-  [EST_LARGURA] = { 0, 5, 1, 1, 1 }, [EST_SOMBRA_OP] = { 0, 21, 1, 1, 1 },
-  [EST_SOMBRA_TAM] = { 0, 8, 1, 1, 1 }, [EST_FUNDO_OP] = { 0, 21, 1, 1, 1 },
-  [EST_FUNDO_RAIO] = { 0, 13, 1, 1, 1 }, [EST_HDR_BRILHO] = { 0, 21, 1, 1, 1 },
 };
 static int estSlider(int i) { return i >= 0 && i < EST_TOTAL && EST_SL[i].max > EST_SL[i].min; }
 // 0 = sem controle, 1 = slider, 2 = paleta, 3 = lista de fontes, 4 = picture sync.
@@ -1191,7 +1136,7 @@ static int paletaN(int controle) { return controle == EST_COR_BORDA ? VIDEO_LEG_
 static int estLer(int i) {
   const VideoLegendaEstilo *e = player_leg_estilo();
   if (i == EST2_ATRASO) return legenda2_offset_manual();
-  if (estAjusteOp(i) >= 0) return ajustes_op_indice(estAjusteOp(i));
+  if (est2Op(i) >= 0) return ajustes_op_indice(est2Op(i));
   switch (i) {
 #if ASS_NOVO
     case EST_ASS_TAM: return assperf_get(AP_ASSTAM);
@@ -1210,10 +1155,10 @@ static void estGravar(int i, int v) {
   const EstSlider *s = &EST_SL[i];
   v = v < s->min ? s->min : v > s->max ? s->max : v;
   if (i == EST2_ATRASO) { legenda2_definir_offset_manual(v); return; }
-  if (estAjusteOp(i) >= 0) {
-    int n = ajustes_op_n(estAjusteOp(i));
+  if (est2Op(i) >= 0) {
+    int n = ajustes_op_n(est2Op(i));
     if (n > 0 && v >= n) v = n - 1;
-    ajustes_op_definir(estAjusteOp(i), v);
+    ajustes_op_definir(est2Op(i), v);
     return;
   }
   switch (i) {
@@ -1230,11 +1175,7 @@ static void estGravar(int i, int v) {
   }
   player_leg_estilo_mudou();
 }
-static int estMax(int i) {
-  int op = estAparenciaOp(i);
-  return op >= 0 ? ajustes_op_n(op) - 1 : EST_SL[i].max;
-}
-static float estFrac(int i) { return (float)(estLer(i) - EST_SL[i].min) / (float)(estMax(i) - EST_SL[i].min); }
+static float estFrac(int i) { return (float)(estLer(i) - EST_SL[i].min) / (float)(EST_SL[i].max - EST_SL[i].min); }
 // d = -1/+1; rep = a tecla esta repetindo (segurar): passo maior que cresce.
 static void estPasso(int i, int d, int rep) {
   const EstSlider *s = &EST_SL[i];
@@ -1244,7 +1185,7 @@ static void estPasso(int i, int d, int rep) {
 }
 static void estDeFrac(int i, float f) {
   const EstSlider *s = &EST_SL[i];
-  int v = s->min + (int)lroundf((f < 0 ? 0 : f > 1 ? 1 : f) * (float)(estMax(i) - s->min) / (float)s->toque) * s->toque;
+  int v = s->min + (int)lroundf((f < 0 ? 0 : f > 1 ? 1 : f) * (float)(s->max - s->min) / (float)s->toque) * s->toque;
   estGravar(i, v);
 }
 static void estAbrir(int i) {
@@ -1819,7 +1760,6 @@ static int estiloTecla(SDL_Keycode k, int rep) {
     }
     return 1;
   }
-  if (voltar && estDetalhes) { ciclarEstilo(EST_AVANCADO); return 1; }
   if (voltar) return 0;
   // A grade de FX_BARRA_COLS colunas: as quatro setas andam nela; a esquerda da
   // primeira coluna volta para a lista de legendas.
@@ -2924,21 +2864,21 @@ static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) 
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
     float tx = compacto ? r.x + 10 : r.x + 54, tw = compacto ? r.w - 20 : r.w - 74;
-    float h = txt_bloco_corta(TXT_G20B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, 0, 0, tw, 24, 0, compacto ? 2 : 3);
+    float h = txt_bloco_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, 0, 0, tw, 24, 0, compacto ? 2 : 3);
     gfx_icone((GfxRect){compacto ? r.x + (r.w - 22) * .5f : r.x + 20,
                        compacto ? r.y + 8 : r.y + (r.h - 22) * .5f, 22, 22},
               "pl_rotate-ccw", 1, 1, 1, (sel ? 1 : .75f) * a);
-    txt_bloco_corta(TXT_G20B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, tx,
+    txt_bloco_corta(TXT_G20B, EST_ROT[i], 243, 242, 239, tx,
                     compacto ? r.y + 36 : r.y + (r.h - h) * .5f, tw, 24, a, compacto ? 2 : 3);
     return;
   }
   char v[48];
   int cor = (i == EST_COR || i == EST_COR_BORDA) && !pres, c = pres ? 120 : sel ? 255 : 217;
   valorEstilo(i, v, sizeof v);
-  float lh = txt_bloco_corta(TXT_G16B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, 0, 0, w, 20, 0, 2);
+  float lh = txt_bloco_corta(TXT_G16B, EST_ROT[i], 243, 242, 239, 0, 0, w, 20, 0, 2);
   TxtLinha lv = txt_linha_corta(TXT_ILHA_SECAO, v, c, c, c - 2, 255, w - (cor ? 30 : 0));
   float vh = lv.h, total = lh + 6 + vh, y = r.y + (r.h - total) * .5f;
-  txt_bloco_corta(TXT_G16B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, x, y, w, 20, a * .5f, 2);
+  txt_bloco_corta(TXT_G16B, EST_ROT[i], 243, 242, 239, x, y, w, 20, a * .5f, 2);
   float yv = y + lh + 6;
   if (cor) {
     int cr,cg,cb;
@@ -2962,13 +2902,13 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
   if (sel) plrui_linha_foco(r, 22.0f, a);
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
-    TxtLinha l = txt_linha(TXT_G20B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, sel ? 255 : 191);
+    TxtLinha l = txt_linha(TXT_G20B, EST_ROT[i], 243, 242, 239, sel ? 255 : 191);
     gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "pl_rotate-ccw", 1, 1, 1, (sel ? 1.0f : 0.75f) * a);
     txt_desenhar_alpha(l, r.x + 20.0f + 22.0f + 12.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
     return;
   }
   { char v[48];
-    TxtLinha lr = txt_linha(TXT_G16B, i18n(i == EST_AVANCADO && estDetalhes ? "Voltar" : EST_ROT[i]), 243, 242, 239, 128), lv;
+    TxtLinha lr = txt_linha(TXT_G16B, EST_ROT[i], 243, 242, 239, 128), lv;
     float x = r.x + 20.0f, yv;
     int c = pres ? 120 : sel ? 255 : 217;
     valorEstilo(i, v, sizeof v);
@@ -3037,14 +2977,7 @@ static void sliderCtl(int i, GfxRect r, float a, int ativo) {
     else if (i == EST_CONTRASTE) { snprintf(lo, sizeof lo, "0"); snprintf(hi, sizeof hi, "50"); }
     else if (i == EST_GAMA) { snprintf(lo, sizeof lo, "-20"); snprintf(hi, sizeof hi, "+20"); }
 #endif
-    else if (estAparenciaOp(i) >= 0) {
-      int px = i == EST_LARGURA || i == EST_SOMBRA_TAM || i == EST_FUNDO_RAIO;
-      int max = i == EST_LARGURA ? 5 : i == EST_SOMBRA_TAM ? 8 : i == EST_FUNDO_RAIO ? 24 : 100;
-      snprintf(lo, sizeof lo, "%s", estAlvo ? i18n("Igual à principal") :
-               i == EST_LARGURA || i == EST_SOMBRA_TAM ? "1 px" : px ? "0 px" : "0%");
-      snprintf(hi, sizeof hi, px ? "%d px" : "%d%%", max);
-    }
-    else { snprintf(lo, sizeof lo, "%d%%", EST_SL[i].min); snprintf(hi, sizeof hi, "%d%%", i == 3 ? 100 : EST_SL[i].max); }
+    else { snprintf(lo, sizeof lo, "%d%%", i == 3 ? 25 : EST_SL[i].min); snprintf(hi, sizeof hi, "%d%%", i == 3 ? 100 : EST_SL[i].max); }
     { TxtLinha tl = txt_linha(TXT_G16B, lo, 243, 242, 239, 150), th = txt_linha(TXT_G16B, hi, 243, 242, 239, 150);
       txt_desenhar_alpha(tl, x1, cy - (float)tl.h * 0.5f, a);
       txt_desenhar_alpha(th, x2 - (float)th.w, cy - (float)th.h * 0.5f, a);
@@ -3085,7 +3018,10 @@ static int paletaColunas(float largura, int n) {
 }
 static void paletaCtl(GfxRect r, float a, int ativo) {
   const int n = paletaN(ctlVis);
-  float d = 56.0f, vao = 34.0f, tot = d * n + vao * (n - 1);
+  float d = 56.0f, vao = 34.0f;
+  if (!telefoneui_ativo() && n > 1)
+    vao = fminf(vao, fmaxf(10.0f, (r.w - 24.0f - d * n) / (n - 1)));
+  float tot = d * n + vao * (n - 1);
   float x = r.x + (r.w - tot) * 0.5f, cy = r.y + r.h * 0.5f, ar, ag, ab;
   int i, telefone = telefoneui_ativo(), cols = paletaColunas(r.w, n);
   float cw = 0, ch = 0;
@@ -3100,7 +3036,8 @@ static void paletaCtl(GfxRect r, float a, int ativo) {
   for (i = 0; i < n; i++) {
     int cr, cg, cb;
     float s = ctlAmostra[i], dd = d * (1.0f + 0.16f * s);
-    float ai = a * anim_clamp(ctlAnim * 1.7f - (float)i * 0.12f, 0.0f, 1.0f);
+    float delay = n > 1 ? .65f * i / (n - 1) : 0.0f;
+    float ai = a * anim_clamp((ctlAnim - delay) / (1.0f - delay), 0.0f, 1.0f);
     float cx = telefone ? x + cw * (i % cols + .5f) : x + d * .5f;
     float yc = telefone ? r.y + (ch + 6.0f) * (i / cols) + ch * .5f : cy;
     GfxRect c = { cx - dd * .5f, yc - dd * .5f, dd, dd };

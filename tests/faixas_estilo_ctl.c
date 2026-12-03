@@ -42,8 +42,6 @@ Leg2Estado legenda2_estado(void) { return LEG2_NENHUMA; }
 int  legenda2_offset_manual(void) { return 0; }
 void legenda2_definir_offset_manual(int ms) { (void)ms; }
 int  ajustes_leg2_op(int campo) { (void)campo; return -1; }
-int  ajustes_leg_visual_op(int secundaria, int campo) { (void)secundaria; (void)campo; return -1; }
-int  ajustes_leg_hdr_op(int secundaria, int campo) { (void)secundaria; (void)campo; return -1; }
 int  ajustes_op_indice(int op) { (void)op; return 0; }
 int  ajustes_op_definir(int op, int v) { (void)op; (void)v; return 0; }
 int  ajustes_op_n(int op) { (void)op; return 0; }
@@ -79,18 +77,18 @@ int main(void) {
   assert(estilo.atrasoMs == -LEGUI_ATRASO_MAX);
   assert(tecla(SDLK_RETURN, 0) && ctl == -1);                         // OK closes too
 
-  // Opacity: 0–100%, right = 5% more opaque; preserve old stored IDs.
+  // Opacity: twenty stops, right = 5% more opaque; preserve old stored IDs.
   irPara(3); estilo.opacidade = 3;
   tecla(SDLK_RETURN, 0); assert(ctl == 3);
   tecla(SDLK_RIGHT, 0); assert(leg_opacidade_pct(estilo.opacidade) == 30);
   tecla(SDLK_LEFT, 0); assert(estilo.opacidade == 3);
   for(int i=0;i<40;i++)tecla(SDLK_LEFT,0);
-  assert(leg_opacidade_pct(estilo.opacidade)==0);
+  assert(leg_opacidade_pct(estilo.opacidade)==5);
   for(int i=0;i<40;i++)tecla(SDLK_RIGHT,0);
   assert(estilo.opacidade==0);
-  estDeFrac(3,0);assert(leg_opacidade_pct(estilo.opacidade)==0);
+  estDeFrac(3,0);assert(leg_opacidade_pct(estilo.opacidade)==5);
   estDeFrac(3,1);assert(leg_opacidade_pct(estilo.opacidade)==100);
-  estDeFrac(3,.5f);assert(leg_opacidade_pct(estilo.opacidade)==50);
+  estDeFrac(3,.5f);assert(leg_opacidade_pct(estilo.opacidade)==55);
   assert(leg_opacidade_byte(0)==255 && leg_opacidade_byte(1)==191);
   assert(leg_opacidade_byte(2)==128 && leg_opacidade_byte(3)==64);
   estGravar(3,65);assert(leg_opacidade_byte(estilo.opacidade)==166);
@@ -145,7 +143,7 @@ int main(void) {
 
   // Rows without a control still act on OK; Restaurar resets.
   irPara(8); tecla(SDLK_RETURN, 0); assert(ctl == -1 && estilo.negrito == 1);
-  irPara(estPos(EST_RESTAURAR)); tecla(SDLK_RETURN, 0); assert(estilo.tamanho == 120 && estilo.familia == TXT_FAMILIA_INTER);
+  irPara(9); tecla(SDLK_RETURN, 0); assert(estilo.tamanho == 120 && estilo.familia == TXT_FAMILIA_INTER);
 
   // Authored ASS values stay preserved until the user explicitly changes a
   // field. The controls remain editable, as in the upstream player.
