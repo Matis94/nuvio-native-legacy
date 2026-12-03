@@ -15,6 +15,9 @@ const char *player_id_canal(void) { return ""; }
 const char *i18n(const char *s) { return s; }
 static VideoLegendaEstilo estilo;
 static int tocou, mudou, fonteLocal = -1, camposTocados;
+static int hdrDim;
+int ajustes_leg_hdr_dim(void) { return hdrDim; }
+int ajustes_leg_hdr_dim_definir(int ligado) { hdrDim = ligado; return 1; }
 VideoLegendaEstilo *player_leg_estilo(void) { return &estilo; }
 void player_leg_estilo_mudou(void) { mudou++; }
 void player_leg_estilo_tocou(int m) {
@@ -36,9 +39,8 @@ int player_leg_fonte_local_definir(int indice) { if (indice < 0 || indice >= leg
 static int ass;
 int assrender_ativo(void) { return ass; }
 int assrender_texto_simples(void) { return 0; }
-// "Edit: Main / Second" (owner 12/11): no second subtitle here, so the tab
-// edits the main one, as before the switch existed.
-Leg2Estado legenda2_estado(void) { return LEG2_NENHUMA; }
+static Leg2Estado segunda;
+Leg2Estado legenda2_estado(void) { return segunda; }
 int  legenda2_offset_manual(void) { return 0; }
 void legenda2_definir_offset_manual(int ms) { (void)ms; }
 int  ajustes_leg2_op(int campo) { (void)campo; return -1; }
@@ -48,7 +50,7 @@ int  ajustes_op_n(int op) { (void)op; return 0; }
 void ajustes_leg2_restaurar(void) {}
 
 static int tecla(SDL_Keycode k, int rep) { return estiloTecla(k, rep); }
-static void irPara(int item) { foco[FX_COL_ESTILO] = item; ctl = -1; }
+static void irPara(int item) { foco[FX_COL_ESTILO] = estPos(item); ctl = -1; }
 int main(void) {
   float h0 = alturaEstilo();
   estilo = (VideoLegendaEstilo){ 120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_INTER, 0, -1 };
@@ -93,6 +95,26 @@ int main(void) {
   assert(leg_opacidade_byte(2)==128 && leg_opacidade_byte(3)==64);
   estGravar(3,65);assert(leg_opacidade_byte(estilo.opacidade)==166);
   ctl = -1;
+
+  // The HDR setting toggles in place without touching the current track's style.
+  assert(estId(estPos(EST_OPAC) + 1) == EST_HDR_DIM);
+  irPara(EST_HDR_DIM);
+  int estiloAntes = mudou;
+  assert(tecla(SDLK_RETURN, 0) && hdrDim && ctl == -1);
+  assert(tecla(SDLK_RETURN, 0) && !hdrDim && ctl == -1);
+  assert(mudou == estiloAntes);
+  aberta = modo = 1;
+  segunda = LEG2_ATIVA;
+  irPara(EST_ALVO);
+  assert(tecla(SDLK_RETURN, 0) && estAlvo == 1);
+  int hdrPos = estPos(EST_HDR_DIM);
+  assert(estId(hdrPos - 1) == EST2_OPAC);
+  ponteiroEstilo(hdrPos, 0);
+  assert(!hdrDim);
+  ponteiroHdrDim(hdrPos, 0);
+  assert(hdrDim && mudou == estiloAntes);
+  segunda = LEG2_NENHUMA;
+  aberta = modo = 0;
 
   // Posicao: eight levels, slider + miniature.
   irPara(5); estilo.posicao = 3;

@@ -3150,8 +3150,9 @@ int ajustes_quadros_taxa(void) {
 #endif
 }
 int ajustes_hdr_ui(void)            { return valor[AJ_HDR_UI] != 1; }   // 1 = Desligado
+int ajustes_leg_hdr_dim(void)       { return lig(AJ_LEG_HDR_DIM); }
 float ajustes_leg_hdr_brilho(void) {
-  if (!lig(AJ_LEG_HDR_DIM)) return 1.0f;
+  if (!ajustes_leg_hdr_dim()) return 1.0f;
   const char *hdr = video_hdr();
   if (video_tem_dolby_vision() || (hdr &&
       (!strncasecmp(hdr, "HDR", 3) || !strcasecmp(hdr, "PQ") || !strcasecmp(hdr, "HLG") ||
@@ -3453,6 +3454,7 @@ const char *ajustes_op_rotulo(int op) { return op >= 0 && op < AJ_N ? rotuloOpca
 const char *ajustes_op_texto(int op) { return op >= 0 && op < AJ_N ? textoValor(op) : ""; }
 int ajustes_op_indice(int op) { return op >= 0 && op < AJ_N ? valor[op] : 0; }
 int ajustes_op_definir(int op, int v) { return op >= 0 && op < AJ_N ? definirValorDireto(op, v) : 0; }
+int ajustes_leg_hdr_dim_definir(int ligado) { return definirValorDireto(AJ_LEG_HDR_DIM, !ligado); }
 int ajustes_op_n(int op) { return op >= 0 && op < AJ_N ? nValores(op) : 0; }
 int ajustes_op_passo(int op, int dir) { return op >= 0 && op < AJ_N ? definirValorDireto(op, passoAdiante(op, dir < 0 ? -1 : 1)) : 0; }
 int ajustes_leg2_op(int campo) {

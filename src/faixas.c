@@ -841,7 +841,7 @@ static int nLinhas(int col) {
 // Oito linhas "rotulo: valor". OK cicla o valor e aplica NA HORA — as
 // personalizacoes abaixo usam somente metodos presentes no firmware. A ultima
 // linha restaura o conjunto inteiro sem exigir dezenas de toques no controle.
-enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
+enum { EST_FONTE = 1, EST_COR = 2, EST_OPAC = 3, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
 #if ASS_NOVO
        /* ASS/SSA tracks on the .tpk (owner 26-27/10): with libass on, the
         * column is size and opacity of the dialogue, delay, contrast, gamma,
@@ -861,6 +861,7 @@ enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
        EST_ALVO,
        EST2_TAM, EST2_FONTE, EST2_COR, EST2_OPAC, EST2_FUNDO, EST2_POSICAO, EST2_LUGAR,
        EST2_BORDA, EST2_COR_BORDA, EST2_NEGRITO, EST2_ATRASO, EST2_RESTAURAR,
+       EST_HDR_DIM,
        EST_TOTAL };
 static const char *const EST_ROT[EST_TOTAL] = {
   "Tamanho", "Fonte OpenSubtitles", "Cor", "Opacidade", "Fundo", "Posição", "Borda", "Atraso",
@@ -870,7 +871,8 @@ static const char *const EST_ROT[EST_TOTAL] = {
 #endif
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
-  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão"
+  "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
+  [EST_HDR_DIM] = "Escurecer legendas em HDR"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
@@ -913,7 +915,10 @@ static void estMapa(void) {
     estLinhas[estNLinhas++] = EST_ALVO;
   }
   if (estAlvo == 1) {
-    for (i = EST2_TAM; i <= EST2_RESTAURAR; i++) estLinhas[estNLinhas++] = i;
+    for (i = EST2_TAM; i <= EST2_RESTAURAR; i++) {
+      estLinhas[estNLinhas++] = i;
+      if (i == EST2_OPAC) estLinhas[estNLinhas++] = EST_HDR_DIM;
+    }
     return;
   }
 
@@ -922,7 +927,7 @@ static void estMapa(void) {
     if (assperf_get(AP_LIBASS)) {
       /* libass's dialogue Size/Opacity, then the engine rows. */
       /* Picture sync (legimagem.c) is the Samsung TV's picture delay: .tpk only. */
-      static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
+      static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, EST_HDR_DIM, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
 #ifdef NV_TPK
                                EST_SINC,
 #endif
@@ -932,13 +937,19 @@ static void estMapa(void) {
       return;
     }
     /* Restore defaults stays the last cell (owner 27/10), after libass. */
-    for (i = 0; i <= EST_COR_BORDA; i++) if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
+    for (i = 0; i <= EST_COR_BORDA; i++) {
+      if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
+      if (i == EST_OPAC) estLinhas[estNLinhas++] = EST_HDR_DIM;
+    }
     estLinhas[estNLinhas++] = EST_LIBASS;
     estLinhas[estNLinhas++] = EST_RESTAURAR;
     return;
   }
 #endif
-  for (i = 0; i <= EST_COR_BORDA; i++) estLinhas[estNLinhas++] = i;
+  for (i = 0; i <= EST_COR_BORDA; i++) {
+    estLinhas[estNLinhas++] = i;
+    if (i == EST_OPAC) estLinhas[estNLinhas++] = EST_HDR_DIM;
+  }
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -994,7 +1005,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
       break;
     case 1: snprintf(dst, tam, "%s", legfontes_selecionada(0) >= 0 ? legfontes_nome(legfontes_selecionada(0)) : TXT_FAMILIAS_PT[e->familia >= 0 && e->familia < TXT_FAMILIA_N ? e->familia : 0]); break;
     case 2: snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[e->cor % VIDEO_LEG_NCORES]); break;
-    case 3: snprintf(dst, tam, "%d%%", leg_opacidade_pct(e->opacidade)); break;
+    case EST_OPAC: snprintf(dst, tam, "%d%%", leg_opacidade_pct(e->opacidade)); break;
     case 4: snprintf(dst, tam, "%s", EST_FUNDO[e->fundo > 4 ? 4 : e->fundo]); break;
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
     // a quem esta olhando a tela.
@@ -1054,6 +1065,7 @@ static void ciclarEstilo(int linha) {
     return;
   }
   switch (linha) {
+    case EST_HDR_DIM: ajustes_leg_hdr_dim_definir(!ajustes_leg_hdr_dim()); return;
     case 4: e->fundo   = (e->fundo + 1) % 5; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
     case 6: e->borda   = (e->borda + 1) % 4; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
@@ -2843,6 +2855,13 @@ static void ponteiroEstilo(int i, int b) {
   if (!faixas_estilo_topo() || ctl >= 0 || i < 0 || i >= nEst() || foco[FX_COL_ESTILO] == i) return;
   foco[FX_COL_ESTILO] = i;
 }
+static void ponteiroHdrDim(int pos, int b) {
+  (void)b;
+  if (faixas_estilo_topo() && ctl < 0 && estId(pos) == EST_HDR_DIM) {
+    foco[FX_COL_ESTILO] = pos;
+    ciclarEstilo(EST_HDR_DIM);
+  }
+}
 static void ponteiroSub(int i, int b) { (void)b; if (ctl >= 0 && i >= 0) ctlSub = i; }
 static void ponteiroEscolher(int i, int b) { (void)b; if (ctl >= 0 && i >= 0) { estEscolher(i); ctl = -1; } }
 static void ponteiroFecharCtl(int a, int b) { (void)a; (void)b; ctl = -1; }
@@ -2854,12 +2873,33 @@ static void ponteiroSlider(int a, int b) {
 }
 static void ponteiroAba(int estilo, int b) { (void)b; faixas_aba_estilo(estilo); }
 
+static void celulaHdrDim(int pos, GfxRect r, float a, int ativa, int sel) {
+  int ligado = ajustes_leg_hdr_dim(), c = sel ? 255 : 217;
+  float x = r.x + 20.0f, w = r.w - 40.0f;
+  const char *rotulo = EST_ROT[EST_HDR_DIM];
+  float lh = txt_bloco_corta(TXT_G16B, rotulo, 243, 242, 239, 0, 0, w, 20, 0, 2);
+  TxtLinha valor = txt_linha_corta(TXT_ILHA_SECAO, ligado ? "Ligado" : "Desligado",
+                                  c, c, c - 2, 255, w - 46.0f);
+  float vh = fmaxf(valor.h, 20.0f);
+  float y = r.y + (r.h - lh - 6.0f - vh) * 0.5f;
+  float tr = 0.35f, tg = 0.35f, tb = 0.35f;
+  GfxRect trilho = { x + w - 38.0f, y + lh + 6.0f + (vh - 20.0f) * 0.5f, 38.0f, 20.0f };
+  GfxRect botao = { trilho.x + (ligado ? 21.0f : 3.0f), trilho.y + 3.0f, 14.0f, 14.0f };
+  if (ligado) ajustes_acento_marca(&tr, &tg, &tb);
+  if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, ponteiroHdrDim, pos, 0);
+  txt_bloco_corta(TXT_G16B, rotulo, 243, 242, 239, x, y, w, 20, a * .5f, 2);
+  txt_desenhar_alpha(valor, x, y + lh + 6.0f + (vh - valor.h) * 0.5f, a);
+  gfx_cor(trilho, .5f, tr, tg, tb, a);
+  gfx_cor(botao, .5f, 1, 1, 1, a);
+}
+
 #ifdef NV_TOUCH_UI
 static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   float x = r.x + 20, w = r.w - 40;
   if (sel) plrui_linha_foco(r, 22, a);
+  if (i == EST_HDR_DIM) { celulaHdrDim(pos, r, a, ativa, sel); return; }
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
@@ -2900,6 +2940,7 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   if (sel) plrui_linha_foco(r, 22.0f, a);
+  if (i == EST_HDR_DIM) { celulaHdrDim(pos, r, a, ativa, sel); return; }
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     TxtLinha l = txt_linha(TXT_G20B, EST_ROT[i], 243, 242, 239, sel ? 255 : 191);

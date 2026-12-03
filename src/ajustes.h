@@ -123,6 +123,8 @@ int ajustes_brilho_player(void);
 int ajustes_tunneling(void); // Android-only tunneled playback; default off.
 int ajustes_quadros_taxa(void); // Android match frame rate: 0 Always, 1 Only if seamless, 2 Off.
 int ajustes_hdr_interface(void); // Experimental Android HDR output; default off.
+int ajustes_leg_hdr_dim(void);
+int ajustes_leg_hdr_dim_definir(int ligado);
 float ajustes_leg_hdr_brilho(void);
 int ajustes_hdr_ui(void);   // #205: 1 = Automatico (padrao), 0 = Desligado
 // #202: -1 = ultimo modo usado (padrao); 0..7 = PlrAspecto aplicado ao abrir o video.

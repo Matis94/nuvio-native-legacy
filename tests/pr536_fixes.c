@@ -11,6 +11,8 @@ static int assActive;
 int player_leg_estilo_tocado(int field) { return (touched & field) != 0; }
 int assrender_ativo(void) { return assActive; }
 int assrender_texto_simples(void) { return !assActive; }
+int ajustes_leg_hdr_dim(void) { return 0; }
+int ajustes_leg_hdr_dim_definir(int ligado) { (void)ligado; return 0; }
 int main(void) {
   ctl = EST_COR_BORDA;
   estEscolher(2);
