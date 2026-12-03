@@ -843,7 +843,7 @@ static int nLinhas(int col) {
 // Oito linhas "rotulo: valor". OK cicla o valor e aplica NA HORA — as
 // personalizacoes abaixo usam somente metodos presentes no firmware. A ultima
 // linha restaura o conjunto inteiro sem exigir dezenas de toques no controle.
-enum { EST_FONTE = 1, EST_COR = 2, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
+enum { EST_FONTE = 1, EST_COR = 2, EST_BORDA = 6, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
 #if ASS_NOVO
        /* ASS/SSA tracks on the .tpk (owner 26-27/10): with libass on, the
         * column is size and opacity of the dialogue, delay, contrast, gamma,
@@ -986,7 +986,7 @@ static int estPos(int id) {
 }
 static const char *const EST_FUNDO[5] = { "Nenhum", "Escuro 25%", "Escuro 50%",
                                           "Escuro 75%", "Escuro 100%" };
-static const char *const EST_BORDA[] = { "Nenhuma", "Contorno", "Contorno (nítido)" };
+static const char *const EST_BORDA_ROT[] = { "Nenhuma", "Contorno", "Contorno (nítido)" };
 
 /* Com o ASS desenhado pelo libass, fonte, cor, fundo, posicao, borda, negrito
  * e cor da borda sao do arquivo ate a pessoa mexer no campo (aqui ou nos
@@ -999,7 +999,7 @@ static int estCampoAss(int linha) {
     case EST_COR: return PLR_LEG_COR;
     case 4: return PLR_LEG_FUNDO;
     case 5: return PLR_LEG_POSICAO;
-    case 6: return PLR_LEG_BORDA;
+    case EST_BORDA: return PLR_LEG_BORDA;
     case 8: return PLR_LEG_NEGRITO;
     case EST_COR_BORDA: return PLR_LEG_COR_BORDA;
     default: return 0;
@@ -1040,7 +1040,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
     // a quem esta olhando a tela.
     case 5: snprintf(dst, tam, i18n("%d de 8"), e->posicao + 1); break;
-    case 6: snprintf(dst, tam, "%s", i18n(EST_BORDA[leg_borda_indice(e->borda)])); break;
+    case EST_BORDA: snprintf(dst, tam, "%s", i18n(EST_BORDA_ROT[leg_borda_indice(e->borda)])); break;
     case 7: {
       int a = e->atrasoMs;
       if (!a) snprintf(dst, tam, "0 s");
@@ -1107,7 +1107,7 @@ static void ciclarEstilo(int linha) {
   }
   switch (linha) {
     case 4: e->fundo = (e->fundo + 1) % 5; e->visual[LEG_VIS_FUNDO_OP] = 0; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
-    case 6: e->borda = leg_borda_do_indice((leg_borda_indice(e->borda) + 1) % 3); player_leg_estilo_tocou(PLR_LEG_BORDA); break;
+    case EST_BORDA: e->borda = leg_borda_do_indice((leg_borda_indice(e->borda) + 1) % 3); player_leg_estilo_tocou(PLR_LEG_BORDA); break;
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
     case EST_RESTAURAR:
 #if ASS_NOVO
