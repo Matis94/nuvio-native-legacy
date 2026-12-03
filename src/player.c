@@ -6194,7 +6194,7 @@ static const char *rotuloBotao(int i) {
 }
 
 static void corLegenda(int i,int *r,int *g,int *b){
-  video_legenda_componentes(ajustes_leg_rgb(i), r, g, b);
+  video_legenda_componentes(ajustes_leg_rgb(i, 0), r, g, b);
 }
 
 // Um bloco ASS na tela: quem manda em cada coisa.
@@ -6540,7 +6540,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
       memcpy(style.visual, legEstilo.visual, sizeof style.visual);
       style.border = legEstilo.borda; style.bold = legEstilo.negrito;
       style.outlineRgb = (int)ajustes_leg_borda_cor(legEstilo.corBorda, legEstilo.borda);
-      style.overrides = legTocado | (ajustes_leg_hdr_ativo() ? PLR_LEG_COR : 0);
+      style.overrides = legTocado | (ajustes_leg_hdr_ativo(0) ? PLR_LEG_COR : 0);
       if (legEstilo.fundo && legEstilo.visual[LEG_VIS_SOMBRA]) style.overrides |= PLR_LEG_FUNDO;
       if (assrender_fonte_local_ativa(legfontes_caminho(0))) {
         snprintf(style.font, sizeof style.font, "%s", legfontes_nome_ass(0));
@@ -6641,7 +6641,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
     int an = c->an > 0 && c->an <= 9 ? c->an : 2;
     int alinha = (an - 1) % 3;        // 0 esq, 1 centro, 2 dir
     int fila   = (an - 1) / 3;        // 0 base, 1 meio, 2 topo
-    if (c->cor >= 0 && !ajustes_leg_hdr_ativo() && !player_leg_estilo_tocado(PLR_LEG_COR)) { cr = (c->cor >> 16) & 255; cg = (c->cor >> 8) & 255; cb = c->cor & 255; }
+    if (c->cor >= 0 && !ajustes_leg_hdr_ativo(0) && !player_leg_estilo_tocado(PLR_LEG_COR)) { cr = (c->cor >> 16) & 255; cg = (c->cor >> 8) & 255; cb = c->cor & 255; }
     montarBloco(c, est, cr, cg, cb, &bl);
     if (!bl.n) continue;
     if (c->posX >= 0.f && c->posY >= 0.f && c->resX > 0.f && c->resY > 0.f) {

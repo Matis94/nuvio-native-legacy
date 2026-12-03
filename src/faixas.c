@@ -900,7 +900,7 @@ static int est2Op(int i) {
 static int estAlvo;          // 0 = the main subtitle, 1 = the second
 static int estAparenciaOp(int i) {
   if (i >= EST_LARGURA && i <= EST_FUNDO_RAIO) return ajustes_leg_visual_op(estAlvo, i - EST_LARGURA);
-  if (i >= EST_HDR && i <= EST_HDR_BRILHO) return ajustes_leg_hdr_op(i - EST_HDR);
+  if (i >= EST_HDR && i <= EST_HDR_BRILHO) return ajustes_leg_hdr_op(estAlvo, i - EST_HDR);
   return -1;
 }
 static int estAjusteOp(int i) {
@@ -935,12 +935,11 @@ static void estMapa(void) {
   if (estDetalhes) {
     estLinhas[estNLinhas++] = EST_AVANCADO;
     for (i = EST_LARGURA; i <= EST_FUNDO_RAIO; i++) estLinhas[estNLinhas++] = i;
-    if (!estAlvo) {
-      estLinhas[estNLinhas++] = EST_HDR;
-      if (ajustes_op_indice(ajustes_leg_hdr_op(0))) {
-        estLinhas[estNLinhas++] = EST_HDR_COR;
-        estLinhas[estNLinhas++] = EST_HDR_BRILHO;
-      }
+    estLinhas[estNLinhas++] = EST_HDR;
+    int hdr = ajustes_op_indice(ajustes_leg_hdr_op(estAlvo, 0));
+    if (estAlvo ? hdr == 2 || (!hdr && ajustes_op_indice(ajustes_leg_hdr_op(0, 0))) : hdr) {
+      estLinhas[estNLinhas++] = EST_HDR_COR;
+      estLinhas[estNLinhas++] = EST_HDR_BRILHO;
     }
     return;
   }
@@ -1169,7 +1168,7 @@ static const EstSlider EST_SL[EST_TOTAL] = {
   [EST2_ATRASO] = { -LEGUI_ATRASO_MAX, LEGUI_ATRASO_MAX, 100, 500, 4 },
   [EST_LARGURA] = { 0, 5, 1, 1, 1 }, [EST_SOMBRA_OP] = { 0, 21, 1, 1, 1 },
   [EST_SOMBRA_TAM] = { 0, 8, 1, 1, 1 }, [EST_FUNDO_OP] = { 0, 21, 1, 1, 1 },
-  [EST_FUNDO_RAIO] = { 0, 13, 1, 1, 1 }, [EST_HDR_BRILHO] = { 0, 20, 1, 1, 1 },
+  [EST_FUNDO_RAIO] = { 0, 13, 1, 1, 1 }, [EST_HDR_BRILHO] = { 0, 21, 1, 1, 1 },
 };
 static int estSlider(int i) { return i >= 0 && i < EST_TOTAL && EST_SL[i].max > EST_SL[i].min; }
 // 0 = sem controle, 1 = slider, 2 = paleta, 3 = lista de fontes, 4 = picture sync.

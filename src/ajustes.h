@@ -637,9 +637,9 @@ enum { AJ2_TAMANHO, AJ2_FONTE, AJ2_COR, AJ2_OPACIDADE, AJ2_FUNDO, AJ2_POSICAO, A
        AJ2_BORDA, AJ2_COR_BORDA, AJ2_NEGRITO, AJ2_N };
 int         ajustes_leg2_op(int campo);
 int ajustes_leg_visual_op(int secundaria, int campo);
-int ajustes_leg_hdr_op(int campo);
-int ajustes_leg_hdr_ativo(void);
-unsigned ajustes_leg_rgb(int cor);
+int ajustes_leg_hdr_op(int secundaria, int campo);
+int ajustes_leg_hdr_ativo(int secundaria);
+unsigned ajustes_leg_rgb(int cor, int secundaria);
 const char *ajustes_op_rotulo(int op);
 const char *ajustes_op_texto(int op);
 int         ajustes_op_passo(int op, int dir);

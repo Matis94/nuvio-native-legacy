@@ -1484,7 +1484,7 @@ static float bandaFim;
 static float larguraSecundaria(void) { return NV_TELA_W - 120.0f; }
 
 static void corEstilo(int i, int *r, int *g, int *b) {
-  video_legenda_componentes(ajustes_leg_rgb(i), r, g, b);
+  video_legenda_componentes(ajustes_leg_rgb(i, 1), r, g, b);
 }
 
 typedef LegLinhaVisual Leg2Linha;

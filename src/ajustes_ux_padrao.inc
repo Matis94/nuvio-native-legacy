@@ -395,3 +395,4 @@
   1, 0, 15, 1, 0, 0, 0, // Primary subtitle appearance (mirrors player.txt)
   0, 0, 0, 0, 0, 0, 0, // Secondary subtitle appearance (inherit)
   0, 0, 8, // HDR subtitles disabled, white, brightness slider at 40%
+  0, 0, 0, // Secondary HDR style inherits the primary settings.

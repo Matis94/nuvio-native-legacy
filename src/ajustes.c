@@ -790,6 +790,7 @@ typedef enum {
   AJ_LEG2_LARGURA, AJ_LEG2_SOMBRA, AJ_LEG2_SOMBRA_OP, AJ_LEG2_SOMBRA_TAM,
   AJ_LEG2_FUNDO_COR, AJ_LEG2_FUNDO_OP, AJ_LEG2_FUNDO_RAIO,
   AJ_LEG_HDR, AJ_LEG_HDR_COR, AJ_LEG_HDR_BRILHO,
+  AJ_LEG2_HDR, AJ_LEG2_HDR_COR, AJ_LEG2_HDR_BRILHO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1118,6 +1119,7 @@ static const char *V_LV_LARGURA[] = { LEG_OP_LARGURA };
 static const char *V_LV2_LARGURA[] = { "Igual à principal", LEG_OP_LARGURA };
 #define LEG_OP_SOMBRA "Desligado", "Ligado"
 static const char *V_LV_SOMBRA[] = { LEG_OP_SOMBRA };
+static const char *V_LEG2_HDR[] = { "Igual à principal", LEG_OP_SOMBRA };
 static const char *V_LV2_SOMBRA[] = { "Igual à principal", LEG_OP_SOMBRA, "Ligado (legado)" };
 #define LEG_OP_PCT "0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"
 static const char *V_LV_PCT[] = { LEG_OP_PCT };
@@ -2034,6 +2036,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Estilo HDR das legendas", V_LV_SOMBRA, 2),
   ESC("Cor das legendas HDR", V_LEG_COR, VIDEO_LEG_NCORES),
   ESC("Brilho das legendas HDR", V_LV_PCT, 21),
+  ESC("Estilo HDR das legendas", V_LEG2_HDR, 3),
+  ESC("Cor das legendas HDR", V_LEG2_COR, VIDEO_LEG_NCORES + 1),
+  ESC("Brilho das legendas HDR", V_LV2_PCT, 22),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2411,6 +2416,7 @@ static const char *CHAVE[] = {
   "leg2WidthLocal", "leg2ShadowLocal", "leg2ShadowOpacityLocal", "leg2ShadowSizeLocal",
   "leg2BackgroundColorLocal", "leg2BackgroundOpacityLocal", "leg2BackgroundRadiusLocal",
   "legHdrLocal", "legHdrColorLocal", "legHdrBrightnessLocal",
+  "leg2HdrLocal", "leg2HdrColorLocal", "leg2HdrBrightnessLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2737,7 +2743,8 @@ static int ajLegendaPrincipal(int op) {
 }
 static int ajLegendaSecundaria(int op) {
   return (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) || (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR)
-      || (op >= AJ_LEG2_LARGURA && op <= AJ_LEG2_FUNDO_RAIO);
+      || (op >= AJ_LEG2_LARGURA && op <= AJ_LEG2_FUNDO_RAIO)
+      || (op >= AJ_LEG2_HDR && op <= AJ_LEG2_HDR_BRILHO);
 }
 static int ajFonte(int op) { return op == AJ_LEG1_FONTE || op == AJ_LEG2_FONTE || op == AJ_FONTE_UI; }
 static int ajFonteSlot(int op) { return op == AJ_FONTE_UI ? LEGFONTE_INTERFACE : op == AJ_LEG2_FONTE; }
@@ -2767,18 +2774,24 @@ int ajustes_leg_visual_op(int secundaria, int campo) {
   return campo >= 0 && campo < LEG_VIS_N
     ? (secundaria ? AJ_LEG2_LARGURA : AJ_LEG1_LARGURA) + campo : -1;
 }
-int ajustes_leg_hdr_op(int campo) {
-  return campo >= 0 && campo <= 2 ? AJ_LEG_HDR + campo : -1;
+int ajustes_leg_hdr_op(int secundaria, int campo) {
+  return campo >= 0 && campo <= 2 ? (secundaria ? AJ_LEG2_HDR : AJ_LEG_HDR) + campo : -1;
 }
-int ajustes_leg_hdr_ativo(void) {
+static int legHdrValor(int secundaria, int campo) {
+  int v = secundaria ? valor[AJ_LEG2_HDR + campo] : 0;
+  return v ? v - 1 : valor[AJ_LEG_HDR + campo];
+}
+int ajustes_leg_hdr_ativo(int secundaria) {
   const char *hdr = video_hdr();
-  return valor[AJ_LEG_HDR] && (video_tem_dolby_vision() || (hdr &&
-    (!strncasecmp(hdr, "HDR", 3) || !strcasecmp(hdr, "HLG") || !strcasecmp(hdr, "PQ"))));
+  return legHdrValor(secundaria, 0) && (video_tem_dolby_vision() || (hdr &&
+    (!strncasecmp(hdr, "HDR", 3) || !strcasecmp(hdr, "HLG") || !strcasecmp(hdr, "PQ") ||
+     !strcasecmp(hdr, "DolbyVision") || !strcasecmp(hdr, "Dolby Vision") ||
+     !strcasecmp(hdr, "dolby_vision"))));
 }
-unsigned ajustes_leg_rgb(int cor) {
-  if (!ajustes_leg_hdr_ativo()) return video_legenda_texto_rgb(cor);
-  unsigned rgb = video_legenda_texto_rgb(valor[AJ_LEG_HDR_COR]);
-  int r, g, b, fator = 300 + 35 * valor[AJ_LEG_HDR_BRILHO];
+unsigned ajustes_leg_rgb(int cor, int secundaria) {
+  if (!ajustes_leg_hdr_ativo(secundaria)) return video_legenda_texto_rgb(cor);
+  unsigned rgb = video_legenda_texto_rgb(legHdrValor(secundaria, 1));
+  int r, g, b, fator = 300 + 35 * legHdrValor(secundaria, 2);
   video_legenda_componentes(rgb, &r, &g, &b);
   return (unsigned)((r * fator + 500) / 1000) << 16 |
          (unsigned)((g * fator + 500) / 1000) << 8 |
@@ -3460,7 +3473,8 @@ float ajustes_tamanho_ajustes(void) {
 // The phone always uses List. Keep the stored TV preference unchanged.
 static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajOpcaoDisponivel(int op) {
-  if (op == AJ_LEG_HDR_COR || op == AJ_LEG_HDR_BRILHO) return !!valor[AJ_LEG_HDR];
+  if (op == AJ_LEG_HDR_COR || op == AJ_LEG_HDR_BRILHO) return legHdrValor(0, 0);
+  if (op == AJ_LEG2_HDR_COR || op == AJ_LEG2_HDR_BRILHO) return legHdrValor(1, 0);
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
                    op == AJ_FALHA_PROVEDOR_ORDEM || op == AJ_FALHA_ADDON_ORDEM ||
@@ -3544,6 +3558,7 @@ void ajustes_leg2_restaurar(void) {
   int i;
   for (i = 0; i < AJ2_N; i++) { int op = ajustes_leg2_op(i); if (op >= 0) valor[op] = valorPadrao[op]; }
   for (i = AJ_LEG2_LARGURA; i <= AJ_LEG2_FUNDO_RAIO; i++) valor[i] = valorPadrao[i];
+  for (i = AJ_LEG2_HDR; i <= AJ_LEG2_HDR_BRILHO; i++) valor[i] = valorPadrao[i];
   gravar();
 }
 int ajustes_teclado_android(void) { int v = valor[AJ_TECLADO_ANDROID]; return v < 0 || v > 2 ? 0 : v; }   // 0 auto, 1 do app, 2 do Android
@@ -5317,7 +5332,7 @@ void ajustes_dir(const char *dir) {
     int sinopseAntiga = -1, sinopseQuatro = -1, viuSinopse = 0;
     int dtsSaidaAntiga = -1, dtsModoAntigo = -1, viuDtsTpk = 0, viuHlsMode = 0;
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
-  int leg2BordaAntiga = -1, viuLeg2Borda = 0;
+  int leg2BordaAntiga = -1, viuLeg2Borda = 0, viuLeg2Sombra = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
@@ -5441,6 +5456,7 @@ void ajustes_dir(const char *dir) {
       if (i == AJ_DTS_AC3) viuDtsTpk = 1;
       if (i == AJ_WEBOS_HLS_MODE) viuHlsMode = 1;
       if (i == AJ_LEG2_BORDA) viuLeg2Borda = 1;
+      if (i == AJ_LEG2_SOMBRA) viuLeg2Sombra = 1;
       if (i == AJ_LEG2_TAMANHO && v >= 0 && v < 27) viuLeg2Escala = 1;
       if (i == AJ_LEG2_OPACIDADE && v >= 0 && v <= LEG_OPAC_N) viuLeg2Opacidade = 1;
       break;
@@ -5448,7 +5464,7 @@ void ajustes_dir(const char *dir) {
   }
   if (!viuLeg2Borda && leg2BordaAntiga >= 0) {
     valor[AJ_LEG2_BORDA] = leg2BordaAntiga == 3 ? 1 : leg2BordaAntiga == 4 ? 3 : leg2BordaAntiga;
-    if (leg2BordaAntiga == 3) valor[AJ_LEG2_SOMBRA] = 3;
+    if (!viuLeg2Sombra && leg2BordaAntiga > 0) valor[AJ_LEG2_SOMBRA] = leg2BordaAntiga == 3 ? 3 : 1;
   }
   if (!viuHlsMode)
     valor[AJ_WEBOS_HLS_MODE] = !(lig(AJ_WEBOS_HLS_DTS) || lig(AJ_WEBOS_HLS_DV7));
