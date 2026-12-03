@@ -10,23 +10,23 @@
       "id": "space.nuvio.native.legacy",
       "title": "Nuvio Legacy 2.0.9.2",
       "iconUri": "https://raw.githubusercontent.com/Matis94/nuvio-native-legacy/2.0.9.2/deploy/app/icon-large-20.png",
-      "shortDescription": "Nuvio Legacy 2.0.9.2 for LG webOS (Build 8)",
+      "shortDescription": "Nuvio Legacy 2.0.9.2 for LG webOS (Build 9)",
       "manifest": {
         "id": "space.nuvio.native.legacy",
         "version": "2.0.9",
         "type": "native",
         "title": "Nuvio Legacy 2.0.9.2",
-        "appDescription": "Nuvio Legacy 2.0.9.2 for LG webOS (Build 8)",
+        "appDescription": "Nuvio Legacy 2.0.9.2 for LG webOS (Build 9)",
         "iconUri": "https://raw.githubusercontent.com/Matis94/nuvio-native-legacy/2.0.9.2/deploy/app/icon-large-20.png",
         "sourceUrl": "https://github.com/Matis94/nuvio-native-legacy",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/Matis94/nuvio-native-legacy/releases/download/2.0.9.2/space.nuvio.native.legacy_2.0.9.2_arm-28.11-stable-build8.ipk",
+        "ipkUrl": "https://github.com/Matis94/nuvio-native-legacy/releases/download/2.0.9.2/space.nuvio.native.legacy_2.0.9.2_arm-stable-build9.ipk",
         "ipkHash": {
-          "sha256": "38c9e741c91f46d5c53520b74914e2ade2207feb85bad4987246697624f1792f"
+          "sha256": "864f82ad9fe817058e2d46a97b4fef5961ea51719bd4cddc762599ed56f87df1"
         },
-        "ipkSize": 57331844
+        "ipkSize": 57333430
       },
-      "fullDescriptionUrl": "release-notes.html"
+      "fullDescriptionUrl": "release-notes-build9.html"
     }
   ]
 }
