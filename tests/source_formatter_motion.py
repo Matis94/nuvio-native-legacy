@@ -26,8 +26,11 @@ fixture = r'''
 typedef struct {float x,y,w,h;} GfxRect;
 typedef struct {int w,h;} TxtLinha;
 typedef int TxtEstilo;
-enum {TXT_CALLOUT};
+enum {TXT_CALLOUT,TXT_V3_VAL};
 #define FOLHA_ADDON_LD 28.0f
+static int folhaNova;   /* New menu look off: the classic formatter metrics */
+#define ADDON_IC (folhaNova ? 24.0f : 22.0f)
+#define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
 static float density=1,scale=1;
 static float gfx_px_por_unidade(void){return density;}
 static float gfx_escala(void){return scale;}

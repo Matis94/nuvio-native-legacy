@@ -100,8 +100,11 @@ static void sizes(void){
 typedef struct {float x,y,w,h;} GfxRect;
 typedef struct {unsigned tex;int w,h,pw,ph;} TxtLinha;
 typedef int TxtEstilo;
-enum {TXT_CALLOUT,TXT_PG_FIM};
+enum {TXT_CALLOUT,TXT_PG_FIM,TXT_V3_VAL};
 #define FOLHA_ADDON_LD 28.0f
+static int folhaNova;   /* New menu look off: the classic formatter metrics */
+#define ADDON_IC (folhaNova ? 24.0f : 22.0f)
+#define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
 enum { ADDON_IC_TOM = 0, ADDON_IC_COR = 1 };
 typedef struct {int n;const char *ic[24];const char *alt[24];unsigned char tipo[24];unsigned short off[24];char texto[2048];} LinhaAddon;
 typedef struct {unsigned short inicio,tam;unsigned char linha,peca,visual,icone;float x,w;} AddonDesenho;

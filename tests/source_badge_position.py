@@ -26,9 +26,12 @@ typedef struct {int nv,nl;} TextoAddon;
 typedef struct {int tracks;} Stream;
 static int off;   /* badge pack "Off" (selospacote_desligado) */
 static int selospacote_desligado(void){return off;}
+static int folhaNova;   /* New menu look: both geometries keep the same budget rules */
+static int ajustes_fonte_texto_addon(void){return 1;}
 @DEFINES@
 @LAYOUT@
 int main(void){
+ for(folhaNova=0;folhaNova<2;folhaNova++)
  for(int nv=0;nv<=96;nv++)for(int nl=0;nl<=1;nl++)for(int tracks=0;tracks<=2;tracks++)for(int mark=0;mark<=1;mark++){
   TextoAddon t={nv,nl};Stream s={tracks};
   float base=20+mark*30,title[2],body[2],badges[2];
@@ -52,7 +55,7 @@ int main(void){
   }
   off=0;
  }
- puts("PASS: Top/Bottom with 0..96 wrapped lines, with or without language data and marked cards fits the identical height budget; Off drops the badge row");
+ puts("PASS: Top/Bottom with 0..96 wrapped lines, with or without language data and marked cards fits the identical height budget; Off drops the badge row (classic and new look)");
 }
 '''.replace("@DEFINES@", defines).replace("@LAYOUT@", draw[start:end])
 with tempfile.TemporaryDirectory(prefix="nuvio-badge-position-") as directory:
