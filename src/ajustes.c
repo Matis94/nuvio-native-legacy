@@ -786,6 +786,9 @@ typedef enum {
   // 0 Always (default), 1 Only if seamless (Media3's own vote), 2 Off. LOCAL, append-only.
   AJ_QUADROS_TAXA,
   AJ_LEG_HDR_DIM,
+  // New menu look (owner 04/12): the NuvioTV-style sources sheet on the title
+  // page and the player menus in the same dark colours. LOCAL, append-only, Off.
+  AJ_NOVO_VISUAL,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1996,6 +1999,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal
   ESC("Igualar taxa de quadros", V_QUADROS_TAXA, 3),   // local: frameRateMatchLocal (Android)
   ESC("Escurecer legendas em HDR", V_LIGA, 2),
+  ESC("Novo visual dos menus", V_LIGA, 2),         // local: novoVisualLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2369,6 +2373,7 @@ static const char *CHAVE[] = {
   "torboxAudioModoLocal",   /* was torboxAudioLocal (4 values, 13-14/11): new key, everyone starts on Passthrough */
   "frameRateMatchLocal",
   "legHdrLocal",
+  "novoVisualLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3150,6 +3155,7 @@ int ajustes_quadros_taxa(void) {
 #endif
 }
 int ajustes_hdr_ui(void)            { return valor[AJ_HDR_UI] != 1; }   // 1 = Desligado
+int ajustes_novo_visual(void)       { return lig(AJ_NOVO_VISUAL); }
 int ajustes_leg_hdr_dim(void)       { return lig(AJ_LEG_HDR_DIM); }
 float ajustes_leg_hdr_brilho(void) {
   if (!ajustes_leg_hdr_dim()) return 1.0f;
@@ -8573,6 +8579,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo inteiro, ou só o que está na sua lista e em Continuar assistindo.";
     case AJ_PROPORCAO_PADRAO: return "Como a imagem do filme ocupa a tela quando o vídeo começa. Último usado mantém o que você escolheu por último no player. Os outros modos valem em todo vídeo, e você ainda pode trocar durante a reprodução com a tecla 0 ou o botão Proporção. Em TVs que não recortam a imagem, os modos de zoom caem para Original.";
     case AJ_LEG_HDR_DIM: return "Reduz o brilho das legendas desenhadas pelo aplicativo quando o vídeo está em HDR.";
+    case AJ_NOVO_VISUAL: return "Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.";
     case AJ_HDR_UI: return "Com HDR ou Dolby Vision, a interface fica esbranquiçada. Automático reduz o branco em um quinto e adensa os vidros, só com HDR ativo. Onde o player não informa o HDR, não muda nada.";
     case AJ_BRILHO_PLAYER: return "Escurece os controles, o título e a barra do player (as legendas não mudam). Com o filme tocando e a barra parada, ela ainda baixa um degrau até você apertar uma tecla.";
     case AJ_BUSCA_CINEMETA: return "Só a busca. Ligado (padrão): consulta o catálogo do Nuvio e, se ele falhar, o Cinemeta; um add-on Cinemeta instalado também responde. Desligado: o Cinemeta fica de fora da busca. Não mexe nas fileiras da Home (use Fileiras da Home) nem na ficha do título.";

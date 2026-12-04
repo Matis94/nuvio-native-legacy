@@ -393,3 +393,4 @@
   0, /* original audio with burn-in: Passthrough (V_TB_AUDIO 0) */
   0, // frameRateMatchLocal: Always (V_QUADROS_TAXA 0)
   1, // HDR subtitle dimming: Off (V_LIGA)
+  1, // novoVisualLocal: Off (V_LIGA)

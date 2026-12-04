@@ -27,6 +27,7 @@ static int ajustePortavel(int op) {
     case AJ_EPG_MEMORIA:
     case AJ_ENVIO_AUTO: case AJ_MEDIDOR: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
     case AJ_VIDRO_QUALIDADE: case AJ_ICONE_APP: case AJ_LOGO_APP: case AJ_ABERTURA:
+    case AJ_NOVO_VISUAL:
       return 0;
     default: return 1;
   }

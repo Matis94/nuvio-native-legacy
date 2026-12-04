@@ -239,6 +239,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_RELOGIO: case AJ_RELOGIO_12H: return "aj_clock";
     case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO: return "aj_layers";
     case AJ_VIDRO_OPAC: return "aj_layers";
+    case AJ_NOVO_VISUAL: return "aj_panel-top";
     case AJ_SUAVIZAR_DEGRADES: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return "aj_layers";
     case AJ_XTREAM_SERVIDOR: return "aj_server";
     case AJ_XTREAM_USUARIO: return "aj_server";
