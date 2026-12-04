@@ -6291,15 +6291,28 @@ static void seekrRolo(float bx, float bw, float frac, float yBarra, float a, int
     cx = anim_mistura(anim_clamp(xk, lo, hi), capCx >= 0.0f ? capCx : NV_VTELA_W * 0.5f, capAnim); }
   top = yBarra - 24.0f - CAP_LINHA - CAP_MH - CAP_SUBIDA * capAnim;
   // Pictures: the side cards first, the landing last (the tile maker follows
-  // the LAST picture asked: the landing is made first).
+  // the LAST picture asked: the landing is made first). When the landing is on
+  // a made thumbnail, a side card shows the thumbnail that many tiles away
+  // (seekr_quadro_desde): looked up by time (landing +- 10 s) it repeated the
+  // centre's picture or skipped one whenever the landing keyframe sat a few
+  // seconds off its 10 s mark, so after the first press only the centre was
+  // left. The landing tile is found with seekr_encaixe, which asks for nothing.
   NV_PASSO("player: reel side pictures");
-  for (i = -3; i <= 3; i++) {
-    tex[i + 3] = 0; cue[i + 3] = -1.0; velho[i + 3] = 0;
-    if (seekrolo_e_alvo(&rolo, i)) { alvoI = i; continue; }
-    if (est != SEEKR_PRONTO || !seekrolo_visivel(&rolo, i) || fabsf(seekrolo_lugar(&rolo, i)) >= 1.9f) continue;
-    seekr_quadro_lado(seekrolo_tempo(&rolo, i), &tex[i + 3], &cue[i + 3]);   // within the upload budget (log 4)
-    velho[i + 3] = tex[i + 3] && seekr_quadro_velho();
-  }
+  { double base = -1.0;
+    if (est == SEEKR_PRONTO) {
+      double t = (double)rolo.alvo - SEEKENCAIXE_FOLGA_S;
+      double e = seekr_encaixe(t, t - 0.05, t + 0.05);
+      if (e >= 0.0 && fabs(e - t) < 0.02) base = e;
+    }
+    for (i = -3; i <= 3; i++) {
+      tex[i + 3] = 0; cue[i + 3] = -1.0; velho[i + 3] = 0;
+      if (seekrolo_e_alvo(&rolo, i)) { alvoI = i; continue; }
+      if (est != SEEKR_PRONTO || !seekrolo_visivel(&rolo, i) || fabsf(seekrolo_lugar(&rolo, i)) >= 1.9f) continue;
+      if (base >= 0.0 && seekr_quadro_desde(base, i + seekrolo_meio(&rolo), &tex[i + 3], &cue[i + 3]) >= 0)
+        continue;                                   // a made tile of its own: never dimmed
+      seekr_quadro_lado(seekrolo_tempo(&rolo, i), &tex[i + 3], &cue[i + 3]);   // within the upload budget (log 4)
+      velho[i + 3] = tex[i + 3] && seekr_quadro_velho();
+    } }
   // THE NEXT LANDING (owner 28/11): when the next press lands past the side
   // card, a faded card one place further out (smaller, a little lower) shows
   // it. It fades out as the reel brings that card in, so it never shows twice.

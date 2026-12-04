@@ -1001,6 +1001,39 @@ static int quadrosEm(double posSeg, int n, GLuint *texs, double *cueSeg, int lad
 int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg) { return quadrosEm(posSeg, n, texs, cueSeg, 0); }
 int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg) { return quadrosEm(posSeg, 1, tex, cueSeg, 1); }
 
+// Reel card `passos` made tiles away from the landing tile (pts == baseSeg):
+// the cards show the thumbnails in their own order. Looking a side card up by
+// time (landing +- 10 s) went wrong when the landing keyframe sits a few
+// seconds off its 10 s mark: the lookup fell between two slots, the tie went
+// to the later one and the card repeated the centre's picture (hidden as a
+// duplicate) or skipped one: only the centre card was left after the first
+// press. Within the upload budget, never moves the tile maker's target.
+// -1 = the base is not a made tile (the caller looks up by time); 0 = no tile
+// that far (or not uploaded yet: tex 0); 1 = *tex set.
+int seekr_quadro_desde(double baseSeg, int passos, GLuint *tex, double *cueSeg) {
+  int a, k = -1, quer[1];
+  unsigned g;
+  *tex = 0; if (cueSeg) *cueSeg = -1.0;
+  pthread_mutex_lock(&mu);
+  if (!job || (a = exato(job, (long)(baseSeg * 1000.0))) < 0) { pthread_mutex_unlock(&mu); return -1; }
+  g = job->g;
+  k = a;
+  for (int dir = passos > 0 ? 1 : -1, falta = passos > 0 ? passos : -passos; falta > 0 && k >= 0; ) {
+    long antes = job->tiles[k].pts;
+    do k += dir; while (k >= 0 && k < job->n && (!pronto(job, k) || job->tiles[k].pts == antes));
+    if (k < 0 || k >= job->n) k = -1;
+    else falta--;
+  }
+  if (k >= 0 && cueSeg) *cueSeg = job->tiles[k].pts / 1000.0;
+  pthread_mutex_unlock(&mu);
+  if (k < 0) return 0;
+  quer[0] = k;
+  if (slotTex(k, g) < 0) subir(k, g, quer, 1, 0);
+  { int sl = slotTex(k, g);
+    if (sl >= 0) { *tex = slotUsar(sl); return 1; } }
+  return 0;
+}
+
 // Loads the tile seekr_quadros(posSeg) would show, within the budget, without
 // drawing it or moving the tile maker's target: the reel asks for the tiles
 // around the next landing on frames with budget left (owner 28/11, log 4).

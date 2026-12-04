@@ -90,6 +90,10 @@ int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg);
 // Loads the tile seekr_quadros(posSeg) would show, within the budget, without
 // drawing it or moving the tile maker's target (the tiles around the next landing).
 void seekr_preparar(double posSeg);
+// A reel side card by tile order: the made tile `passos` tiles after (> 0) or
+// before (< 0) the tile whose pts is baseSeg (the landing's). -1 when baseSeg
+// is not a made tile's pts (look up by time instead), 0 none / not loaded yet.
+int seekr_quadro_desde(double baseSeg, int passos, GLuint *tex, double *cueSeg);
 #ifdef NV_SHOT_HOOKS
 // Capturas: `est` (SEEKR_*), os quadros anterior/atual/seguinte fixos e se a
 // atual e a "ultima usada".
