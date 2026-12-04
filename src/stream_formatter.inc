@@ -4,8 +4,8 @@
 #define FOLHA_ADDON_LINHAS 12
 #define FOLHA_ADDON_VISUAIS 96
 // New look (folhaNova, streams.c): padding 32, the name in 32 Regular, the
-// lines in 24 on a 32 grid, emoji at the text size, 36 px badges, cards 40
-// apart, and the add-on's name in a 170 px column on the right of the card.
+// lines in 24 on a 32 grid, emoji at the text size, 36 px badges, cards 24
+// apart (owner 04/12; NuvioTV has 40), and the add-on's name in a 170 px column on the right of the card.
 // Every value below is read through the same latch, so measured heights and
 // cached wraps change only when the sheet reopens in the other look.
 #define FOLHA_ADDON_LD     (folhaNova ? 32.0f : 28.0f)
@@ -14,7 +14,7 @@
 #define FOLHA_ADDON_TITULO (folhaNova ? 54.0f : 40.0f)
 #define FOLHA_ADDON_BASE   (folhaNova ? 30.0f : 18.0f)
 #define FOLHA_ADDON_MARCA FOLHA_MARCA_H
-#define FOLHA_ADDON_GAP    (folhaNova ? 40.0f : 14.0f)
+#define FOLHA_ADDON_GAP    (folhaNova ? 24.0f : 14.0f)
 #define FOLHA_NOVA_ADDON_COL 170.0f
 #define ADDON_EST_CORPO  (folhaNova ? TXT_V2_24 : TXT_PG_FIM)
 #define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
