@@ -13,7 +13,7 @@ the libass source changes.
 
 | File | What it is |
 |---|---|
-| `hybrid.patch` | Applies to mpvNova-libass `b620927` (= libass 0.17.5 + 29 upstream fixes + 61 Laskco commits). It carries our 0001-0004 ported onto that tree, plus two hybrid fixes (below). |
+| `hybrid.patch` | Applies to mpvNova-libass `b620927` (= libass 0.17.5 + 29 upstream fixes + 61 Laskco commits). It carries our 0001-0004 ported onto that tree, plus three hybrid fixes (below). |
 | `cflags` | `-O3 -mtune=cortex-a53 -DASS_EVENT_THREADS` (the define turns on mpvNova's event threads). |
 | `bench/` | `bench.c` (times `ass_render_frame` on a 24 fps grid at 1080p and hashes every frame), `gen_heavy.py` / `gen_fx.py` (synthetic stress tracks), `run.sh` (builds stock / ours / nova / hybrid and runs everything). |
 
@@ -45,6 +45,10 @@ when the hybrid is inside.
    **3x as long as stock**. The hybrid remembers each outline's last crop
    window and draws it uncropped once the window changes (then cached, as stock).
    Same bytes. `ASS_NV_CLIP_CROP=always` turns the guard off.
+3. **Bracket types always allocated.** `check_codepoint_allocations` grew
+   `btypes` only while `bidi_brackets` was on. A track with brackets on after
+   one with them off (an authored ASS, then an Arabic SRT) found the arrays
+   already big enough and `btypes` still NULL, and fribidi wrote to it (crash).
 
 ## Checks (all run, 25/11/2026)
 
