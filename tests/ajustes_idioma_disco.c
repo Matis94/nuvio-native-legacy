@@ -319,6 +319,14 @@ int main(void) {
     ajustes_dir(dir);
     assert(valor[AJ_LEG_LINGUA] == 16 && !strcmp(ling_legenda(), "id"));
     assert(valor[AJ_AUD_LINGUA] == LING_OPC_ORIGINAL);       // "~" intacto
+    // Persian ("fa", 34) came after the window, at the end: the migration
+    // must leave it alone, or it would turn into 31 ("hr").
+    unlink(marca);
+    escrever(caminho, "audioIdioma 34\nlegendaIdioma 34\n");
+    reiniciarIdioma();
+    ajustes_dir(dir);
+    assert(valor[AJ_AUD_LINGUA] == 34 && !strcmp(ling_opcao_codigo(34), "fa"));
+    assert(valor[AJ_LEG_LINGUA] == 34);
   }
 
   // es-419 na conta: ler + mesclar mantem "es-419" (nao encolhe para "es");

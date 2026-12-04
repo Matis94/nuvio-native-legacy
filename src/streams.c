@@ -4040,7 +4040,8 @@ static const char *faixaIdiomaDoNome(const char *raw) {
     { "Hindi", "hi" }, { "Hungarian", "hu" }, { "Icelandic", "is" },
     { "Indonesian", "id" }, { "Japanese", "ja" }, { "Korean", "ko" },
     { "Latvian", "lv" }, { "Lithuanian", "lt" }, { "Malay", "ms" },
-    { "Norwegian", "no" }, { "Persian", "fa" }, { "Polish", "pl" },
+    { "Norwegian", "no" }, { "Persian", "fa" }, { "Farsi", "fa" },
+    { "\xd9\x81\xd8\xa7\xd8\xb1\xd8\xb3\xdb\x8c", "fa" }, { "Polish", "pl" },
     { "Romanian", "ro" }, { "Russian", "ru" }, { "Serbian", "sr" },
     { "Slovak", "sk" }, { "Slovenian", "sl" }, { "Swedish", "sv" },
     { "Thai", "th" }, { "Turkish", "tr" }, { "Ukrainian", "uk" },
@@ -5674,7 +5675,9 @@ static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
     audioext_lembrar_serie(&id);
     audioext_lembrar_faixa_serie(f); }   // and this very track, for the next episodes
   if (player_aberto() && audioext_pedido(video_url_atual())) {
-    audioext_escolher(s->url, s->cabecalhos, s->rotulo, "");
+    // The picked track's language, as the file has it ("lang=" stayed empty
+    // for a Persian track picked from the hold-OK list).
+    audioext_escolher(s->url, s->cabecalhos, s->rotulo, f->idioma);
     audioext_definir_faixa(f->stream);
     player_toast(i18n("Loading the audio of the other version…"), 2500);
     aberta = 0;
