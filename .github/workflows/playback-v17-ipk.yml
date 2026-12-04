@@ -45,6 +45,9 @@ jobs:
       - name: Verify application source
         run: |
           git diff --check
+      - name: No SDL 2.0.5 surface calls (webOS 3.x has SDL 2.0.4)
+        timeout-minutes: 1
+        run: bash tests/sdl204_direct_calls.sh
       - name: Check Trailerio response parsing
         run: bash tests/trailerio.sh
       - name: Select affected regression suites

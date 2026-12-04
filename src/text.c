@@ -1804,8 +1804,8 @@ static void contornoNitido(SDL_Surface *src, SDL_Surface *out, int margem, float
 /* Fixed 2 px rounded stroke, with no blur. */
 static SDL_Surface *bordaNitida(SDL_Surface *src, SDL_Color cor) {
   int m = nitidoMargemPx();
-  SDL_Surface *out = SDL_CreateRGBSurfaceWithFormat(0, src->w + 2 * m,
-                                                   src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
+  SDL_Surface *out = nv_superficie(0, src->w + 2 * m,
+                                   src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
   if (!out) return src;
   SDL_FillRect(out, NULL, 0);
   SDL_LockSurface(src); SDL_LockSurface(out);
@@ -1825,7 +1825,7 @@ static SDL_Surface *sombraSuave(SDL_Surface *src, TxtEstilo estilo) {
   SDL_Surface *out;
   int x, y, i;
   if (sigma <= 0.0f || raio < 1 || raio >= 64 ||
-      !(out = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888)))
+      !(out = nv_superficie(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888)))
     return src;
   tmp = (float *)calloc((size_t)w * (size_t)h, sizeof *tmp);
   blur = (float *)calloc((size_t)w * (size_t)h, sizeof *blur);
