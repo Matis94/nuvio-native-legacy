@@ -7018,7 +7018,7 @@ static void cartaoNovo(GfxRect r, GfxRect foco, int sel, float anim) {
 // panel, the help of the focused button (or the "searching" / "hold OK" hint)
 // in grey to their left, and under them the opaque #222124 tab bar with the
 // selected add-on in a grey #727176 pill. Names white Medium 28, counts
-// Regular 28; focus on the bar adds a grey ring to the pill. Same
+// Regular 28; focus on the bar leaves the pill as it is. Same
 // focus order, pointer targets and pill slide as the classic header.
 static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, const char *ajuda) {
   const float hx = x + FOLHA_NOVA_PAD, hw = w - 2 * FOLHA_NOVA_PAD;
@@ -7084,9 +7084,8 @@ static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, c
         pillX = pillDeX + (tx0 - pillDeX) * e; pillW = pillDeW + (tw - pillDeW) * e; }
       if (pillW > 1.0f) {
         GfxRect r = {hx + pillX, segY + pin, pillW, FOLHA_ABA_H};
-        // Focus keeps the grey pill (owner 04/12) and adds the cards' grey ring.
+        // Focus keeps the grey pill exactly as it is without focus (owner 04/12).
         gfx_cor(r, .5f, .447f, .443f, .463f, anim);
-        if (grupo == 0) gfx_anel(r, .5f, 3.0f, .60f, .60f, .62f, anim);
       } }
     for (int i = ini; i < fim; i++) {
       int qidx = i + 1;
