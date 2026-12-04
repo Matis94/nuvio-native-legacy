@@ -3,13 +3,22 @@
 // rows retain only their measured height, independently of the bounded LRU.
 #define FOLHA_ADDON_LINHAS 12
 #define FOLHA_ADDON_VISUAIS 96
-#define FOLHA_ADDON_LD 28.0f
-#define FOLHA_ADDON_TOPO 20.0f
-#define FOLHA_ADDON_SELOS 36.0f
-#define FOLHA_ADDON_TITULO 40.0f
-#define FOLHA_ADDON_BASE 18.0f
+// New look (folhaNova, streams.c): padding 32, the name in 32 Regular, the
+// lines in 24 on a 32 grid, emoji at the text size, 36 px badges, cards 40
+// apart, and the add-on's name in a 170 px column on the right of the card.
+// Every value below is read through the same latch, so measured heights and
+// cached wraps change only when the sheet reopens in the other look.
+#define FOLHA_ADDON_LD     (folhaNova ? 32.0f : 28.0f)
+#define FOLHA_ADDON_TOPO   (folhaNova ? 32.0f : 20.0f)
+#define FOLHA_ADDON_SELOS  (folhaNova ? 56.0f : 36.0f)
+#define FOLHA_ADDON_TITULO (folhaNova ? 54.0f : 40.0f)
+#define FOLHA_ADDON_BASE   (folhaNova ? 30.0f : 18.0f)
 #define FOLHA_ADDON_MARCA FOLHA_MARCA_H
-#define FOLHA_ADDON_GAP 14.0f
+#define FOLHA_ADDON_GAP    (folhaNova ? 40.0f : 14.0f)
+#define FOLHA_NOVA_ADDON_COL 170.0f
+#define ADDON_EST_CORPO  (folhaNova ? TXT_V2_24 : TXT_PG_FIM)
+#define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
+#define ADDON_IC         (folhaNova ? 24.0f : 22.0f)
 #define ADDON_PECAS 24
 #define ADDON_DESENHOS 256
 #define TEXTO_ADDON_CACHE 32
@@ -302,12 +311,12 @@ static void tituloAddon(const Stream *s, char *buf, size_t tam) {
   if (!buf[0]) snprintf(buf,tam,"%s",s->provedor);
 }
 static float addonTextoW(void) {
-  float w=FOLHA_W-FOLHA_PAD_E-FOLHA_PAD_D-2*FOLHA_TXT;
+  float w=FOLHA_W-FOLHA_PAD_E-FOLHA_PAD_D-2*FOLHA_TXT-(folhaNova?FOLHA_NOVA_ADDON_COL:0);
   return fmaxf(80,w);
 }
 static void addonMedidasAtualizar(void) {
   int corpo,peso,familia=(int)txt_fonte_interface();
-  float w=addonTextoW();txt_estilo_medidas(TXT_PG_FIM,&corpo,&peso);
+  float w=addonTextoW();txt_estilo_medidas(ADDON_EST_CORPO,&corpo,&peso);
   if(n>addonVisuaisCap) {
     unsigned short *p=realloc(addonVisuais,(size_t)n*sizeof *p);
     if(p) {
@@ -401,7 +410,7 @@ static int addonDepois(const LinhaAddon *l,int pc,TxtEstilo estilo,AddonDepois *
   d->run=d->pal=d->tudo=0;d->ult=pc;
   for(int j=pc;j<l->n;j++) {
     const char *t=pecaAddonTexto(l,j);
-    d->ult=j;d->run+=30;
+    d->ult=j;d->run+=ADDON_IC+8;
     if(t[0]) {
       size_t n=0;while(t[n] && t[n]!=' ')n++;
       d->pal=(float)addonMedir(t,n,estilo);
@@ -423,7 +432,7 @@ static void addonQuebrar(const LinhaAddon *linhas,int nl,AddonDesenho *out,int c
     for(int pc=0;pc<l->n && row<maxLinhas;pc++) {
       const char *s=pecaAddonTexto(l,pc);size_t inicio=0;
       if(l->ic[pc]) {
-        float iw=22;
+        float iw=ADDON_IC;
         // The icon starts the next row with its label instead of ending this
         // one alone ("🔊" here, "DDP5.1" below; "★★" here, "★★☆ 8.1" below):
         // when the glued icons and the first word of the text after them do
@@ -492,7 +501,7 @@ static const TextoAddon *textoAddonDa(int i) {
   }
   if(!textoAddon)t->pronto=0; // allocation failure must never reuse another list
   float w=addonTextoW();int corpo,peso,familia=(int)txt_fonte_interface();
-  txt_estilo_medidas(TXT_PG_FIM,&corpo,&peso);
+  txt_estilo_medidas(ADDON_EST_CORPO,&corpo,&peso);
   int estilo=ajustes_fonte_icones_minimalista();
   if(!t->pronto || t->indice!=i || t->estilo!=estilo) {
     memset(t,0,sizeof *t);t->indice=i;t->pronto=1;t->estilo=estilo;
@@ -509,9 +518,9 @@ static const TextoAddon *textoAddonDa(int i) {
   t->uso=textoAddonRelogio;
   if(t->largura!=w || t->corpo!=corpo || t->peso!=peso || t->familia!=familia) {
     t->largura=w;t->corpo=corpo;t->peso=peso;t->familia=familia;
-    addonQuebrar(t->linhas,t->nl,t->desenhos,ADDON_DESENHOS,&t->nd,&t->nv,w,TXT_PG_FIM,FOLHA_ADDON_VISUAIS);
+    addonQuebrar(t->linhas,t->nl,t->desenhos,ADDON_DESENHOS,&t->nd,&t->nv,w,ADDON_EST_CORPO,FOLHA_ADDON_VISUAIS);
     int linhas;
-    addonQuebrar(&t->cabecalho,1,t->nome,ADDON_PECAS*2,&t->nn,&linhas,w,TXT_CALLOUT,1);
+    addonQuebrar(&t->cabecalho,1,t->nome,ADDON_PECAS*2,&t->nn,&linhas,w,ADDON_EST_TITULO,1);
   }
   if(i<addonVisuaisCap && addonVisuais[i]!=t->nv+1) {
     addonVisuais[i]=(unsigned short)(t->nv+1);addonMedidasRevisao++;

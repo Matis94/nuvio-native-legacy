@@ -61,6 +61,15 @@
 #include "ctxlista.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "detail.h"
+// New menu look (see FOLHA_W): drawn 1:1 on the 1920x1080 layout, like the
+// NuvioTV screen it copies, whatever the interface size. The virtual screen
+// and the active scale (stream_folha_desenhar) follow the same latch.
+static int folhaNova;
+#undef NV_TELA_W
+#undef NV_TELA_H
+#define NV_TELA_W (folhaNova ? (float)NV_LAYOUT_REAL_W : NV_VTELA_W)
+#define NV_TELA_H (folhaNova ? (float)NV_LAYOUT_REAL_H : NV_VTELA_H)
 
 // A FOLHA DE FONTES (dono, 02/10: "muito infantil, nao ta polida como o
 // resto"; aprovou o mockup "E" num canvas de tres rodadas). A folha encosta na
@@ -73,12 +82,23 @@
 // player-mockup de 03/10): 820 de largura, a 40 das bordas, raio 36 — a
 // mesma folha dos Episodios no player.
 #include "telefoneui.h"
-#define FOLHA_W        telefoneui_largura(820.0f, NV_TELA_W, FOLHA_MARGEM)
+// NEW MENU LOOK (owner 04/12, Settings > Appearance > New menu look, Off by
+// default): on the title page the sheet takes the NuvioTV StreamScreen layout
+// (claude/nuvio-legacy-nowe-menu-zrodel.md): a 1056-of-1920 panel (x 768-1824,
+// 40 from the top, 36 from the bottom), the round buttons inside it at the top
+// right, an opaque tab bar under them and opaque 960-wide cards 40 apart. The
+// panel keeps its proportion of the screen at every interface size; the
+// content inside is measured in the same virtual pixels as the rest of the
+// sheet. Latched at opening like folhaRelogio, so nothing reflows while the
+// sheet is open or closing. The player keeps the island sheet.
+#define FOLHA_W        (folhaNova ? NV_TELA_W * (1056.0f / 1920.0f) : telefoneui_largura(820.0f, NV_TELA_W, FOLHA_MARGEM))
 #define FOLHA_MARGEM    40.0f
-#define FOLHA_RAIO_IL   36.0f
-#define FOLHA_PAD_E     48.0f  // da borda da folha ao cartao da linha
-#define FOLHA_PAD_D     56.0f
-#define FOLHA_TXT       26.0f  // do cartao ao texto
+#define FOLHA_NOVA_D   (NV_TELA_W * (96.0f / 1920.0f))   // right edge margin, new look
+#define FOLHA_NOVA_BASE 36.0f                           // bottom margin, new look
+#define FOLHA_RAIO_IL  (folhaNova ? 32.0f : 36.0f)
+#define FOLHA_PAD_E    (folhaNova ? 48.0f : 48.0f)  // da borda da folha ao cartao da linha
+#define FOLHA_PAD_D    (folhaNova ? 48.0f : 56.0f)
+#define FOLHA_TXT      (folhaNova ? 32.0f : 26.0f)  // do cartao ao texto
 // Sources grows from the clock island: plrilha in the player, ilha_corpo on
 // browsing pages. Without a visible clock, keep the right-edge sheet.
 // folhaOY places content below the clock header; folhaBase ends the list.
@@ -99,22 +119,26 @@ static int folhaRelogio; // Latched at opening, retained through closing.
 // cima: a linha do kicker (contexto, ou a ajuda do botao em foco), a linha do
 // titulo com TODOS os botoes a direita (nunca mais desce uma linha, ver
 // medirCabecalho) e as abas de addon. A lista comeca logo abaixo das abas.
-#define FOLHA_CAB_Y    100.0f  // topo dos botoes, centrados no titulo
-#define FOLHA_ABAS_Y   168.0f  // topo da faixa das abas
-#define FOLHA_ABAS_H    56.0f
-#define FOLHA_ABA_H     44.0f  // a pilula de cada aba, dentro da faixa
-#define FOLHA_TOPO     (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaOY + folhaDica)
+// New look: no kicker and no "Sources" title; 82 px buttons 32 below the panel
+// top, the 85 px tab bar 16 under them, the list 28 under the bar.
+#define FOLHA_CAB_Y    (folhaNova ?  72.0f : 100.0f)  // topo dos botoes, centrados no titulo
+#define FOLHA_ABAS_Y   (folhaNova ? 170.0f : 168.0f)  // topo da faixa das abas
+#define FOLHA_ABAS_H   (folhaNova ?  85.0f :  56.0f)
+#define FOLHA_ABA_H    (folhaNova ?  70.0f :  44.0f)  // a pilula de cada aba, dentro da faixa
+#define FOLHA_TOPO     (FOLHA_ABAS_Y + FOLHA_ABAS_H + (folhaNova ? 28.0f : 24.0f) + folhaOY + folhaDica)
 static void medirCabecalho(void);
 #define FOLHA_LINHA_H  112.0f  // linha sem marca e sem arquivo
 #define FOLHA_MARCA_H   30.0f  // "SUA ESCOLHA ANTERIOR" / "REPRODUZINDO AGORA"
 #define FOLHA_ARQ_H     34.0f  // nome do arquivo, so na linha em foco
 #define FOLHA_FIT_H     32.0f  // StreamFit: evidencia da conexao, so na linha em foco
 #define FOLHA_FAIXA_H   28.0f  // idiomas declarados pelo addon, antes de reproduzir
-#define FOLHA_LINHA_GAP  4.0f
-#define FOLHA_SEC_H     64.0f  // cabecalho "4K  ULTRA HD ... 3 fontes"
-#define FOLHA_SEC_GAP   26.0f
-#define FOLHA_RAIO      22.0f
-#define FOLHA_SELO_H    24.0f  // logos menores (dono, 02/10: "ficaram muito grande")
+#define FOLHA_LINHA_GAP (folhaNova ? 16.0f : 4.0f)  // new look: every row is a card
+// New look: no group headers ("4K ULTRA HD ... 3 sources"); the list keeps
+// the same order, one card after another.
+#define FOLHA_SEC_H    (folhaNova ? 0.0f : 64.0f)  // cabecalho "4K  ULTRA HD ... 3 fontes"
+#define FOLHA_SEC_GAP  (folhaNova ? 0.0f : 26.0f)
+#define FOLHA_RAIO     (folhaNova ? 24.0f : 22.0f)
+#define FOLHA_SELO_H   (folhaNova && ajustes_fonte_texto_addon() ? 36.0f : 24.0f)  // logos menores (dono, 02/10: "ficaram muito grande")
 #define FOLHA_AUDIO_W  60.0f
 #define FOLHA_AUDIO_N   8
 #define FOLHA_AUDIO_BAR 4.0f
@@ -4731,6 +4755,12 @@ static int melhorFolha = -1;   // stream_automatico() do quadro, posto antes de 
 static int temMarca(int i, int automatica) {
   (void)automatica;
   // StreamFit (F03): a measured-heavy source carries its reason on the mark line.
+  // New look: no "Automatic pick" mark (NuvioTV has none); what is playing,
+  // the previous choice and the warnings stay.
+  if (folhaNova)
+    return i >= 0 && (i == atual || i == preferida || fitPesada(i) ||
+                      (lista[i].foraCache && !cacheConfirmado(&lista[i])) ||
+                      (!canalFolha && stream_vod_falhou_ha(i) >= 0));
   return i >= 0 && (i == atual || i == preferida || (i == melhorFolha && nFiltrados() > 1) ||
                     audioext_marcada_nome(lista[i].url, lista[i].rotulo) ||
                     fitPesada(i) || lista[i].foraCache || (!canalFolha && stream_vod_falhou_ha(i) >= 0));
@@ -4881,12 +4911,12 @@ static void montarBaseInterna(int automatica) {
   if (saved >= 0) {
     m = saved;
     porLinha(m, &y, automatica);
-    y += FOLHA_SEC_GAP - FOLHA_LINHA_GAP;
+    if (!folhaNova) y += FOLHA_SEC_GAP - FOLHA_LINHA_GAP;
   } else if (melhorFolha >= 0 && melhorFolha < n && !lista[melhorFolha].foraCache && passaFiltro(melhorFolha) && nFiltrados() > 1 &&
       (melhorFolha >= fitN || fitClasses[melhorFolha] != SF_PESADA)) {
     m = melhorFolha;
     porLinha(m, &y, automatica);
-    y += FOLHA_SEC_GAP - FOLHA_LINHA_GAP;
+    if (!folhaNova) y += FOLHA_SEC_GAP - FOLHA_LINHA_GAP;
   }
   for (g = 0; g < FOLHA_GRUPOS; g++) {
     secN[g] = 0;
@@ -5115,6 +5145,10 @@ static void folhaGeometria(void) {
   } else if (folhaIlha()) {
     folhaOY = FOLHA_ILHA_Y + FOLHA_ILHA_CAB + FOLHA_ILHA_PAD - 74.0f;
     folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 16.0f;
+  } else if (folhaNova) {
+    // The list runs to the panel's own bottom padding (cards pass under it).
+    folhaOY = 0.0f;
+    folhaBase = NV_TELA_H - FOLHA_NOVA_BASE - 24.0f;
   } else {
     folhaOY = 0.0f;
     folhaBase = NV_TELA_H - FOLHA_MARGEM - 16.0f;
@@ -5202,8 +5236,13 @@ void stream_folha_abrir(void) {
   int excl, aut, alvo;
   fitAbrir();
   aberta=1; escolha=-1; grupo=1; filtro=0; filtroVisto=-2; pillW=-1.0f; trocaDesde=0; soMp4=0; soCache=0; soDub=0; recarregar=0;
+  // The new look replaces the clock-island sheet on browsing pages too.
+  folhaNova = !player_aberto() && ajustes_novo_visual();
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) folhaNova = 0;   // phones keep their own sheet
+#endif
   { float ix, iy, iw, ih;
-    folhaRelogio = !player_aberto() && ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih); }
+    folhaRelogio = !folhaNova && !player_aberto() && ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih); }
   recarregarFonteConfirmacao = 0;
   recarregarFontePerfil = nv_perfil_sessao_ler();
   recarregarFonteContexto = canalFolha ? 0 : player_recarregar_contexto();
@@ -6005,7 +6044,7 @@ static void streamFolhaAtualizar(float dt, Uint32 agora) {
   // `upd`). Abrir (stream_folha_abrir), as teclas e o desenho montam de novo
   // por conta propria; o foco pedido com a folha fechada era sobrescrito ao
   // abrir, entao sai daqui tambem.
-  if (!aberta && anim < .005f) { focoFixo = -1; folhaRelogio = 0; return; }
+  if (!aberta && anim < .005f) { focoFixo = -1; folhaRelogio = 0; folhaNova = 0; return; }
   folhaGeometria();
   // #205: a carta em foco que um fio de conferencia acabou de achar fora do
   // cache deixa o grupo por um lugar atras dos cached do seu grupo. Prender o
@@ -6407,6 +6446,18 @@ static void chipFolha(GfxRect r, const char *rot, float rotW, const char *icone,
   float ar, ag, ab;
   int c = 225, cr, cg, cb;
   ajustes_acento(&ar, &ag, &ab);
+  if (folhaNova && icone && !rot) {
+    // New look: a #2C2C2D disc with the icon at 42% of its height. Focus is
+    // a light disc with a dark icon; an active filter keeps the accent icon
+    // and a thin accent ring, so "which is on" still reads without focus.
+    float k, ir, ig, ib, g = r.h * .42f;
+    if (foco) { gfx_cor(r, .5f, .918f, .918f, .925f, a); k = .11f; }
+    else { gfx_cor(r, .5f, .173f, .173f, .176f, a); k = .92f; }
+    ir = ig = ib = k;
+    if (ligado && !foco) { ir = ar; ig = ag; ib = ab; gfx_anel(r, .5f, 3.0f, ar, ag, ab, .9f * a); }
+    gfx_icone((GfxRect){ r.x + (r.w - g) * .5f, r.y + (r.h - g) * .5f, g, g }, icone, ir, ig, ib, a);
+    return;
+  }
   if (foco) {
     if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, .5f, 1.0f, a);
     else { botao_luz(r, .55f, a); gfx_cor(r, .5f, ar, ag, ab, a); }
@@ -6454,7 +6505,22 @@ static const char *iconeFiltro(int b) {
   return b == BT_SEM_HDR ? "aj_sun-dim" : b == BT_SO_MP4 ? "aj_film"
        : b == BT_CACHE ? "aj_zap" : b == BT_DUB ? "aj_languages" : NULL;
 }
+#define FOLHA_NOVA_BOTAO 82.0f   // new look: round buttons, 22 apart
+#define FOLHA_NOVA_BT_GAP 22.0f
+#define FOLHA_NOVA_PAD   32.0f   // new look: panel padding (buttons, tab bar)
 static void medirCabecalho(void) {
+  if (folhaNova) {
+    int nbt = nBotoes();
+    nivelCab = 2; gapCab = FOLHA_NOVA_BT_GAP;
+    for (int i = 0; i < nbt; i++) {
+      int b = botaoDe(i);
+      const char *ic = iconeBotao(b);
+      icoCab[i] = ic ? ic : iconeFiltro(b); rotCab[i] = NULL; rotWCab[i] = 0;
+      bwCab[i] = FOLHA_NOVA_BOTAO;
+    }
+    titMaxCab = 0;
+    return;
+  }
   float rw = FOLHA_W - FOLHA_PAD_E - FOLHA_PAD_D;
   float tit = (float)txt_linha(TXT_ILHA_TITULO, "Fontes", 255, 255, 255, 255).w;
   float livre = rw - FOLHA_TXT - tit - 24.0f, soma = 0;
@@ -6787,6 +6853,7 @@ static void desenhaPartes(float x, float w, int ptr, Uint32 agora) {
 void stream_folha_desenhar(Uint32 agora) {
   SOURCEPERF_SCENE_BEGIN(NV_SRC_SHELL);
   ESCALA_INI();
+  if (folhaNova) gfx_escala_sair(1.0f);   // new look: 1:1, as NuvioTV
   stream_folha_desenharCorpo_(agora);
   ESCALA_FIM();
   SOURCEPERF_SCENE_END(NV_SRC_SHELL);
@@ -6798,6 +6865,81 @@ static void corpoIlhaFolha(GfxRect c, float a, void *u) {
   (void)u;
   if (folhaRelogio && aberta && a > .5f && ponteiro_ativo()) ponteiro_camada();
   corpoFolha(c.x, c.w, a, folhaAgora, 1);
+}
+// NEW LOOK LEFT SIDE (owner 04/12: "like NuvioTV, the logo beside it"). The
+// sheet becomes its own screen, as NuvioTV's StreamScreen: black, the title's
+// art at 50% (NuvioTV's loaded backdrop), and in the column left of the panel
+// the title logo with "Genre • Genre • Year" under it, centred. The title
+// page's buttons and text stay hidden under it. Same art and logo URLs the
+// title page already decoded (tex cache hit): no new texture of its own.
+static void generosNovo(const CatItem *ci, char *out, size_t tam) {
+  static const char *const TIPO[] = { "Filme", "Série", "Programa de TV", "Movie", "Series", "TV Show", "Show", NULL };
+  char buf[sizeof ci->genero], ano[8] = "";
+  int partes = 0;
+  out[0] = 0;
+  snprintf(buf, sizeof buf, "%s", ci->genero);
+  for (char *p = buf; *p && partes < 3;) {
+    char *f = strstr(p, "\xc2\xb7"), *e;
+    if (f) *f = 0;
+    while (*p == ' ') p++;
+    e = p + strlen(p);
+    while (e > p && e[-1] == ' ') *--e = 0;
+    int tipo = 0;
+    for (int k = 0; TIPO[k]; k++) if (!strcmp(p, TIPO[k]) || !strcmp(p, i18n(TIPO[k]))) tipo = 1;
+    if (*p && !tipo) {
+      size_t n = strlen(out);
+      snprintf(out + n, tam - n, "%s%s", n ? "  \xe2\x80\xa2  " : "", i18n(p));
+      partes++;
+    }
+    if (!f) break;
+    p = f + 2;
+  }
+  for (const char *m = ci->meta; *m; m++)
+    if (isdigit((unsigned char)m[0]) && isdigit((unsigned char)m[1]) && isdigit((unsigned char)m[2]) &&
+        isdigit((unsigned char)m[3]) && !isdigit((unsigned char)m[4]) && (m == ci->meta || !isdigit((unsigned char)m[-1]))) {
+      memcpy(ano, m, 4); ano[4] = 0; break;
+    }
+  if (ano[0]) { size_t n = strlen(out); snprintf(out + n, tam - n, "%s%s", n ? "  \xe2\x80\xa2  " : "", ano); }
+}
+static void fundoNovo(float px, float a) {
+  const CatItem *ci = itemFolha >= 0 ? cat_item(itemFolha) : NULL;
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  if (!ci) { gfx_cor(tela, 0, 0, 0, 0, .42f * a); return; }   // no title: the plain curtain
+  gfx_cor(tela, 0, .039f, .039f, .043f, a);
+  { char arte[512] = ""; int poster = 0;
+    if (!detail_arte_titulo(ci, arte, sizeof arte, &poster)) { snprintf(arte, sizeof arte, "%s", ci->backdrop); poster = 0; }
+    GLuint t = arte[0] && !poster ? tex_obter_hero(arte) : 0;
+    float asp = t ? tex_aspecto(arte) : 0.0f;
+    if (t && asp > .01f) {
+      float w = NV_TELA_W, h = w / asp;
+      if (h < NV_TELA_H) { h = NV_TELA_H; w = h * asp; }
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f, w, h}, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, .5f * a);
+    } }
+  { const float colW = px - 2 * 72.0f, cx = px * .45f, maxH = 180.0f;
+    const float logoW = fminf(500.0f, colW), cy = NV_TELA_H * .47f;
+    const char *lu = logotitulo_url(ci, logoW);
+    GLuint lt = lu ? tex_obter_logo_larg_qualquer(lu, logoW) : 0;
+    float la = lt ? tex_aspecto(lu) : 0.0f, base;
+    char gen[200];
+    if (lt && la > .01f) {
+      float lw = logoW, lh = lw / la;
+      if (lh > maxH) { lh = maxH; lw = lh * la; }
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){floorf(cx - lw * .5f), floorf(cy - lh * .5f), lw, lh}, lt,
+               tex_marca_escura(lu) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      base = cy + lh * .5f;
+    } else {
+      // No logo (none, loading or failed): the name in the same place.
+      TxtLinha l = txt_linha_corta(TXT_V2_TIT, ci->titulo, 255, 255, 255, 255, colW);
+      txt_desenhar_alpha(l, floorf(cx - l.w * .5f), floorf(cy - l.h * .5f), a);
+      base = cy + l.h * .5f;
+    }
+    generosNovo(ci, gen, sizeof gen);
+    if (gen[0]) {
+      TxtLinha l = txt_linha_corta(TXT_V3_VAL, gen, 205, 205, 205, 255, colW);
+      txt_desenhar_alpha(l, floorf(cx - l.w * .5f), floorf(base + 80.0f), a);
+    } }
 }
 static void stream_folha_desenharCorpo_(Uint32 agora) {
   if(anim<.005f) return;
@@ -6820,6 +6962,17 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
   if (folhaRelogio) {
     if (aberta) { ilha_corpo(FOLHA_W, folhaBase + 16.0f - NV_ILHA_Y, corpoIlhaFolha, NULL); ilha_corpo_sem_sombra(); }
     return; // ilha_desenhar owns the surface, dim and closing.
+  }
+  if (folhaNova) {
+    // New look: fundoNovo (the NuvioTV screen behind); the panel is #1C1C1E
+    // at 65% over it, frosted only with the glass setting. No glow, no outline.
+    float d = FOLHA_NOVA_D, xn = NV_TELA_W - FOLHA_W - d + (1 - anim) * (FOLHA_W + d);
+    GfxRect corpo = {xn, FOLHA_MARGEM, FOLHA_W, NV_TELA_H - FOLHA_MARGEM - FOLHA_NOVA_BASE};
+    fundoNovo(NV_TELA_W - FOLHA_W - d, anim);
+    if (ajustes_vidro()) gfx_vidro_folha(corpo, FOLHA_RAIO_IL/corpo.h, anim);
+    gfx_cor(corpo, FOLHA_RAIO_IL/corpo.h, .110f, .110f, .118f, .65f*anim);
+    corpoFolha(xn, FOLHA_W, anim, agora, 0);
+    return;
   }
   float x=NV_TELA_W-FOLHA_W-FOLHA_MARGEM+(1-anim)*(FOLHA_W+FOLHA_MARGEM);
   // A FOLHA E UMA ILHA (dono, 02/10, mockups "Glass UI — ilha"): flutua a
@@ -6847,6 +7000,98 @@ static float trocaEase(Uint32 agora) {
   t=1.0f-t; return 1.0f-t*t*t;
 }
 #include "stream_formatter_draw.inc"
+
+// NEW LOOK CARD: opaque #1A1A1E, radius 24; the focused card one step lighter
+// with a 3.5 px grey ring (NuvioTV's Ocean theme has no ring; the owner wants
+// one on the TV). `foco` is the visible part of the card for the ring, so a
+// card scrolled under the tab bar keeps its ring at the list's top edge.
+static void cartaoNovo(GfxRect r, GfxRect foco, int sel, float anim) {
+  if (r.h < 1.0f) return;
+  gfx_cor(r, FOLHA_RAIO / r.h, sel ? .137f : .102f, sel ? .137f : .102f, sel ? .149f : .118f, anim);
+  if (sel && foco.h > 4.0f)
+    gfx_anel(foco, fminf(FOLHA_RAIO, foco.h * .5f) / foco.h, 3.5f, .60f, .60f, .62f, anim);
+}
+// NEW LOOK HEADER (FOLHA_NOVA_*): the round buttons at the top right of the
+// panel, the help of the focused button (or the "searching" / "hold OK" hint)
+// in grey to their left, and under them the opaque #222124 tab bar with the
+// selected add-on in a grey #727176 pill. Names white Medium 28, counts
+// Regular 28; focus on the bar turns the pill light with dark text. Same
+// focus order, pointer targets and pill slide as the classic header.
+static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, const char *ajuda) {
+  const float hx = x + FOLHA_NOVA_PAD, hw = w - 2 * FOLHA_NOVA_PAD;
+  int nbt = nBotoes();
+  float bx = hx + hw, b0;
+  medirCabecalho();
+  for (int i = 0; i < nbt; i++) bx -= bwCab[i] + (i ? gapCab : 0.0f);
+  b0 = bx;
+  for (int i = 0; i < nbt; i++) {
+    int b = botaoDe(i);
+    GfxRect r = {bx, FOLHA_CAB_Y, bwCab[i], FOLHA_NOVA_BOTAO};
+    int habilitado = b != BT_RECARREGAR_FONTE || recarregarFontePode();
+    if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, habilitado ? ponteiroFolhaBotao : NULL, NULL, i, 0);
+    chipFolha(r, NULL, 0, icoCab[i], grupo == -1 && foco == i, botaoLigado(b), habilitado ? anim : anim * .35f);
+    bx += bwCab[i] + gapCab;
+  }
+  { const char *t = ajuda;
+    int c = ajuda ? 170 : 140;
+    float tw = b0 - hx - 16.0f - 28.0f;
+    if (!t && n > 0 && addons_ocupado()) t = "Buscando mais fontes…";
+    else if (!t && grupo == 1 && fonteSegurarAceita(filtrado(foco)))
+      t = fonteAceitaAudio(filtrado(foco)) ? "Segure OK: opções da fonte" : "Segure OK: todos os arquivos";
+    if (t && tw > 80.0f) {
+      float h = txt_bloco_corta(TXT_HERO_META, t, c, c, c, 0, 0, tw, 26.0f, 0, 3);
+      txt_bloco_corta(TXT_HERO_META, t, c, c, c, hx + 16.0f,
+                      FOLHA_CAB_Y + (FOLHA_NOVA_BOTAO - h) * .5f, tw, 26.0f, anim, 3);
+    } }
+  { int cnt[13] = {0};
+    float iw[14], sx, segY = FOLHA_ABAS_Y, soma;
+    const float pin = (FOLHA_ABAS_H - FOLHA_ABA_H) * .5f, pad = 38.0f, vao = 18.0f, gap = 28.0f;
+    const float maxW = hw - 2 * pin;
+    TxtLinha nome[14], num[14];
+    folhaDados();
+    memcpy(cnt, folhaContagens, sizeof cnt);
+    for (int i = -1; i < nProvedores; i++) {
+      int qidx = i + 1, foc = i == filtro && grupo == 0, cn = foc ? 28 : 255, cq = foc ? 40 : 234;
+      char q[16];
+      const char *cont = contagemProvedorAba(i);
+      if (cont) snprintf(q, sizeof q, "%s", cont);
+      else snprintf(q, sizeof q, "%d", i < 0 ? ondever_n(alvoPedido) : cnt[i]);
+      nome[qidx] = txt_linha_corta(TXT_CALLOUT, i < 0 ? "Onde ver" : i ? provedores[i] : "Todos", cn, cn, cn, 255, 300);
+      num[qidx] = txt_linha(TXT_G28R, q, cq, cq, cq, 255);
+      iw[qidx] = pad + nome[qidx].w + vao + num[qidx].w + pad;
+    }
+    // The window of tabs that fits, always containing the selected one.
+    int ini = -1, fim;
+    for (;;) { soma = 0; for (int i = ini; i <= filtro && i < nProvedores; i++) soma += iw[i + 1] + gap;
+      if (soma - gap <= maxW || ini >= filtro) break; ini++; }
+    soma = 0; fim = ini;
+    while (fim < nProvedores && soma + iw[fim + 1] <= maxW) { soma += iw[fim + 1] + gap; fim++; }
+    if (fim == ini) fim = ini + 1;
+    gfx_cor((GfxRect){hx, segY, hw, FOLHA_ABAS_H}, 38.0f / FOLHA_ABAS_H, .133f, .129f, .141f, anim);
+    sx = hx + pin;
+    { float tx0 = sx, tw = 0;
+      for (int i = ini; i < fim; i++) { if (i == filtro) tw = iw[i + 1]; else if (!tw) tx0 += iw[i + 1] + gap; }
+      tx0 -= hx;
+      if (filtro != filtroVisto) {
+        if (filtroVisto == -2 || pillW < 0) pillW = tw, pillX = tx0;
+        else { trocaDesde = agora; trocaDir = filtro > filtroVisto ? 1 : -1; }
+        pillDeX = pillX; pillDeW = pillW; filtroVisto = filtro; }
+      { float e = trocaEase(agora);
+        pillX = pillDeX + (tx0 - pillDeX) * e; pillW = pillDeW + (tw - pillDeW) * e; }
+      if (pillW > 1.0f) {
+        GfxRect r = {hx + pillX, segY + pin, pillW, FOLHA_ABA_H};
+        if (grupo == 0) gfx_cor(r, .5f, .918f, .918f, .925f, anim);
+        else gfx_cor(r, .5f, .447f, .443f, .463f, anim);
+      } }
+    for (int i = ini; i < fim; i++) {
+      int qidx = i + 1;
+      GfxRect r = {sx, segY + pin, iw[qidx], FOLHA_ABA_H};
+      if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ponteiroFolhaFiltro, i, 0);
+      txt_desenhar_alpha(nome[qidx], r.x + pad, r.y + (FOLHA_ABA_H - nome[qidx].h) * .5f, anim);
+      txt_desenhar_alpha(num[qidx], r.x + pad + nome[qidx].w + vao, r.y + (FOLHA_ABA_H - num[qidx].h) * .5f, anim);
+      sx += iw[qidx] + gap;
+    } }
+}
 
 static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   uint64_t perf = sourceperf_begin();
@@ -6902,6 +7147,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         ? "Mostrando só containers MP4 (útil para achar Dolby Vision em MP4). OK tira o filtro."
         : "Filtra a lista para fontes em MP4. OK liga o filtro.";
   }
+  if (folhaNova) cabecalhoNovo(x, w, anim, agora, ptr, ajuda);
+  else {
   if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT),tx,oy+70,anim);
   else { float cw = 0, ch = 0;
     if (contexto[0]) {
@@ -7003,6 +7250,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       txt_desenhar_alpha(nome[qidx],r.x+22,r.y+(FOLHA_ABA_H-nome[qidx].h)*.5f,anim);
       txt_desenhar_alpha(num[qidx],r.x+22+nome[qidx].w+10,r.y+(FOLHA_ABA_H-num[qidx].h)*.5f+1,anim);
       sx+=iw[qidx]+6.0f; } }
+  } // classic header
   // AVISO DOS FILTROS RAPIDOS, sob as abas: quantas fontes eles escondem. OK
   // (ou toque) tira todos. Reserva todas as linhas, inclusive a acao de recuperar.
   { const char *dica = fraseDicaChips();
@@ -7035,7 +7283,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   // CABECALHOS DE GRUPO: "4K  ULTRA HD ........ 3 fontes", com um fio embaixo.
   for(int g=0;g<FOLHA_GRUPOS;g++){
     float y; char q[48];
-    if(!secN[g]) continue;
+    if(!secN[g] || folhaNova) continue;
     y=FOLHA_TOPO+secTopo(g)-rolagem;
     if(y+FOLHA_SEC_H<FOLHA_TOPO-8||y>NV_TELA_H) continue;
     { TxtLinha l=txt_linha(TXT_PAINEL_ITEM,GRUPO_NOME[g/2],242,242,240,255);
@@ -7069,7 +7317,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     if (i <= -2) {
       OndeVer o;
       if (ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaLinha,NULL,row,0);
-      if (sel) {
+      if (folhaNova) cartaoNovo(r,r,sel,anim);
+      else if (sel) {
         if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
           if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
           else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
@@ -7087,9 +7336,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     float addonTx=tx, addonTr=tr;
     if(ajustes_fonte_texto_addon())addonAlinharCartao(&r,&addonTx,&addonTr);
-    if(!sel && ajustes_fonte_texto_addon())
+    if(folhaNova) cartaoNovo(r, ajustes_fonte_texto_addon()?addonFocoRect(r,row):r, sel, anim);
+    else if(!sel && ajustes_fonte_texto_addon())
       gfx_cor(r,FOLHA_RAIO/h,.085f,.085f,.105f,.96f*anim);
-    if(sel){
+    if(sel && !folhaNova){
       // Foco so pela superficie clara: o contorno saiu a pedido do dono (02/10).
       // No solido a superficie e um cinza opaco um degrau acima do miolo.
       GfxRect focusRect=ajustes_fonte_texto_addon()?addonFocoRect(r,row):r;

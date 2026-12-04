@@ -24,7 +24,7 @@ static void addonDesenharPecas(const LinhaAddon *ls,const AddonDesenho *ds,int n
   for(int j=0;j<nd;j++) {
     const AddonDesenho *d=&ds[j];
     float dx=addonPixel(d->x,pixels),dy=addonPixel(d->visual*FOLHA_ADDON_LD,pixels);
-    if(dy+22>altura+.5f)break;
+    if(dy+ADDON_IC>altura+.5f)break;
     // The card can be much taller than the viewport (long filenames). The
     // GL scissor hid these pixels already; avoid submitting invisible pieces.
     // Keep rounding margin even on a scaled interface.
@@ -32,11 +32,15 @@ static void addonDesenharPecas(const LinhaAddon *ls,const AddonDesenho *ds,int n
     float a=anim;
     if(a<.01f)continue;
     const LinhaAddon *l=&ls[d->linha];
+    int titulo=estilo==ADDON_EST_TITULO;
     int c=sel ? (d->linha?205:230) : (d->linha?165:195);
-    if(estilo==TXT_CALLOUT)c=sel?250:225;
+    if(titulo)c=sel?250:225;
+    // New look: the name in white, every line in one #B3B3B3 grey.
+    if(folhaNova)c=titulo?(sel?255:242):(sel?200:179);
     if(d->icone) {
       int tipo=l->tipo[d->peca];
-      GfxRect icon={x+dx,y+dy+addonPixel(3,pixels),22,22};
+      float oy=folhaNova?(titulo?8.0f:4.0f):3.0f;
+      GfxRect icon={x+dx,y+dy+addonPixel(oy,pixels),ADDON_IC,ADDON_IC};
       if(icon.y+icon.h<clipTop-4.0f)continue;
       // Colour emoji and flags keep the PNG's colours; symbols and the
       // Minimalistic Lucide icons take the text colour. Artwork missing from
@@ -53,7 +57,7 @@ static void addonDesenharPecas(const LinhaAddon *ls,const AddonDesenho *ds,int n
       // Body fragments are already wrapped by addonQuebrar. Do not shorten
       // them again when animated panel arithmetic rounds the width down.
       // The single-row addon heading still uses its existing ellipsis policy.
-      TxtLinha line=estilo==TXT_CALLOUT
+      TxtLinha line=titulo
         ? txt_linha_corta(estilo,texto,255,255,255,255,fmaxf(1,largura-d->x))
         : txt_linha(estilo,texto,255,255,255,255);
       if(y+dy+line.h<clipTop-4.0f)continue;
@@ -92,7 +96,7 @@ static void desenharCartaoAddon(int i,int row,GfxRect r,float tx,float tr,
   // keeps half-pixel rounding consistent at reduced/enlarged UI scales too.
   float y=FOLHA_ADDON_TOPO;
   float bodyX=tx,bodyW=largura;
-  if(sel) {
+  if(sel && !folhaNova) {   // the new look draws its own ring (corpoFolha)
     GfxRect ring=addonFocoRect(r,row);
     if(ring.h>4)gfx_anel(ring,fminf(FOLHA_RAIO,ring.h*.5f)/ring.h,2,.72f,.72f,.76f,.9f*anim);
   }
@@ -129,8 +133,14 @@ static void desenharCartaoAddon(int i,int row,GfxRect r,float tx,float tr,
       marca_formato(FMT_SDR,tx+used+(used?12:0),y,FOLHA_SELO_H,.7f,.7f,.7f,anim);
   }
   y=r.y+addonPixel(titleY,pixels);
-  addonDesenharPecas(&t->cabecalho,t->nome,t->nn,bodyX,y,bodyW,36,TXT_CALLOUT,sel,anim,clipTop,clipBottom);
+  addonDesenharPecas(&t->cabecalho,t->nome,t->nn,bodyX,y,bodyW,folhaNova?FOLHA_ADDON_TITULO:36,ADDON_EST_TITULO,sel,anim,clipTop,clipBottom);
   y=r.y+addonPixel(bodyY,pixels);
   addonDesenharPecas(t->linhas,t->desenhos,t->nd,bodyX,y,bodyW,
-                     t->nv*FOLHA_ADDON_LD,TXT_PG_FIM,sel,anim,clipTop,clipBottom);
+                     t->nv*FOLHA_ADDON_LD,ADDON_EST_CORPO,sel,anim,clipTop,clipBottom);
+  // New look: the add-on's name, 20 px grey, right-aligned and centred on
+  // the card's height, in the column addonTextoW keeps free.
+  if(folhaNova && s->provedor[0]) {
+    TxtLinha l=txt_linha_corta(TXT_SINOPSE_20,s->provedor,128,128,128,255,FOLHA_NOVA_ADDON_COL-16);
+    txt_desenhar_alpha(l,tr-l.w,r.y+addonPixel((r.h-l.h)*.5f,pixels),anim);
+  }
 }
