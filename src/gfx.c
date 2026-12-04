@@ -2893,7 +2893,7 @@ static int loteFalhou, loteN, loteOk;
 static float *loteVert;
 static int loteVertCap;
 static unsigned loteVersao;
-static float loteEstado[11];
+static float loteEstado[12];
 static GfxRect loteCaixa;
 long gfx_lote_chamadas, gfx_lote_quads, gfx_lote_envios;
 
@@ -2958,13 +2958,14 @@ int gfx_lote_disponivel(void) { return loteMontar(); }
 int gfx_lote_unidades(void) { return LOTE_UNIDADES; }
 
 int gfx_lote_carregar(const GfxLoteQuad *q, int n, unsigned versao) {
-  float est[11];
+  float est[12];
   int i;
   loteOk = 0; loteN = 0;
   if (n <= 0 || giroOn || !loteMontar()) return 0;
   est[0] = escAtiva; est[1] = (float)gfxTr.on; est[2] = gfxTr.ox; est[3] = gfxTr.oy; est[4] = gfxTr.s;
   est[5] = gfxTr.dx; est[6] = gfxTr.dy; est[7] = gfx_osd_mult; est[8] = gfx_hdr_ui; est[9] = gfx_opacidade_grupo;
   est[10] = (float)n;
+  est[11] = gfx_legenda_brilho;   // HDR subtitle dimming: a new value rebuilds the batch
   if (!(versao && versao == loteVersao && !memcmp(est, loteEstado, sizeof est))) {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     if (n > loteVertCap) {
@@ -2978,8 +2979,12 @@ int gfx_lote_carregar(const GfxLoteQuad *q, int n, unsigned versao) {
       int k;
       GFX_TR_RECT(r.x, r.y, r.w, r.h);
       if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
-      /* As gfx_rect does for GFX_MARCA: player brightness, HDR UI, group opacity. */
+      /* As gfx_rect does for GFX_MARCA: player brightness, HDR subtitle
+       * dimming (libass draws most ASS images through this batch, so without
+       * it only the images too big for the atlas were dimmed), HDR UI, group
+       * opacity. */
       if (gfx_osd_mult < 0.999f) { cr *= gfx_osd_mult; cg *= gfx_osd_mult; cb *= gfx_osd_mult; }
+      if (gfx_legenda_brilho < 0.999f) { cr *= gfx_legenda_brilho; cg *= gfx_legenda_brilho; cb *= gfx_legenda_brilho; }
       if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
       ca *= gfx_opacidade_grupo;
       for (k = 0; k < 4; k++) {

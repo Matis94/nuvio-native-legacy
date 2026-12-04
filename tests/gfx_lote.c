@@ -171,6 +171,19 @@ int main(void) {
   falhou |= comparar("group opacity 0.6 + player brightness 0.7", A, B);
   gfx_opacidade_grupo = 1.0f; gfx_osd_mult = 1.0f;
 
+  /* HDR subtitle dimming (gfx_legenda_brilho) applies as in gfx_rect, and a
+   * new value rebuilds a cached batch of the same version. */
+  gfx_legenda_brilho = 0.58f;
+  limpar();
+  for (i = 0; i < N; i++) desenharA(i);
+  ler(A);
+  limpar();
+  assert(gfx_lote_carregar(q, N, 2));   /* version 2 was loaded at full brightness */
+  gfx_lote_desenhar(pagina, 3, 0, N);
+  ler(B);
+  falhou |= comparar("HDR subtitle dimming 0.58, cached version rebuilt", A, B);
+  gfx_legenda_brilho = 1.0f;
+
   gfx_encerrar();
   eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   eglTerminate(d);
