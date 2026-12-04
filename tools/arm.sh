@@ -380,6 +380,13 @@ if [ "$1" = "--ipk" ]; then
     mv -f "$IPK" "$NOVO"; IPK="$NOVO"
   fi
 
+  # ROOT OWNER: the newer ares-package (@webos-tools/cli) keeps the uid of the
+  # machine that packed it; on Actions that is runner (1001). With that, 2.0.9
+  # could not open art/ or fonts/ on an LG C3 with webOS 11 (icons, badges and
+  # Inter gone). The 2.0.8 .ipk from the Mac had everything at 0/0; this step
+  # makes it the same, and changes nothing in a package that is already root.
+  python3 tools/ipk-dono-root.py "$IPK" || { echo "    ABORTADO: nao consegui deixar o pacote com dono root"; rm -f "$IPK"; exit 1; }
+
   IPK_DEST="$IPK_OUT/$(basename "$IPK")"
 
   # CONFERE o pacote PRONTO, e nao a pasta de onde ele saiu. A lista de
