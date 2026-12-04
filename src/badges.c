@@ -340,6 +340,34 @@ float badges_desenhar_selos(uint64_t mask, float x, float y, float maxW, float h
   return x > start ? x - start - 8.0f : 0.0f;
 }
 
+// OUTLINED PILLS (the New menu look, as the owner's reference cards): a 2 px
+// white ring, no fill, the built-in logo in white inside; `h` is the pill
+// height. The same 128 px textures as the other badge rows.
+float badges_desenhar_contorno(uint64_t mask, float x, float y, float maxW, float h, float a) {
+  const float padX = 13.0f, inner = h * 0.74f, raio = 0.33f, gap = 12.0f;
+  float start = x;
+  for (size_t i = 0; i < NB; i++) if ((mask & (UINT64_C(1) << i)) && art[i].image[0]) {
+    GLuint t = tex_obter_larg(art[i].image, 128);
+    float aspect = tex_aspecto(art[i].image), w = aspect > 0 ? inner * aspect : 60;
+    TxtLinha nome = { 0 };
+    int temArte = t && aspect > 0;
+    if (w > 120) w = 120;
+    if (!temArte) { nome = txt_linha_corta(TXT_HERO_META, art[i].name, 255, 255, 255, 255, 120); w = (float)nome.w; }
+    float pw = w + padX * 2.0f;
+    if (pw < h * 1.9f) pw = h * 1.9f;
+    if (x + pw > start + maxW) break;
+    GfxRect p = { x, y, pw, h };
+    gfx_anel(p, raio, 2.0f, 0.93f, 0.93f, 0.94f, 0.95f * a);
+    if (temArte) {
+      float height = w / aspect;
+      gfx_rect((GfxRect){ x + (pw - w) * 0.5f, y + (h - height) * 0.5f, w, height }, t, GFX_TEXTO,
+               0, 0, 0, 0, 1, 1, 1, a);
+    } else txt_desenhar_alpha(nome, x + (pw - w) * 0.5f, y + (h - (float)nome.h) * 0.5f, a);
+    x += pw + gap;
+  }
+  return x > start ? x - start - gap : 0.0f;
+}
+
 // ROTULO COM A PALAVRA DO FORMATO TROCADA PELA MARCA ("Sem HDR" -> "Sem" +
 // logo). O rotulo e traduzido ANTES de procurar a palavra: "Ohne HDR", "Без HDR"
 // e "No HDR" saem do mesmo caminho, sem cravar a lingua. Sem a palavra na

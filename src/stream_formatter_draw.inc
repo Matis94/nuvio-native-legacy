@@ -39,8 +39,8 @@ static void addonDesenharPecas(const LinhaAddon *ls,const AddonDesenho *ds,int n
     if(folhaNova)c=titulo?(sel?255:242):(sel?200:179);
     if(d->icone) {
       int tipo=l->tipo[d->peca];
-      float oy=folhaNova?(titulo?8.0f:4.0f):3.0f;
-      GfxRect icon={x+dx,y+dy+addonPixel(oy,pixels),ADDON_IC,ADDON_IC};
+      float oy=folhaNova?(titulo?5.0f:4.0f):3.0f, isz=ADDON_ICW(estilo);
+      GfxRect icon={x+dx,y+dy+addonPixel(oy,pixels),isz,isz};
       if(icon.y+icon.h<clipTop-4.0f)continue;
       // Colour emoji and flags keep the PNG's colours; symbols and the
       // Minimalistic Lucide icons take the text colour. Artwork missing from
@@ -57,7 +57,9 @@ static void addonDesenharPecas(const LinhaAddon *ls,const AddonDesenho *ds,int n
       // Body fragments are already wrapped by addonQuebrar. Do not shorten
       // them again when animated panel arithmetic rounds the width down.
       // The single-row addon heading still uses its existing ellipsis policy.
-      TxtLinha line=titulo
+      TxtLinha line=folhaNova
+        ? txt_linha_trk(estilo,texto,255,255,255,255,ADDON_TRK(estilo))
+        : titulo
         ? txt_linha_corta(estilo,texto,255,255,255,255,fmaxf(1,largura-d->x))
         : txt_linha(estilo,texto,255,255,255,255);
       if(y+dy+line.h<clipTop-4.0f)continue;
@@ -127,7 +129,8 @@ static void desenharCartaoAddon(int i,int row,GfxRect r,float tx,float tr,
     desenharSelosPacote(s,tx,y,bw,FOLHA_SELO_H,anim*(sel || selospacote_ativo()>=0?1:.85f),sel?1:.85f,0);
   else if(badgeView==SELOS_VISTA_LEGADO) {
     uint64_t mask=logosDa(s,0) | (s->badges & (badges_bit("r-4k")|badges_bit("r-1080")|badges_bit("r-720")|badges_bit("r-sd")));
-    float used=ajustes_selos_coloridos() ? badges_desenhar_selos(mask,tx,y,bw,FOLHA_SELO_H,anim) :
+    float used=folhaNova ? badges_desenhar_contorno(mask,tx,y,bw,FOLHA_SELO_H,anim) :
+      ajustes_selos_coloridos() ? badges_desenhar_selos(mask,tx,y,bw,FOLHA_SELO_H,anim) :
       badges_desenhar_tom(mask,tx,y,bw,FOLHA_SELO_H,.85f,.85f,.85f,anim);
     if(!s->dolbyVision && badges_fonte_hdr_marca(s->badges)<0 && used+64<bw)
       marca_formato(FMT_SDR,tx+used+(used?12:0),y,FOLHA_SELO_H,.7f,.7f,.7f,anim);
@@ -140,7 +143,13 @@ static void desenharCartaoAddon(int i,int row,GfxRect r,float tx,float tr,
   // New look: the add-on's name, 20 px grey, right-aligned and centred on
   // the card's height, in the column addonTextoW keeps free.
   if(folhaNova && s->provedor[0]) {
-    TxtLinha l=txt_linha_corta(TXT_SINOPSE_20,s->provedor,128,128,128,255,FOLHA_NOVA_ADDON_COL-16);
-    txt_desenhar_alpha(l,tr-l.w,r.y+addonPixel((r.h-l.h)*.5f,pixels),anim);
+    TxtLinha l=txt_linha_trk(TXT_SINOPSE_20,s->provedor,128,128,128,255,2.0f);
+    float lw=txt_largura_trk(TXT_SINOPSE_20,s->provedor,2.0f);
+    if(lw<=FOLHA_NOVA_ADDON_COL-16)
+      txt_desenhar_alpha(l,tr-lw,r.y+addonPixel((r.h-l.h)*.5f+3.0f,pixels),anim);
+    else {   // a long add-on name: plain and cut, never into the text column
+      l=txt_linha_corta(TXT_SINOPSE_20,s->provedor,128,128,128,255,FOLHA_NOVA_ADDON_COL-16);
+      txt_desenhar_alpha(l,tr-l.w,r.y+addonPixel((r.h-l.h)*.5f+3.0f,pixels),anim);
+    }
   }
 }

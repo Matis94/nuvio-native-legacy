@@ -60,6 +60,8 @@ float badges_desenhar_escura(uint64_t mask,float x,float y,float maxW,float heig
 // em badges_desenhar; a peca passa 3 px para cima e para baixo. Igual sobre
 // linha escura, linha em foco e vidro.
 float badges_desenhar_selos(uint64_t mask,float x,float y,float maxW,float height,float alpha);
+// The New menu look: the same logos in outlined white pills of `height`.
+float badges_desenhar_contorno(uint64_t mask,float x,float y,float maxW,float height,float alpha);
 // Cor do grupo do selo `id` ("r-4k", "p-netflix"...), 0..1. 0 = id desconhecido.
 int badges_cor_selo(const char *id,float *r,float *g,float *b);
 

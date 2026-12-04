@@ -2325,6 +2325,30 @@ static int glifoUtf8(const unsigned char *p, char *c) {
   return k ? k : 1;
 }
 
+// LETTER SPACING AS A LINE (the New menu look, NuvioTV's letterSpacing): the
+// txt_tracking texture, cached like any line, returned for txt_desenhar_*.
+// Width without rasterising: the same sum rasterTracking makes (each glyph's
+// layout width, then `trk`). RTL text and trk 0 stay ordinary lines.
+TxtLinha txt_linha_trk(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float trk) {
+  float larg;
+  if (!s || !*s || trk == 0.0f || temRtl(s)) return txt_linha(estilo, s, r, g, b, a);
+  return linhaCache(estilo, s, r, g, b, a, fonteInterface, 0, &trk, &larg);
+}
+float txt_largura_trk(TxtEstilo estilo, const char *s, float trk) {
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  float w = 0.0f;
+  int n = 0;
+  if (!*p) return 0.0f;
+  if (trk == 0.0f || temRtl(s)) return (float)txt_largura(estilo, s);
+  while (*p && n < 128) {   // rasterTracking draws at most 128 glyphs
+    char c[5];
+    p += glifoUtf8(p, c);
+    w += (float)txt_largura(estilo, c) + trk;
+    n++;
+  }
+  return w - trk;
+}
+
 void txt_glifos(TxtEstilo estilo, const char *s, int r, int g, int b,
                 float x, float y, float alpha) {
   const unsigned char *p = (const unsigned char *)(s ? s : "");

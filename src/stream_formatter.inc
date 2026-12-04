@@ -9,16 +9,22 @@
 // Every value below is read through the same latch, so measured heights and
 // cached wraps change only when the sheet reopens in the other look.
 #define FOLHA_ADDON_LD     (folhaNova ? 32.0f : 28.0f)
-#define FOLHA_ADDON_TOPO   (folhaNova ? 32.0f : 20.0f)
-#define FOLHA_ADDON_SELOS  (folhaNova ? 56.0f : 36.0f)
+#define FOLHA_ADDON_TOPO   (folhaNova ? 35.0f : 20.0f)
+#define FOLHA_ADDON_SELOS  (folhaNova ? 60.0f : 36.0f)
 #define FOLHA_ADDON_TITULO (folhaNova ? 54.0f : 40.0f)
-#define FOLHA_ADDON_BASE   (folhaNova ? 30.0f : 18.0f)
+#define FOLHA_ADDON_BASE   (folhaNova ? 23.0f : 18.0f)
 #define FOLHA_ADDON_MARCA FOLHA_MARCA_H
 #define FOLHA_ADDON_GAP    (folhaNova ? 40.0f : 14.0f)
 #define FOLHA_NOVA_ADDON_COL 170.0f
 #define ADDON_EST_CORPO  (folhaNova ? TXT_V2_24 : TXT_PG_FIM)
 #define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
 #define ADDON_IC         (folhaNova ? 24.0f : 22.0f)
+// New look, as NuvioTV draws them: letter spacing (measured on the mockup:
+// 1.45 / 1.6 px), the name's emoji at its text size, 12 px from an icon to its text, and
+// the add-on's separators left as the add-on wrote them.
+#define ADDON_TRK(e)     (!folhaNova ? 0.0f : (e) == ADDON_EST_TITULO ? 1.45f : 1.6f)
+#define ADDON_ICW(e)     (folhaNova && (e) == ADDON_EST_TITULO ? 30.0f : ADDON_IC)
+#define ADDON_ICGAP      (folhaNova ? 12.0f : 8.0f)
 #define ADDON_PECAS 24
 #define ADDON_DESENHOS 256
 #define TEXTO_ADDON_CACHE 32
@@ -255,7 +261,7 @@ static void pecasAddon(const char *ini, size_t n, LinhaAddon *l) {
     memcpy(seg,q,tamanho); seg[tamanho]=0;
     l->off[l->n] = (unsigned short)usado;
     nv_limpar_texto(seg,l->texto+usado,sizeof l->texto-usado,NV_LIMPA_UMA_LINHA);
-    nv_aparar_separadores(l->texto+usado);
+    if(!folhaNova)nv_aparar_separadores(l->texto+usado);
     if (icone || l->texto[usado]) {
       l->alt[l->n] = alt; l->tipo[l->n] = tipo;
       l->ic[l->n++] = icone;
@@ -326,7 +332,7 @@ static void addonMedidasAtualizar(void) {
   }
   // The icon style changes pieces (a flag is an icon or a language code), so
   // every measured height is stale with it, like with a new width or font.
-  int estilo=ajustes_fonte_icones_minimalista();
+  int estilo=ajustes_fonte_icones_minimalista()|(folhaNova<<1);
   if(w!=addonMedidasW || corpo!=addonMedidasCorpo || peso!=addonMedidasPeso || familia!=addonMedidasFamilia ||
      estilo!=addonMedidasEstilo) {
     if(addonVisuais)memset(addonVisuais,0,(size_t)addonVisuaisCap*sizeof *addonVisuais);
@@ -341,7 +347,9 @@ static int addonLinhasVisuais(int i) {
 }
 static int addonMedir(const char *s, size_t n, TxtEstilo estilo) {
   char buf[2048]; if(n>=sizeof buf)n=sizeof buf-1;
-  memcpy(buf,s,n);buf[n]=0;return txt_largura(estilo,buf);
+  memcpy(buf,s,n);buf[n]=0;
+  if(folhaNova)return (int)ceilf(txt_largura_trk(estilo,buf,ADDON_TRK(estilo)));
+  return txt_largura(estilo,buf);
 }
 // Long filenames wrap at punctuation or a UTF-8 boundary, never disappear
 // behind a single ellipsis. Binary search bounds the number of width probes.
@@ -410,14 +418,14 @@ static int addonDepois(const LinhaAddon *l,int pc,TxtEstilo estilo,AddonDepois *
   d->run=d->pal=d->tudo=0;d->ult=pc;
   for(int j=pc;j<l->n;j++) {
     const char *t=pecaAddonTexto(l,j);
-    d->ult=j;d->run+=ADDON_IC+8;
+    d->ult=j;d->run+=ADDON_ICW(estilo)+ADDON_ICGAP;
     if(t[0]) {
       size_t n=0;while(t[n] && t[n]!=' ')n++;
       d->pal=(float)addonMedir(t,n,estilo);
       d->tudo=(float)addonMedir(t,strlen(t),estilo);
       return 1;
     }
-    if(j+1>=l->n || !l->ic[j+1]){d->run-=8;return 0;}
+    if(j+1>=l->n || !l->ic[j+1]){d->run-=ADDON_ICGAP;return 0;}
     d->run+=12;
   }
   return 0;
@@ -432,7 +440,7 @@ static void addonQuebrar(const LinhaAddon *linhas,int nl,AddonDesenho *out,int c
     for(int pc=0;pc<l->n && row<maxLinhas;pc++) {
       const char *s=pecaAddonTexto(l,pc);size_t inicio=0;
       if(l->ic[pc]) {
-        float iw=ADDON_IC;
+        float iw=ADDON_ICW(estilo);
         // The icon starts the next row with its label instead of ending this
         // one alone ("🔊" here, "DDP5.1" below; "★★" here, "★★☆ 8.1" below):
         // when the glued icons and the first word of the text after them do
@@ -455,7 +463,7 @@ static void addonQuebrar(const LinhaAddon *linhas,int nl,AddonDesenho *out,int c
         if(x>0 && (mover || (!naRun && x+60>w))){row++;x=0;temTexto=0;}
         if(row>=maxLinhas || nd>=cap)goto pronto;
         out[nd++]=(AddonDesenho){0,0,(unsigned char)k,(unsigned char)pc,(unsigned char)row,1,x,iw};
-        x+=iw+8;
+        x+=iw+ADDON_ICGAP;
       }
       while(s[inicio] && row<maxLinhas) {
         size_t cabe=addonCabe(s+inicio,w-x,estilo);
@@ -502,7 +510,7 @@ static const TextoAddon *textoAddonDa(int i) {
   if(!textoAddon)t->pronto=0; // allocation failure must never reuse another list
   float w=addonTextoW();int corpo,peso,familia=(int)txt_fonte_interface();
   txt_estilo_medidas(ADDON_EST_CORPO,&corpo,&peso);
-  int estilo=ajustes_fonte_icones_minimalista();
+  int estilo=ajustes_fonte_icones_minimalista()|(folhaNova<<1);
   if(!t->pronto || t->indice!=i || t->estilo!=estilo) {
     memset(t,0,sizeof *t);t->indice=i;t->pronto=1;t->estilo=estilo;
     t->nl=linhasAddon(&lista[i],t->linhas,FOLHA_ADDON_LINHAS);

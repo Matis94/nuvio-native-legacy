@@ -360,6 +360,9 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
 // cabecalho. Passe x = -1 para so medir, sem desenhar.
 float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,
                    float x, float y, float alpha, float tracking);
+// The same letter spacing as a cached line, and its width without drawing.
+TxtLinha txt_linha_trk(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float trk);
+float txt_largura_trk(TxtEstilo estilo, const char *s, float trk);
 
 // TEXTO VIVO: desenha `s` glifo a glifo, cada caractere uma linha de UMA letra
 // rasterizada em BRANCO e tintada na hora (o GFX_TEXTO pega a cor no uniforme,
