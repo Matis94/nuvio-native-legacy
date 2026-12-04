@@ -2420,18 +2420,6 @@ static void partirRotulo(const char *r, char *nome, size_t tn, char *sub, size_t
 
 // O "rosto" do idioma: o codigo em caixa alta num quadrado de 52.
 static void rostoIdioma(GfxRect r, const char *idioma, const char *icone, int sel, float a) {
-  if (plrui_novo()) {
-    // New menu look: an outlined badge, like the badges on the source cards.
-    gfx_anel(r, 14.0f / r.h, 2.0f, 0.84f, 0.84f, 0.86f, (sel ? 1.0f : 0.6f) * a);
-    if (icone) gfx_icone((GfxRect){ r.x + 15.0f, r.y + 15.0f, 22.0f, 22.0f }, icone, 1, 1, 1, (sel ? 1.0f : 0.8f) * a);
-    else if (idioma && idioma[0]) {
-      const char *c = strcmp(idioma, "?") ? ling_selo(idioma) : "?";
-      int k = sel ? 255 : 225;
-      TxtLinha l = txt_linha(strlen(c) > 3 ? TXT_ILHA_APOIO : TXT_G16B, c, k, k, k, 255);
-      txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
-    }
-    return;
-  }
   if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, (sel ? 0.12f : 0.07f) * a);
   else if (sel) gfx_cor(r, 16.0f / r.h, 0.22f, 0.227f, 0.259f, a);
   else gfx_cor(r, 16.0f / r.h, 0.125f, 0.129f, 0.153f, a);
