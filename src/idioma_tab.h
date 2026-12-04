@@ -2394,7 +2394,7 @@
   { "Folha de Fontes, botões do topo", "Sources sheet, buttons at the top" },
   { "Folha de Fontes, escolha automática e player", "Sources sheet, automatic choice and player" },
   { "Folha de Fontes, primeira linha", "Sources sheet, first row" },
-  { "Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Sources sheet in the NuvioTV layout and the player menus (audio, subtitles, subtitle style, episodes) in the same dark colours." },
+  { "Folha de fontes no layout do NuvioTV, também no player.", "Sources sheet in the NuvioTV layout, in the player too." },
   { "Follow through the whole movie", "Follow through the whole movie" },
   { "Fonte", "Source" },
   { "Fonte %d de %d", "Source %d of %d" },

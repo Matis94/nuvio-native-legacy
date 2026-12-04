@@ -9,8 +9,6 @@ static int glass, rims, panels, materials;
 static GfxRect bounds;
 void gfx_vidro_folha(GfxRect r, float raio, float a) { panels++; alfa = a; }
 int ajustes_vidro(void) { return glass; }
-int ajustes_novo_visual(void) { return 0; }
-int player_aberto(void) { return 0; }
 float ajustes_vidro_opacidade(void) { return op; }
 void ajustes_acento(float *r, float *g, float *b) { *r = .8f; *g = .3f; *b = .1f; }
 int ajustes_tinta_foco(void) { return 0; }

@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "List Izvora, dugmad na vrhu"),
   T("Folha de Fontes, escolha automática e player", "List Izvora, automatski izbor i plejer"),
   T("Folha de Fontes, primeira linha", "List Izvora, prvi red"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Lista izvora u NuvioTV rasporedu i meniji plejera (audio, titlovi, stil titlova, epizode) u istim tamnim bojama."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Lista izvora u NuvioTV rasporedu, i u plejeru."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Izvor"),
   T("Fonte %d de %d", "Izvor %d od %d"),

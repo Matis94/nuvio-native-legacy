@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Kaynaklar sayfası, üstteki düğmeler"),
   T("Folha de Fontes, escolha automática e player", "Kaynaklar sayfası, otomatik seçim ve oynatıcı"),
   T("Folha de Fontes, primeira linha", "Kaynaklar sayfası, ilk satır"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "NuvioTV düzeninde kaynak listesi ve oynatıcı menüleri (ses, altyazı, altyazı stili, bölümler) aynı koyu renklerde."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "NuvioTV düzeninde kaynak listesi, oynatıcıda da."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Kaynak"),
   T("Fonte %d de %d", "Kaynak %d / %d"),

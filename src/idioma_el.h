@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Φύλλο Πηγών, κουμπιά επάνω"),
   T("Folha de Fontes, escolha automática e player", "Φύλλο Πηγών, αυτόματη επιλογή και πρόγραμμα αναπαραγωγής"),
   T("Folha de Fontes, primeira linha", "Φύλλο Πηγών, πρώτη γραμμή"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Λίστα πηγών με τη διάταξη του NuvioTV και μενού της αναπαραγωγής (ήχος, υπότιτλοι, στυλ υποτίτλων, επεισόδια) στα ίδια σκούρα χρώματα."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Λίστα πηγών με τη διάταξη του NuvioTV, και στην αναπαραγωγή."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Πηγή"),
   T("Fonte %d de %d", "Πηγή %d από %d"),

@@ -2394,7 +2394,7 @@
   T("Folha de Fontes, botões do topo", "Foaia Surse, butoanele de sus"),
   T("Folha de Fontes, escolha automática e player", "Foaia Surse, alegere automată și player"),
   T("Folha de Fontes, primeira linha", "Foaia Surse, primul rând"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Lista de surse în aspectul NuvioTV și meniurile playerului (audio, subtitrări, stilul subtitrărilor, episoade) în aceleași culori închise."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Lista de surse în aspectul NuvioTV, și în player."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Sursă"),
   T("Fonte %d de %d", "Sursa %d din %d"),

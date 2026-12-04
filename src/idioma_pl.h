@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Arkusz Źródeł, przyciski u góry"),
   T("Folha de Fontes, escolha automática e player", "Arkusz Źródeł, automatyczny wybór i odtwarzacz"),
   T("Folha de Fontes, primeira linha", "Arkusz Źródeł, pierwszy wiersz"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Arkusz źródeł w układzie NuvioTV oraz menu odtwarzacza (audio, napisy, styl napisów, odcinki) w tej samej ciemnej kolorystyce."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Arkusz źródeł w układzie NuvioTV, także w odtwarzaczu."),
   T("Follow through the whole movie", "Śledzenie przez cały film"),
   T("Fonte", "Źródło"),
   T("Fonte %d de %d", "Źródło %d z %d"),

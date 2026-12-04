@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Források lap, felső gombok"),
   T("Folha de Fontes, escolha automática e player", "Források lap, automatikus választás és lejátszó"),
   T("Folha de Fontes, primeira linha", "Források lap, első sor"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Forráslista a NuvioTV elrendezésében és a lejátszó menüi (hang, feliratok, feliratstílus, epizódok) ugyanazokkal a sötét színekkel."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Forráslista a NuvioTV elrendezésében, a lejátszóban is."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Forrás"),
   T("Fonte %d de %d", "%d. forrás / %d"),

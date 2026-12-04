@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Bronnenblad, knoppen bovenaan"),
   T("Folha de Fontes, escolha automática e player", "Bronnenblad, automatische keuze en speler"),
   T("Folha de Fontes, primeira linha", "Bronnenblad, eerste regel"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Bronnenlijst in de NuvioTV-indeling en spelermenu's (audio, ondertitels, ondertitelstijl, afleveringen) in dezelfde donkere kleuren."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Bronnenlijst in de NuvioTV-indeling, ook in de speler."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Bron"),
   T("Fonte %d de %d", "Bron %d van %d"),

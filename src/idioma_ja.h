@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "ソースのシート、上部のボタン"),
   T("Folha de Fontes, escolha automática e player", "ソースのシート、自動選択、プレーヤー"),
   T("Folha de Fontes, primeira linha", "ソースのシート、最初の行"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "ソース一覧を NuvioTV のレイアウトで表示し、プレーヤーのメニュー（音声、字幕、字幕スタイル、エピソード）も同じ暗い配色にします。"),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "ソース一覧を NuvioTV のレイアウトで表示します（プレーヤー内でも）。"),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "ソース"),
   T("Fonte %d de %d", "ソース %d / %d"),

@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "List Virov, gumbi zgoraj"),
   T("Folha de Fontes, escolha automática e player", "List Virov, samodejna izbira in predvajalnik"),
   T("Folha de Fontes, primeira linha", "List Virov, prva vrstica"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Seznam virov v postavitvi NuvioTV in meniji predvajalnika (zvok, podnapisi, slog podnapisov, epizode) v enakih temnih barvah."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Seznam virov v postavitvi NuvioTV, tudi v predvajalniku."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Vir"),
   T("Fonte %d de %d", "Vir %d od %d"),

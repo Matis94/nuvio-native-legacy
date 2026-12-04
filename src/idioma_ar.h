@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "ورقة المصادر، الأزرار في الأعلى"),
   T("Folha de Fontes, escolha automática e player", "ورقة المصادر والاختيار التلقائي والمشغل"),
   T("Folha de Fontes, primeira linha", "ورقة المصادر، الصف الأول"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "قائمة المصادر بتخطيط NuvioTV وقوائم المشغل (الصوت، الترجمة، نمط الترجمة، الحلقات) بنفس الألوان الداكنة."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "قائمة المصادر بتخطيط NuvioTV، وفي المشغل أيضًا."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "المصدر"),
   T("Fonte %d de %d", "المصدر %d من %d"),

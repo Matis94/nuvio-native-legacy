@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Lembar Sumber, tombol di atas"),
   T("Folha de Fontes, escolha automática e player", "Lembar Sumber, pilihan otomatis, dan pemutar"),
   T("Folha de Fontes, primeira linha", "Lembar Sumber, baris pertama"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Daftar sumber dengan tata letak NuvioTV dan menu pemutar (audio, subtitle, gaya subtitle, episode) dengan warna gelap yang sama."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Daftar sumber dengan tata letak NuvioTV, juga di pemutar."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Sumber"),
   T("Fonte %d de %d", "Sumber %d dari %d"),

@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Bảng Nguồn, các nút ở trên"),
   T("Folha de Fontes, escolha automática e player", "Bảng Nguồn, tự động chọn và trình phát"),
   T("Folha de Fontes, primeira linha", "Bảng Nguồn, hàng đầu tiên"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Danh sách nguồn theo bố cục NuvioTV và các menu trình phát (âm thanh, phụ đề, kiểu phụ đề, tập) cùng tông màu tối."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Danh sách nguồn theo bố cục NuvioTV, cả trong trình phát."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Nguồn"),
   T("Fonte %d de %d", "Nguồn %d / %d"),

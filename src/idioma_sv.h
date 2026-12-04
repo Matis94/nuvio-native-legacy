@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Källbladet, knapparna överst"),
   T("Folha de Fontes, escolha automática e player", "Källbladet, automatiskt val och spelare"),
   T("Folha de Fontes, primeira linha", "Källbladet, första raden"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Källistan i NuvioTV-layouten och spelarens menyer (ljud, undertexter, undertextstil, avsnitt) i samma mörka färger."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Källistan i NuvioTV-layouten, även i spelaren."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Källa"),
   T("Fonte %d de %d", "Källa %d av %d"),

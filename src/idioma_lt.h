@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Šaltinių lapas, viršutiniai mygtukai"),
   T("Folha de Fontes, escolha automática e player", "Šaltinių lapas, automatinis pasirinkimas ir grotuvas"),
   T("Folha de Fontes, primeira linha", "Šaltinių lapas, pirma eilutė"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Šaltinių sąrašas NuvioTV išdėstymu ir grotuvo meniu (garsas, subtitrai, subtitrų stilius, epizodai) tomis pačiomis tamsiomis spalvomis."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Šaltinių sąrašas NuvioTV išdėstymu, ir grotuve."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Šaltinis"),
   T("Fonte %d de %d", "Šaltinis %d iš %d"),

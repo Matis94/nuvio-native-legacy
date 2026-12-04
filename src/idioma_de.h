@@ -2394,7 +2394,7 @@
   T("Folha de Fontes, botões do topo", "Quellen-Blatt, Tasten oben"),
   T("Folha de Fontes, escolha automática e player", "Quellen-Blatt, automatische Wahl und Player"),
   T("Folha de Fontes, primeira linha", "Quellen-Blatt, erste Zeile"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Quellenliste im NuvioTV-Layout und Player-Menüs (Audio, Untertitel, Untertitelstil, Episoden) in denselben dunklen Farben."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Quellenliste im NuvioTV-Layout, auch im Player."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Quelle"),
   T("Fonte %d de %d", "Quelle %d von %d"),

@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "片源面板，頂部按鈕"),
   T("Folha de Fontes, escolha automática e player", "片源面板、自動選擇和播放器"),
   T("Folha de Fontes, primeira linha", "片源面板，第一行"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "以 NuvioTV 版面顯示片源清單，播放器選單（音訊、字幕、字幕樣式、劇集）也使用相同的深色。"),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "以 NuvioTV 版面顯示片源清單，播放器中也一樣。"),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "片源"),
   T("Fonte %d de %d", "片源 %d / %d"),

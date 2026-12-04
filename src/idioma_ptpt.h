@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Folha de Fontes, botões do topo"),
   T("Folha de Fontes, escolha automática e player", "Folha de Fontes, escolha automática e leitor"),
   T("Folha de Fontes, primeira linha", "Folha de Fontes, primeira linha"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Lista de fontes no esquema do NuvioTV e menus do leitor (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Lista de fontes no esquema do NuvioTV, também no leitor."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Fonte"),
   T("Fonte %d de %d", "Fonte %d de %d"),

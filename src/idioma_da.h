@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "Kildearket, knapperne øverst"),
   T("Folha de Fontes, escolha automática e player", "Kildearket, automatisk valg og afspiller"),
   T("Folha de Fontes, primeira linha", "Kildearket, første række"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Kildelisten i NuvioTV-layoutet og afspillerens menuer (lyd, undertekster, undertekststil, afsnit) i de samme mørke farver."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Kildelisten i NuvioTV-layoutet, også i afspilleren."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Kilde"),
   T("Fonte %d de %d", "Kilde %d af %d"),

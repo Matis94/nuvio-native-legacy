@@ -2395,7 +2395,7 @@
   T("Folha de Fontes, botões do topo", "List Zdrojů, tlačítka nahoře"),
   T("Folha de Fontes, escolha automática e player", "List Zdrojů, automatický výběr a přehrávač"),
   T("Folha de Fontes, primeira linha", "List Zdrojů, první řádek"),
-  T("Folha de fontes no layout do NuvioTV e menus do player (áudio, legendas, estilo das legendas, episódios) nas mesmas cores escuras.", "Seznam zdrojů v rozvržení NuvioTV a nabídky přehrávače (zvuk, titulky, styl titulků, epizody) ve stejných tmavých barvách."),
+  T("Folha de fontes no layout do NuvioTV, também no player.", "Seznam zdrojů v rozvržení NuvioTV, i v přehrávači."),
   T("Follow through the whole movie", "Follow through the whole movie"),
   T("Fonte", "Zdroj"),
   T("Fonte %d de %d", "Zdroj %d z %d"),
