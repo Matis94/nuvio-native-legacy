@@ -6938,12 +6938,8 @@ static void fundoNovo(float px, float a) {
     }
     generosNovo(ci, gen, sizeof gen);
     if (gen[0]) {
-      // Letter spacing measured on the approved mockup; plain and cut when too long.
-      float gw = txt_largura_trk(TXT_V3_VAL, gen, .4f);
-      TxtLinha l = gw <= colW ? txt_linha_trk(TXT_V3_VAL, gen, 205, 205, 205, 255, .4f)
-                              : txt_linha_corta(TXT_V3_VAL, gen, 205, 205, 205, 255, colW);
-      if (gw > colW) gw = (float)l.w;
-      txt_desenhar_alpha(l, floorf(cx - gw * .5f), floorf(base + 74.0f), a);
+      TxtLinha l = txt_linha_corta(TXT_V3_VAL, gen, 205, 205, 205, 255, colW);
+      txt_desenhar_alpha(l, floorf(cx - l.w * .5f), floorf(base + 80.0f), a);
     } }
 }
 static void stream_folha_desenharCorpo_(Uint32 agora) {
@@ -7022,7 +7018,7 @@ static void cartaoNovo(GfxRect r, GfxRect foco, int sel, float anim) {
 // panel, the help of the focused button (or the "searching" / "hold OK" hint)
 // in grey to their left, and under them the opaque #222124 tab bar with the
 // selected add-on in a grey #727176 pill. Names white Medium 28, counts
-// Regular 28; focus on the bar leaves the pill as it is. Same
+// Regular 28; focus on the bar adds a grey ring to the pill. Same
 // focus order, pointer targets and pill slide as the classic header.
 static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, const char *ajuda) {
   const float hx = x + FOLHA_NOVA_PAD, hw = w - 2 * FOLHA_NOVA_PAD;
@@ -7064,10 +7060,8 @@ static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, c
       const char *cont = contagemProvedorAba(i);
       if (cont) snprintf(q, sizeof q, "%s", cont);
       else snprintf(q, sizeof q, "%d", i < 0 ? ondever_n(alvoPedido) : cnt[i]);
-      { const char *nm = i ? provedores[i] : i18n("Todos");   // NuvioTV: 0.2 dp letter spacing
-        nome[qidx] = txt_largura_trk(TXT_CALLOUT, nm, .4f) <= 300.0f ? txt_linha_trk(TXT_CALLOUT, nm, cn, cn, cn, 255, .4f)
-                                                                     : txt_linha_corta(TXT_CALLOUT, nm, cn, cn, cn, 255, 300); }
-      num[qidx] = txt_linha_trk(TXT_G28R, q, cq, cq, cq, 255, .4f);
+      nome[qidx] = txt_linha_corta(TXT_CALLOUT, i < 0 ? "Onde ver" : i ? provedores[i] : "Todos", cn, cn, cn, 255, 300);
+      num[qidx] = txt_linha(TXT_G28R, q, cq, cq, cq, 255);
       iw[qidx] = pad + nome[qidx].w + vao + num[qidx].w + pad;
     }
     // The window of tabs that fits, always containing the selected one.
@@ -7090,8 +7084,9 @@ static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, c
         pillX = pillDeX + (tx0 - pillDeX) * e; pillW = pillDeW + (tw - pillDeW) * e; }
       if (pillW > 1.0f) {
         GfxRect r = {hx + pillX, segY + pin, pillW, FOLHA_ABA_H};
-        // Focus keeps the grey pill exactly as it is without focus (owner 04/12).
+        // Focus keeps the grey pill (owner 04/12) and adds the cards' grey ring.
         gfx_cor(r, .5f, .447f, .443f, .463f, anim);
+        if (grupo == 0) gfx_anel(r, .5f, 3.0f, .60f, .60f, .62f, anim);
       } }
     for (int i = ini; i < fim; i++) {
       int qidx = i + 1;
