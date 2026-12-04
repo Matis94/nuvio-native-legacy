@@ -7411,6 +7411,8 @@ static void desenharCtxDoPainel(Uint32 agora) {
 // pinta-la direto ou uma vez so, dentro do FBO do fundo parado.
 static void desenharAtrasDoPainel(void *ctx) {
   Uint32 agora = *(const Uint32 *)ctx;
+  // The new sources look, fully open, hides everything drawn here.
+  if (stream_folha_cobre_tela()) return;
   // "Ver tudo" cobre a tela de tras por completo (fundo opaco), entao a home
   // nao precisa ser desenhada por baixo — a mesma conta do detail_cobre_tela.
   if (!detail_cobre_tela() && !vertudo_aberta()) {

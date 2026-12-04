@@ -518,6 +518,8 @@ StreamfitClasse stream_fit_folha_estado(int indice, StreamfitResultado *saida);
 // 0 = sem medida: l1/l2 vazias.
 int stream_fit_abrindo(const Stream *s, char *l1, size_t n1, char *l2, size_t n2);
 int  stream_folha_aberta(void);
+// New menu look fully open over a title: the screen behind it is hidden.
+int  stream_folha_cobre_tela(void);
 // DETALHES DA FONTE (#355): modal sobre a folha com o texto inteiro do addon.
 // Abre com Info / AMARELA / I na linha em foco; enquanto aberta ela come o
 // teclado (Voltar/OK fecham so ela).

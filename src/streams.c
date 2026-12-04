@@ -66,6 +66,7 @@
 // NuvioTV screen it copies, whatever the interface size. The virtual screen
 // and the active scale (stream_folha_desenhar) follow the same latch.
 static int folhaNova;
+static int fundoNovoCobre;   // the last frame of fundoNovo was opaque edge to edge
 #undef NV_TELA_W
 #undef NV_TELA_H
 #define NV_TELA_W (folhaNova ? (float)NV_LAYOUT_REAL_W : NV_VTELA_W)
@@ -5292,6 +5293,10 @@ void stream_folha_abrir(void) {
   fflush(stdout);
 }
 int stream_folha_aberta(void) { return aberta; }
+// The new look, fully open over a title, paints every pixel opaque (fundoNovo):
+// whatever is behind it needs no drawing (app.c), as detail_cobre_tela does
+// for the home under the title page. The C9 is fill-rate bound.
+int stream_folha_cobre_tela(void) { return folhaNova && aberta && anim > .999f && fundoNovoCobre; }
 float stream_folha_anim(void) { return anim; }
 
 // A MESMA FONTE entre duas montagens da lista (ver stream_atualizar_lista).
@@ -6904,18 +6909,21 @@ static void generosNovo(const CatItem *ci, char *out, size_t tam) {
 }
 static void fundoNovo(float px, float a) {
   const CatItem *ci = itemFolha >= 0 ? cat_item(itemFolha) : NULL;
+  fundoNovoCobre = ci && a > .999f;
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   if (!ci) { gfx_cor(tela, 0, 0, 0, 0, .42f * a); return; }   // no title: the plain curtain
-  gfx_cor(tela, 0, .039f, .039f, .043f, a);
   { char arte[512] = ""; int poster = 0;
     if (!detail_arte_titulo(ci, arte, sizeof arte, &poster)) { snprintf(arte, sizeof arte, "%s", ci->backdrop); poster = 0; }
     GLuint t = arte[0] && !poster ? tex_obter_hero(arte) : 0;
     float asp = t ? tex_aspecto(arte) : 0.0f;
-    if (t && asp > .01f) {
+    if (!t || asp <= .01f) gfx_cor(tela, 0, .039f, .039f, .043f, a);   // art still loading
+    else {
+      // One pass: GFX_SNAP mixes the art 50% with near-black (uFoco), so the
+      // title page needs no black layer under it (fill rate on the C9).
       float w = NV_TELA_W, h = w / asp;
       if (h < NV_TELA_H) { h = NV_TELA_H; w = h * asp; }
       gfx_tex_aspect_atual = 0.0f;
-      gfx_rect((GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f, w, h}, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, .5f * a);
+      gfx_rect((GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f, w, h}, t, GFX_SNAP, .5f, 0, 0, 0, .039f, .039f, .043f, a);
     } }
   { const float colW = px - 2 * 72.0f, cx = px * .45f, maxH = 180.0f;
     const float logoW = fminf(500.0f, colW), cy = NV_TELA_H * .47f;
