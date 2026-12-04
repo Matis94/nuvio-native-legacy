@@ -915,7 +915,7 @@ static const char *const EST_ROT[EST_TOTAL] = {
   , "Editar",
   "Tamanho", "Fonte da legenda", "Cor", "Opacidade", "Fundo", "Posição", "Posição da segunda legenda",
   "Borda", "Cor da borda", "Negrito", "Atraso", "Restaurar padrão",
-  [EST_HDR_DIM] = "Dim subtitles in HDR"
+  [EST_HDR_DIM] = "Escurecer legendas em HDR"
 };
 /* The second subtitle's setting behind each EST2_ cell (ajustes.h AJ2_*); -1 for
  * Delay (legenda2's manual offset, like the selector's Delay row) and Restore. */
@@ -1061,6 +1061,8 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // Negrito vale para o que o app desenha (OpenSubtitles e legenda externa);
     // a faixa que o player da TV desenha segue o peso do aparelho.
     case 8: snprintf(dst, tam, "%s", i18n(e->negrito ? "Ligado" : "Desligado")); break;
+    // Same plain On/Off value as Bold: OK flips it (ciclarEstilo).
+    case EST_HDR_DIM: snprintf(dst, tam, "%s", i18n(ajustes_leg_hdr_dim() ? "Ligado" : "Desligado")); break;
     case EST_COR_BORDA: {
       int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES_BORDA ? e->corBorda : 0;
       snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_COR_PRETO]);
@@ -2919,13 +2921,6 @@ static void ponteiroEstilo(int i, int b) {
   if (!faixas_estilo_topo() || ctl >= 0 || i < 0 || i >= nEst() || foco[FX_COL_ESTILO] == i) return;
   foco[FX_COL_ESTILO] = i;
 }
-static void ponteiroHdrDim(int pos, int b) {
-  (void)b;
-  if (faixas_estilo_topo() && ctl < 0 && estId(pos) == EST_HDR_DIM) {
-    foco[FX_COL_ESTILO] = pos;
-    ciclarEstilo(EST_HDR_DIM);
-  }
-}
 static void ponteiroSub(int i, int b) { (void)b; if (ctl >= 0 && i >= 0) ctlSub = i; }
 static void ponteiroEscolher(int i, int b) { (void)b; if (ctl >= 0 && i >= 0) { estEscolher(i); ctl = -1; } }
 static void ponteiroFecharCtl(int a, int b) { (void)a; (void)b; ctl = -1; }
@@ -2937,33 +2932,12 @@ static void ponteiroSlider(int a, int b) {
 }
 static void ponteiroAba(int estilo, int b) { (void)b; faixas_aba_estilo(estilo); }
 
-static void celulaHdrDim(int pos, GfxRect r, float a, int ativa, int sel) {
-  int ligado = ajustes_leg_hdr_dim(), c = sel ? 255 : 217;
-  float x = r.x + 20.0f, w = r.w - 40.0f;
-  const char *rotulo = EST_ROT[EST_HDR_DIM];
-  float lh = txt_bloco_corta(TXT_G16B, rotulo, 243, 242, 239, 0, 0, w, 20, 0, 2);
-  TxtLinha valor = txt_linha_corta(TXT_ILHA_SECAO, ligado ? "Ligado" : "Desligado",
-                                  c, c, c - 2, 255, w - 46.0f);
-  float vh = fmaxf(valor.h, 20.0f);
-  float y = r.y + (r.h - lh - 6.0f - vh) * 0.5f;
-  float tr = 0.35f, tg = 0.35f, tb = 0.35f;
-  GfxRect trilho = { x + w - 38.0f, y + lh + 6.0f + (vh - 20.0f) * 0.5f, 38.0f, 20.0f };
-  GfxRect botao = { trilho.x + (ligado ? 21.0f : 3.0f), trilho.y + 3.0f, 14.0f, 14.0f };
-  if (ligado) ajustes_acento_marca(&tr, &tg, &tb);
-  if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, ponteiroHdrDim, pos, 0);
-  txt_bloco_corta(TXT_G16B, rotulo, 243, 242, 239, x, y, w, 20, a * .5f, 2);
-  txt_desenhar_alpha(valor, x, y + lh + 6.0f + (vh - valor.h) * 0.5f, a);
-  gfx_cor(trilho, .5f, tr, tg, tb, a);
-  gfx_cor(botao, .5f, 1, 1, 1, a);
-}
-
 #ifdef NV_TOUCH_UI
 static void celulaEstiloTelefone(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   float x = r.x + 20, w = r.w - 40;
   if (sel) plrui_linha_foco(r, 22, a);
-  if (i == EST_HDR_DIM) { celulaHdrDim(pos, r, a, ativa, sel); return; }
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     int compacto = r.w < 154;
@@ -3004,7 +2978,6 @@ static void celulaEstilo(int i, int pos, GfxRect r, float a, int ativa) {
   int sel = coluna == FX_COL_ESTILO && i == estId(foco[FX_COL_ESTILO]);
   int pres = estiloPreservadoAss(i);
   if (sel) plrui_linha_foco(r, 22.0f, a);
-  if (i == EST_HDR_DIM) { celulaHdrDim(pos, r, a, ativa, sel); return; }
   if (ativa && pos >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, pos, 0);
   if (i == EST_RESTAURAR || i == EST2_RESTAURAR) {
     TxtLinha l = txt_linha(TXT_G20B, EST_ROT[i], 243, 242, 239, sel ? 255 : 191);

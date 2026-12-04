@@ -119,10 +119,9 @@ int main(void) {
   assert(tecla(SDLK_RETURN, 0) && estAlvo == 1);
   int hdrPos = estPos(EST_HDR_DIM);
   assert(estId(hdrPos - 1) == EST2_OPAC);
-  ponteiroEstilo(hdrPos, 0);
-  assert(!hdrDim);
-  ponteiroHdrDim(hdrPos, 0);
-  assert(hdrDim && mudou == estiloAntes);
+  ponteiroEstilo(hdrPos, 0);   // the pointer only moves the focus, like Bold
+  assert(!hdrDim && estId(foco[FX_COL_ESTILO]) == EST_HDR_DIM);
+  assert(tecla(SDLK_RETURN, 0) && hdrDim && ctl == -1 && mudou == estiloAntes);
   segunda = LEG2_NENHUMA;
   aberta = modo = 0;
 
