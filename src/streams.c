@@ -5922,7 +5922,8 @@ void stream_folha_evento(const SDL_Event *e) {
   // trocar de addon eram duas teclas a mais a cada troca.
   if(grupo>=0 && (k==SDLK_LEFT || k==SDLK_RIGHT)) {
     filtro+=k==SDLK_RIGHT?1:-1;
-    if(filtro < -1) filtro=-1;
+    // New look: no "Where to watch" tab (owner 04/12); "All" is the first.
+    if(filtro < (folhaNova?0:-1)) filtro=folhaNova?0:-1;
     if(filtro>=nProvedores) filtro=nProvedores-1;
     foco=0;rolagem=0;velRol=0;
   }
@@ -6127,7 +6128,7 @@ static void ponteiroFolhaFiltro(int i, int b) {
   toquerol_limpar(&toqueFontes);
 #endif
   (void)b;
-  if (i < -1 || i >= nProvedores) return;
+  if (i < (folhaNova ? 0 : -1) || i >= nProvedores) return;
   filtro = i; foco = 0; rolagem = 0; grupo = 1;
 }
 static void ponteiroFolhaFora(int a, int b) { (void)a; (void)b; aberta = 0; }
@@ -7052,7 +7053,8 @@ static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, c
     TxtLinha nome[14], num[14];
     folhaDados();
     memcpy(cnt, folhaContagens, sizeof cnt);
-    for (int i = -1; i < nProvedores; i++) {
+    // No "Where to watch" tab in the new look (owner 04/12): tabs start at "All".
+    for (int i = 0; i < nProvedores; i++) {
       int qidx = i + 1, foc = i == filtro && grupo == 0, cn = foc ? 28 : 255, cq = foc ? 40 : 234;
       char q[16];
       const char *cont = contagemProvedorAba(i);
@@ -7063,7 +7065,7 @@ static void cabecalhoNovo(float x, float w, float anim, Uint32 agora, int ptr, c
       iw[qidx] = pad + nome[qidx].w + vao + num[qidx].w + pad;
     }
     // The window of tabs that fits, always containing the selected one.
-    int ini = -1, fim;
+    int ini = 0, fim;
     for (;;) { soma = 0; for (int i = ini; i <= filtro && i < nProvedores; i++) soma += iw[i + 1] + gap;
       if (soma - gap <= maxW || ini >= filtro) break; ini++; }
     soma = 0; fim = ini;
