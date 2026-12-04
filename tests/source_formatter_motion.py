@@ -31,10 +31,6 @@ enum {TXT_CALLOUT,TXT_V3_VAL};
 static int folhaNova;   /* New menu look off: the classic formatter metrics */
 #define ADDON_IC (folhaNova ? 24.0f : 22.0f)
 #define ADDON_EST_TITULO (folhaNova ? TXT_V3_VAL : TXT_CALLOUT)
-#define ADDON_TRK(e) 0.0f
-#define ADDON_ICW(e) ADDON_IC
-#define ADDON_ICGAP (folhaNova ? 12.0f : 8.0f)
-#define txt_linha_trk(e,s,r,g,b,a,t) txt_linha(e,s,r,g,b,a)
 static float density=1,scale=1;
 static float gfx_px_por_unidade(void){return density;}
 static float gfx_escala(void){return scale;}

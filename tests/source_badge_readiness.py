@@ -80,8 +80,6 @@ static unsigned long long logosDa(const Stream *s,int skip){(void)skip;return s-
 static unsigned long long badges_bit(const char *p){(void)p;return 1;}
 static float badges_desenhar_selos(unsigned long long m,float x,float y,float w,float h,float a){(void)m;(void)x;(void)y;(void)w;(void)h;(void)a;drawnLegacy++;return 20;}
 static float badges_desenhar_tom(unsigned long long m,float x,float y,float w,float h,float r,float g,float b,float a){(void)r;(void)g;(void)b;return badges_desenhar_selos(m,x,y,w,h,a);}
-static int folhaNova;   /* New menu look off */
-static float badges_desenhar_contorno(unsigned long long m,float x,float y,float w,float h,float a){return badges_desenhar_selos(m,x,y,w,h,a);}
 static int badges_fonte_hdr_marca(unsigned long long m){(void)m;return 1;}
 enum {FMT_SDR};
 #define FOLHA_SELO_H 24
