@@ -95,6 +95,15 @@ int main(void) {
   ok(fontefam_quer(&s, col, nC), "colecao com uma face pedida (Roboto): entra");
   { unsigned char lixo[64] = "OTTO e depois nada que preste";
     ok(fontefam_quer(&s, lixo, sizeof lixo), "tabela 'name' ilegivel: entrega (na duvida, como antes)"); }
+  { /* A 'name' table offset near 4 GiB: on a 32-bit TV `tab + 6` wrapped past
+     * zero, passed the size check and the read went far outside the file. */
+    unsigned char ruim[64] = { 0, 1, 0, 0, 0, 1 };
+    Nomes z = { .n = 0 };
+    memcpy(ruim + 12, "name", 4);
+    ruim[20] = ruim[21] = ruim[22] = 0xFF; ruim[23] = 0xFE;   // offset 0xFFFFFFFE
+    ruim[27] = 8;                                             // length 8
+    ok(!fontefam_nomes(ruim, sizeof ruim, junta, &z) && z.n == 0,
+       "deslocamento da tabela 'name' perto de 4 GiB: recusado, sem ler fora"); }
   { const char *lote = "Dialogue: 0,0:00:09.00,0:00:10.00,Default,,0,0,0,,{\\fnJetBrains Mono NL}codigo\n";
     fontefam_varrer(&s, lote, strlen(lote));
     ok(fontefam_quer(&s, jet, nJet), "um lote novo com \\fn passa a pedir a fonte"); }

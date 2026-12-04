@@ -107,19 +107,22 @@ static unsigned u16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1];
 static unsigned long u32(const unsigned char *p) {
   return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
 }
+/* Do `tam` bytes from `off` fit in a file of `n` bytes? Never `off + tam`: on
+ * a 32-bit TV a huge offset from the font wraps past zero and passes. */
+static int cabe(size_t n, size_t off, size_t tam) { return off <= n && tam <= n - off; }
 
 static int face(const unsigned char *d, size_t n, size_t off, void (*cb)(const char *, void *), void *u) {
   unsigned nt, i, fmt, cont, base;
   size_t tab = 0, tamTab = 0;
   int lidos = 0;
-  if (off + 12 > n) return 0;
+  if (!cabe(n, off, 12)) return 0;
   nt = u16(d + off + 4);
-  if (off + 12 + (size_t)nt * 16 > n) return 0;
+  if (!cabe(n, off + 12, (size_t)nt * 16)) return 0;
   for (i = 0; i < nt; i++) {
     const unsigned char *r = d + off + 12 + (size_t)i * 16;
     if (!memcmp(r, "name", 4)) { tab = u32(r + 8); tamTab = u32(r + 12); break; }
   }
-  if (!tamTab || tab + 6 > n || tab + tamTab > n) return 0;
+  if (!tamTab || !cabe(n, tab, 6) || !cabe(n, tab, tamTab)) return 0;
   fmt = u16(d + tab); cont = u16(d + tab + 2); base = u16(d + tab + 4);
   (void)fmt;
   if (6 + (size_t)cont * 12 > tamTab) return 0;
