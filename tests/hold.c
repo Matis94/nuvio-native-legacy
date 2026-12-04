@@ -28,8 +28,9 @@ static void tecla(int tipo, int k, int repeticao) {
 int main(void) {
   CatItem c = { 0 };
 
-  // O limiar e um so no app inteiro, e nao pode voltar a ser curto.
-  assert(NV_HOLD_MS >= 700);
+  // O limiar e um so no app inteiro, e nao pode voltar a ser curto
+  // (500 ms since 12/2026; the 110 ms home trigger must never come back).
+  assert(NV_HOLD_MS >= 500);
 
   snprintf(c.tipo, sizeof c.tipo, "movie");
   snprintf(c.titulo, sizeof c.titulo, "Sinners");

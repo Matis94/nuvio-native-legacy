@@ -135,7 +135,12 @@ int layout_modo_mobile(void);
 // enquanto o mesmo gesto na pagina de titulo esperava 500. Um decimo de
 // segundo e menos que um toque normal, e era essa a "rapidez" do relato. O
 // valor foi apagado: uma medida, um lugar.
-#define NV_HOLD_MS       700
+//
+// 500 ms since 12/2026, as in Namer03's release/2.0.9: 700 felt slow on every
+// device. Ordinary taps on the LG remote take about 100-250 ms, so 500 still
+// leaves room; the old fast-hold report came from the 110 ms home trigger
+// described above, which stays gone.
+#define NV_HOLD_MS       500
 // fatia da fileira vizinha que fica visivel acima/abaixo da fileira em foco
 #define NV_ESPIA_VIZINHA 0.10f
 
