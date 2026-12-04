@@ -9,6 +9,15 @@
 #include <stdio.h>
 #include <string.h>
 
+// NEW MENU LOOK (Settings > Appearance > New menu look): while the player is
+// open, its menus (Audio, Subtitles, style, episodes, the sources island,
+// pause and post-play panels) take the colours of the new sources sheet:
+// solid #1C1C1E islands (92% over the video), the #222124 tab bar with the
+// grey #727176 pill, focus a lighter row with a grey ring. The same pieces
+// also draw the title page, profiles and guides, which keep their look.
+int player_aberto(void);
+int plrui_novo(void) { return ajustes_novo_visual() && player_aberto(); }
+
 static float raioDe(GfxRect r, float px) {
   float m = r.h > 1.0f ? r.h : 1.0f, f = px / m;
   return f > 0.5f ? 0.5f : f;
@@ -21,6 +30,12 @@ void plrui_material(GfxRect r, float raioPx, int modal, float a) {
 void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra) {
   float raio = raioDe(r, raioPx);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
+  if (plrui_novo()) {   // #1C1C1E, glass or not; the video behind barely shows
+    if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.45f * a, r, raio * r.h, a);
+    gfx_cor(r, raio, 0.110f, 0.110f, 0.118f, 0.94f * a);
+    return;
+  }
   if (ajustes_vidro()) {
     // box-shadow 0 14 40 rgba(0,0,0,.36): caida, nunca halo.
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
@@ -48,6 +63,11 @@ void plrui_cartao(GfxRect r, float raioPx, float a) {
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
+  if (plrui_novo()) {   // a lighter row with the grey ring of the source cards
+    gfx_cor(r, raio, 0.165f, 0.165f, 0.180f, a);
+    gfx_anel(r, raio, 3.0f, 0.60f, 0.60f, 0.62f, a);
+    return;
+  }
   if (gfx_foco_placa(r, raio, 1.0f, a)) return;
   if (ajustes_vidro()) { gfx_cor(r, raio, 1, 1, 1, 0.12f * a); return; }
   gfx_rect((GfxRect){ r.x - 14.0f, r.y - 2.0f, r.w + 28.0f, r.h + 30.0f }, 0, GFX_SOMBRA,
@@ -90,6 +110,12 @@ void plrui_botao_repouso_video(GfxRect r, float a) {
 // island material, so an idle button in it has no opaque parent.
 void plrui_material_video(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
+  if (plrui_novo() && r.w > 0.0f && r.h > 0.0f && a > 0.002f) {   // over the video: #1C1C1E at 92%
+    gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.45f * a, r, raio * r.h, a);
+    gfx_cor(r, raio, 0.110f, 0.110f, 0.118f, 0.92f * a);
+    return;
+  }
   if (ajustes_vidro()) { plrui_material(r, raioPx, 0, a); return; }
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
@@ -224,7 +250,7 @@ static float segDesenhar(const char *const *rotulos, const int *contagem, int n,
                          float x, float y, float a, float alvo) {
   float w[8], cw[8], tot = SEG_PAD * 2.0f, xx;
   TxtLinha t[8], c[8];
-  int i, vid = ajustes_vidro(), tinta = plrui_tinta();
+  int i, vid = ajustes_vidro(), tinta = plrui_tinta(), nv = plrui_novo();
   // `sel` e `ed` podem ser FRACIONARIOS: quem chama anima (mola) e a pilula
   // desliza/esmaece entre os chips em vez de saltar. Inteiros cravados
   // continuam desenhando exatamente como antes.
@@ -234,13 +260,16 @@ static float segDesenhar(const char *const *rotulos, const int *contagem, int n,
   for (i = 0; i < n; i++) {
     int s = i == selI, f = s && fEd > 0.5f;
     int cor = f ? tinta : 243;
-    t[i] = txt_linha(TXT_ILHA_SEG, rotulos[i], cor, cor, cor, f || s ? 255 : 140);
+    if (nv) cor = f ? 28 : 255;   // new look: white names; dark on the light focus pill
+    t[i] = txt_linha(TXT_ILHA_SEG, rotulos[i], cor, cor, cor, nv || f || s ? 255 : 140);
     memset(&c[i], 0, sizeof c[i]);
     w[i] = (float)t[i].w + 40.0f;
     if (contagem && contagem[i] >= 0) {
       char b[16];
       int cc = f ? tinta : 243;
       snprintf(b, sizeof b, "%d", contagem[i]);
+      if (nv) c[i] = f ? txt_linha(TXT_ILHA_NUM, b, 40, 40, 40, 255) : txt_linha(TXT_ILHA_NUM, b, 234, 234, 236, 255);
+      else
       c[i] = txt_linha(TXT_ILHA_NUM, b, cc, cc, cc, f ? 150 : 89);
       w[i] += 9.0f + (float)c[i].w;
     }
@@ -257,14 +286,17 @@ static float segDesenhar(const char *const *rotulos, const int *contagem, int n,
   }
   if (x < 0.0f) return tot;
   { GfxRect tr = { x, y, tot, SEG_IH + SEG_PAD * 2.0f };
-    if (vid) gfx_vidro_folha(tr, 0.5f, a);
+    if (nv) gfx_cor(tr, 0.46f, 0.133f, 0.129f, 0.141f, a);   // #222124, opaque
+    else if (vid) gfx_vidro_folha(tr, 0.5f, a);
     else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a); }
   xx = x + SEG_PAD;
   for (i = 0; i < n; i++) {
     GfxRect ir = { xx, y + SEG_PAD, w[i], SEG_IH };
     // A pilula de foco desliza entre os chips (posicao fracionaria) e esmaece
     // ao entrar/sair do segmentado; o realce de SELECAO fica no chip inteiro.
-    if (i == selI) {
+    if (nv && i == selI) {   // the grey pill; it fades out under the light focus pill
+      if (fEd < 0.995f) gfx_cor(ir, 0.5f, 0.447f, 0.443f, 0.463f, (1.0f - fEd) * a);
+    } else if (i == selI) {
       if (fEd < 0.5f) {
         if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * a);
         else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, a);
@@ -276,8 +308,10 @@ static float segDesenhar(const char *const *rotulos, const int *contagem, int n,
     xx += w[i] + SEG_VAO;
   }
   // Pilula antes do texto: o acento nao pode cobrir os rotulos durante a mola.
-  if (fEd > 0.005f && selI >= 0)
-    plrui_pilula_foco(segPilulaRect(w, n, pos, x, y), a * fEd);
+  if (fEd > 0.005f && selI >= 0) {
+    if (nv) gfx_cor(segPilulaRect(w, n, pos, x, y), 0.5f, 0.918f, 0.918f, 0.925f, a * fEd);
+    else plrui_pilula_foco(segPilulaRect(w, n, pos, x, y), a * fEd);
+  }
   xx = x + SEG_PAD;
   for (i = 0; i < n; i++) {
     float yb = y + SEG_PAD + (SEG_IH - (float)t[i].h) * 0.5f, tx = xx + (w[i] - cw[i]) * 0.5f;

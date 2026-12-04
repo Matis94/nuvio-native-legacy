@@ -111,4 +111,6 @@ void plrui_limpar_sep(char *s);
 // Tinta do texto sobre a pilula de foco (0..255).
 int plrui_tinta(void);
 
+// New menu look in the player (ajustes_novo_visual while the player is open).
+int plrui_novo(void);
 #endif
