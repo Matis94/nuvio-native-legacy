@@ -7001,13 +7001,15 @@ static float trocaEase(Uint32 agora) {
 }
 #include "stream_formatter_draw.inc"
 
-// NEW LOOK CARD: opaque #1A1A1E, radius 24; the focused card one step lighter
-// with a 3.5 px grey ring (NuvioTV's Ocean theme has no ring; the owner wants
-// one on the TV). `foco` is the visible part of the card for the ring, so a
+// NEW LOOK CARD: opaque #1A1A1E, radius 24; focus is a 3.5 px grey ring
+// (NuvioTV's Ocean theme has no ring; the owner wants one on the TV). From
+// addon cards keep their colour inside the ring (owner 04/12); the other rows
+// also turn one step lighter. `foco` is the visible part of the card for the ring, so a
 // card scrolled under the tab bar keeps its ring at the list's top edge.
 static void cartaoNovo(GfxRect r, GfxRect foco, int sel, float anim) {
   if (r.h < 1.0f) return;
-  gfx_cor(r, FOLHA_RAIO / r.h, sel ? .137f : .102f, sel ? .137f : .102f, sel ? .149f : .118f, anim);
+  int clara = sel && !ajustes_fonte_texto_addon();
+  gfx_cor(r, FOLHA_RAIO / r.h, clara ? .137f : .102f, clara ? .137f : .102f, clara ? .149f : .118f, anim);
   if (sel && foco.h > 4.0f)
     gfx_anel(foco, fminf(FOLHA_RAIO, foco.h * .5f) / foco.h, 3.5f, .60f, .60f, .62f, anim);
 }
