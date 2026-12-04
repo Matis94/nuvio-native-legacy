@@ -14,6 +14,10 @@
 // While a slot is not made yet, the seek bar shows the nearest made tile
 // (up to 5 min away) with ITS own time, dimmed as "still loading".
 //
+// BLACK BARS (owner 27/11, every title): each tile finds the bars painted into
+// its own frame (miniatura_motor.c barEixo), cuts them and fills the 16:9 box;
+// a frame that fills the picture is left whole. Sets are saved as "-c" files.
+//
 // MEMORY (owner: never run out of memory, at all costs). Before every frame
 // MemAvailable must cover a 120 MB floor (owner 26/11) plus what the next
 // frame costs. That cost comes from what the decoder really holds
@@ -231,7 +235,8 @@ static int cacheDir(char *out, size_t n) {
 static int cacheNome(const char *fp, char *out, size_t n) {
   char d[600];
   if (!fp[0] || !cacheDir(d, sizeof d)) return 0;
-  snprintf(out, n, "%s/%.32s.nvmt", d, fp);
+  // "-c": tiles with black bars cut; sets saved before are never mixed in and age out (cacheAparar).
+  snprintf(out, n, "%s/%.32s-c.nvmt", d, fp);
   return 1;
 }
 // The least recently used sets go until all fit in CACHE_MAX.
@@ -444,6 +449,7 @@ static void *trabalhar(void *u) {
   Uint32 ultimaPausaLog = 0; int pausasCaladas = 0;
   Uint32 reabriuEm = 0;            // last time the player was reconnecting / reopening
   long decLogKB = 0;               // decoder size last logged
+  int corteN[5] = {0}, corteLog[4] = {-1, -1, -1, -1}, corteTiles = 0;   // black bars: tiles per MiniQuadro.corteFonte
   if (!l) goto fim;
   rede_lateral(1);   // #385: thumbnails are a side read; a host that refused a connection is left alone
   l->j = j;
@@ -474,6 +480,9 @@ static void *trabalhar(void *u) {
 
   m = mini_motor_abrir(lerFonte, l, l->total, erro, sizeof erro);
   if (!m) { printf("[miniatura] not made for this file: %s\n", erro); goto semPrevia; }
+  { MiniConfig cfg; mini_motor_config_padrao(&cfg);
+    cfg.corte = 1;   // black bars cut, every tile fills the 16:9 box (all titles)
+    mini_motor_config(m, &cfg); }
   {
     const MiniInfo *i = mini_motor_info(m);
     const char *porque = "";
@@ -622,6 +631,21 @@ static void *trabalhar(void *u) {
       if (q.adiantadoKB) printf(" + %ld KB ahead", q.adiantadoKB);
       printf(", free %ld->%ld MB, rss %ld MB, %d/%d done\n", antes / 1024, depois / 1024, rssKB() / 1024, f, n);
     }
+    // Black bars: a line when the bars seen change (a new scene ratio), and a count every 60 tiles.
+    if (q.corteFonte >= 0 && q.corteFonte <= 4) corteN[q.corteFonte]++;
+    corteTiles++;
+    { int muda = 0, tol = q.srcH / 50 > 4 ? q.srcH / 50 : 4;
+      for (int b = 0; b < 4; b++) if (abs(q.barras[b] - corteLog[b]) > tol) muda = 1;
+      if (muda && (q.corteFonte == 1 || q.corteFonte == 2)) {
+        int cw = q.srcW - q.barras[2] - q.barras[3], ch = q.srcH - q.barras[0] - q.barras[1];
+        printf("[miniatura] crop: frame %lds bars %d/%d/%d/%d of %dx%d (%.2f:1)%s, filled to 16:9\n", q.ptsMs / 1000,
+               q.barras[0], q.barras[1], q.barras[2], q.barras[3], q.srcW, q.srcH, ch > 0 ? (double)cw / ch : 0.0,
+               q.corteFonte == 2 ? ", uneven: the larger on both sides" : "");
+        memcpy(corteLog, q.barras, sizeof corteLog);
+      }
+      if (corteTiles % 60 == 0)
+        printf("[miniatura] crop: %d tiles, seen %d, uneven %d, dark kept usual bars %d, dark not cut %d\n",
+               corteTiles, corteN[1], corteN[2], corteN[3], corteN[4]); }
     fflush(stdout);
     // What the decoder holds, counted (logged when it changes by 1 MB or more).
     { MiniDecMem dm; mini_motor_decoder_mem(m, &dm);
@@ -633,9 +657,12 @@ static void *trabalhar(void *u) {
       } }
     dormirJ(j, INTERVALO_MS);
   }
-  if (feitosAqui)
+  if (feitosAqui) {
     printf("[miniatura] made %d tile(s), %lu ms average, %lld MB read\n", feitosAqui,
            somaMs / (unsigned long)feitosAqui, mini_motor_lidos(m) / 1048576);
+    printf("[miniatura] crop: %d tiles, seen %d, uneven %d, dark kept usual bars %d, dark not cut %d\n",
+           corteTiles, corteN[1], corteN[2], corteN[3], corteN[4]);
+  }
   goto fim;
 semPrevia:
   pthread_mutex_lock(&mu);
