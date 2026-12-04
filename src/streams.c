@@ -62,6 +62,7 @@
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "detail.h"
+#include "fundo.h"
 // New menu look (see FOLHA_W): drawn 1:1 on the 1920x1080 layout, like the
 // NuvioTV screen it copies, whatever the interface size. The virtual screen
 // and the active scale (stream_folha_desenhar) follow the same latch.
@@ -6902,8 +6903,10 @@ static void generosNovo(const CatItem *ci, char *out, size_t tam) {
     }
   if (ano[0]) { size_t n = strlen(out); snprintf(out + n, tam - n, "%s%s", n ? "  \xe2\x80\xa2  " : "", ano); }
 }
+static char fundoNovoArte[512];   // the art fundoNovo drew, for the panel's frost
 static void fundoNovo(float px, float a) {
   const CatItem *ci = itemFolha >= 0 ? cat_item(itemFolha) : NULL;
+  fundoNovoArte[0] = 0;
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   if (!ci) { gfx_cor(tela, 0, 0, 0, 0, .42f * a); return; }   // no title: the plain curtain
   gfx_cor(tela, 0, .039f, .039f, .043f, a);
@@ -6911,11 +6914,17 @@ static void fundoNovo(float px, float a) {
     if (!detail_arte_titulo(ci, arte, sizeof arte, &poster)) { snprintf(arte, sizeof arte, "%s", ci->backdrop); poster = 0; }
     GLuint t = arte[0] && !poster ? tex_obter_hero(arte) : 0;
     float asp = t ? tex_aspecto(arte) : 0.0f;
+    if (t) snprintf(fundoNovoArte, sizeof fundoNovoArte, "%s", arte);
     if (t && asp > .01f) {
       float w = NV_TELA_W, h = w / asp;
       if (h < NV_TELA_H) { h = NV_TELA_H; w = h * asp; }
       gfx_tex_aspect_atual = 0.0f;
       gfx_rect((GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f, w, h}, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, .5f * a);
+      // The mockup's light: darker towards the left edge (the logo's column),
+      // about 13% of the art there, 38% at the panel, 42% above and below it
+      // and dark again at the right edge.
+      gfx_veu_css_base((GfxRect){0, 0, px, NV_TELA_H}, 2, .6f, 1.0f, .7f * a, .16f * a);
+      gfx_veu_css_base((GfxRect){px, 0, NV_TELA_W - px, NV_TELA_H}, 3, 1.0f, .25f, .85f * a, .16f * a);
     } }
   { const float colW = px - 2 * 72.0f, cx = px * .45f, maxH = 180.0f;
     const float logoW = fminf(500.0f, colW), cy = NV_TELA_H * .47f;
@@ -6974,7 +6983,21 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     float d = FOLHA_NOVA_D, xn = NV_TELA_W - FOLHA_W - d + (1 - anim) * (FOLHA_W + d);
     GfxRect corpo = {xn, FOLHA_MARGEM, FOLHA_W, NV_TELA_H - FOLHA_MARGEM - FOLHA_NOVA_BASE};
     fundoNovo(NV_TELA_W - FOLHA_W - d, anim);
-    if (ajustes_vidro()) gfx_vidro_folha(corpo, FOLHA_RAIO_IL/corpo.h, anim);
+    // Under the panel the same art, blurred (the mockup's frost): fundo.c's
+    // Blurred background, baked once per artwork at 320x180 and stretched, so
+    // no per-frame blur and no texture beyond that small bake. Clipped to the
+    // panel, at the art's 50%, without fundo.c's own veil.
+    // Outside the rounded corners the scissor shows the blurred art instead
+    // of the sharp one, both at 50%: not visible on a TV.
+    if (fundoNovoArte[0]) {
+      GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+      gfx_recorte(corpo.x, corpo.y, corpo.w, corpo.h);
+      gfx_cor(corpo, 0, .039f, .039f, .043f, anim);
+      fundo_borrada_veu(0.0f);
+      fundo_desenhar_modo(FUNDO_BORRADA, tela, 0.0f, fundoNovoArte, .5f * anim);
+      fundo_borrada_veu(-1.0f);
+      gfx_sem_recorte();
+    } else if (ajustes_vidro()) gfx_vidro_folha(corpo, FOLHA_RAIO_IL/corpo.h, anim);
     gfx_cor(corpo, FOLHA_RAIO_IL/corpo.h, .110f, .110f, .118f, .65f*anim);
     corpoFolha(xn, FOLHA_W, anim, agora, 0);
     return;
