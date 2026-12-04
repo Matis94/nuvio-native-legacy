@@ -841,7 +841,8 @@ static int nLinhas(int col) {
 // Oito linhas "rotulo: valor". OK cicla o valor e aplica NA HORA — as
 // personalizacoes abaixo usam somente metodos presentes no firmware. A ultima
 // linha restaura o conjunto inteiro sem exigir dezenas de toques no controle.
-enum { EST_FONTE = 1, EST_COR = 2, EST_OPAC = 3, EST_RESTAURAR = 9, EST_COR_BORDA = 10,
+enum { EST_TAM, EST_FONTE, EST_COR, EST_OPAC, EST_FUNDO_ID, EST_POSICAO, EST_BORDA_ID,
+       EST_ATRASO, EST_NEGRITO, EST_RESTAURAR, EST_COR_BORDA,
 #if ASS_NOVO
        /* ASS/SSA tracks on the .tpk (owner 26-27/10): with libass on, the
         * column is size and opacity of the dialogue, delay, contrast, gamma,
@@ -908,6 +909,11 @@ static int estFaixaAss(void) {
 }
 #endif
 static void estMapa(void) {
+  static const int principal[] = {
+    EST_TAM, EST_FONTE, EST_COR, EST_OPAC, EST_HDR_DIM,
+    EST_FUNDO_ID, EST_BORDA_ID, EST_COR_BORDA, EST_NEGRITO, EST_POSICAO,
+    EST_ATRASO
+  };
   int i;
   estNLinhas = 0;
   if (!estSegunda()) { estAlvo = 0; estAlvoMexeu = 0; }
@@ -923,33 +929,24 @@ static void estMapa(void) {
   }
 
 #if ASS_NOVO
-  if (estFaixaAss()) {
-    if (assperf_get(AP_LIBASS)) {
-      /* libass's dialogue Size/Opacity, then the engine rows. */
-      /* Picture sync (legimagem.c) is the Samsung TV's picture delay: .tpk only. */
-      static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, EST_HDR_DIM, 7, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
+  int faixaAss = estFaixaAss();
+  if (faixaAss && assperf_get(AP_LIBASS)) {
+    /* Picture sync (legimagem.c) is the Samsung TV's picture delay: .tpk only. */
+    static const int L[] = { EST_ASS_TAM, EST_ASS_OPAC, EST_HDR_DIM, EST_ATRASO, EST_CONTRASTE, EST_GAMA, EST_ESCALA,
 #ifdef NV_TPK
-                               EST_SINC,
+                             EST_SINC,
 #endif
-                               EST_LIBASS, EST_RESTAURAR };
-      int nL = (int)(sizeof L / sizeof L[0]);
-      for (i = 0; i < nL; i++) estLinhas[estNLinhas++] = L[i];
-      return;
-    }
-    /* Restore defaults stays the last cell (owner 27/10), after libass. */
-    for (i = 0; i <= EST_COR_BORDA; i++) {
-      if (i != EST_RESTAURAR) estLinhas[estNLinhas++] = i;
-      if (i == EST_OPAC) estLinhas[estNLinhas++] = EST_HDR_DIM;
-    }
-    estLinhas[estNLinhas++] = EST_LIBASS;
-    estLinhas[estNLinhas++] = EST_RESTAURAR;
+                             EST_LIBASS, EST_RESTAURAR };
+    for (i = 0; i < (int)(sizeof L / sizeof L[0]); i++) estLinhas[estNLinhas++] = L[i];
     return;
   }
 #endif
-  for (i = 0; i <= EST_COR_BORDA; i++) {
-    estLinhas[estNLinhas++] = i;
-    if (i == EST_OPAC) estLinhas[estNLinhas++] = EST_HDR_DIM;
-  }
+  for (i = 0; i < (int)(sizeof principal / sizeof principal[0]); i++)
+    estLinhas[estNLinhas++] = principal[i];
+#if ASS_NOVO
+  if (faixaAss) estLinhas[estNLinhas++] = EST_LIBASS;
+#endif
+  estLinhas[estNLinhas++] = EST_RESTAURAR;
 }
 static int nEst(void) { estMapa(); return estNLinhas; }
 static int estId(int pos) { estMapa(); return pos >= 0 && pos < estNLinhas ? estLinhas[pos] : -1; }
@@ -1097,6 +1094,23 @@ static void ciclarEstilo(int linha) {
     default: return;
   }
   player_leg_estilo_mudou();
+}
+
+/* Restore is the last option in every layout. Align it to the right of its row. */
+static int estColunaGrade(int pos, int n) {
+  return pos == n - 1 ? FX_BARRA_COLS - 1 : pos % FX_BARRA_COLS;
+}
+
+static int estMoverVertical(int pos, int dy, int n) {
+  int inicio = (pos / FX_BARRA_COLS + dy) * FX_BARRA_COLS;
+  if (inicio < 0 || inicio >= n) return pos;
+  int colunaAtual = estColunaGrade(pos, n);
+  int melhor = inicio, distancia = FX_BARRA_COLS;
+  for (int i = inicio; i < n && i < inicio + FX_BARRA_COLS; i++) {
+    int d = abs(estColunaGrade(i, n) - colunaAtual);
+    if (d < distancia) { melhor = i; distancia = d; }
+  }
+  return melhor;
 }
 
 // --- CONTROLES DA ABA ESTILO (dono, 11/10) ------------------------------------
@@ -1750,8 +1764,9 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   int voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE;
   int ok = k == SDLK_RETURN || k == SDLK_KP_ENTER;
   int dx = k == SDLK_RIGHT ? 1 : k == SDLK_LEFT ? -1 : 0, dy = k == SDLK_DOWN ? 1 : k == SDLK_UP ? -1 : 0;
+  int n = nEst();
   ctlRep = rep ? ctlRep + 1 : 0;
-  if (*f >= nEst()) *f = nEst() - 1;
+  if (*f >= n) *f = n - 1;
   if (*f < 0) *f = 0;
   if (ctl >= 0) {
     int t = estTipo(ctl);
@@ -1776,9 +1791,8 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   // A grade de FX_BARRA_COLS colunas: as quatro setas andam nela; a esquerda da
   // primeira coluna volta para a lista de legendas.
   if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else coluna = 1; }
-  else if (dx > 0) { if (*f % FX_BARRA_COLS < FX_BARRA_COLS - 1 && *f + 1 < nEst()) (*f)++; }
-  else if (dy < 0) { if (*f >= FX_BARRA_COLS) *f -= FX_BARRA_COLS; }
-  else if (dy > 0) { if (*f + FX_BARRA_COLS < nEst()) *f += FX_BARRA_COLS; }
+  else if (dx > 0) { if (*f % FX_BARRA_COLS < FX_BARRA_COLS - 1 && *f + 1 < n) (*f)++; }
+  else if (dy) *f = estMoverVertical(*f, dy, n);
   else if (ok) {
     int id = estId(*f);
     if (estTipo(id)) estAbrir(id); else ciclarEstilo(id);
@@ -3166,7 +3180,7 @@ static float alturaEstilo(void) { return IL_PAD_Y + IL_EST_TOPO + 14.0f + IL_EST
 static void corpoEstilo(GfxRect c, float a) {
   float pad = estiloPadX(), x0 = c.x + pad, w = c.w - pad * 2.0f, y = c.y + IL_PAD_Y;
   float cw = (w - 4.0f * 6.0f) / FX_BARRA_COLS;
-  int i, assentada = a > 0.99f && ponteiro_ativo();
+  int i, n = nEst(), assentada = a > 0.99f && ponteiro_ativo();
   { TxtLinha t = txt_linha(TXT_G30B, "Legendas", 243, 242, 239, 255);
     const char *rot[2] = { "Faixas", "Estilo" };
     int cont[2] = { nLinhas(1), -1 };
@@ -3191,8 +3205,8 @@ static void corpoEstilo(GfxRect c, float a) {
   // grade some e sobe um pouco, o controle entra de baixo, pela mola da tela.
   if (ctlAnim < 0.995f) {
     float ag = a * (1.0f - anim_clamp(ctlAnim * 1.6f, 0.0f, 1.0f)), dy = -10.0f * ctlAnim;
-    for (i = 0; i < nEst(); i++) {
-      GfxRect r = { x0 + (i % FX_BARRA_COLS) * (cw + 6.0f), y + dy + (i / FX_BARRA_COLS) * (IL_EST_CEL_H + 6.0f),
+    for (i = 0; i < n; i++) {
+      GfxRect r = { x0 + estColunaGrade(i, n) * (cw + 6.0f), y + dy + (i / FX_BARRA_COLS) * (IL_EST_CEL_H + 6.0f),
                     cw, IL_EST_CEL_H };
       celulaEstilo(estId(i), i, r, ag, assentada && ctlAnim < 0.01f);
     }

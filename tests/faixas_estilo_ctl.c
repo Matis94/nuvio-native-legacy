@@ -56,6 +56,16 @@ int main(void) {
   estilo = (VideoLegendaEstilo){ 120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_INTER, 0, -1 };
   coluna = FX_COL_ESTILO;
 
+  // Outline and its colour share a row. The remote skips empty grid columns.
+  irPara(EST_BORDA_ID);
+  assert(tecla(SDLK_RIGHT, 0) && estId(foco[FX_COL_ESTILO]) == EST_COR_BORDA);
+  assert(estColunaGrade(estPos(EST_RESTAURAR), nEst()) == FX_BARRA_COLS - 1);
+  irPara(EST_ATRASO);
+  assert(tecla(SDLK_RIGHT, 0) && estId(foco[FX_COL_ESTILO]) == EST_RESTAURAR);
+  assert(tecla(SDLK_UP, 0) && estId(foco[FX_COL_ESTILO]) == EST_POSICAO);
+  assert(tecla(SDLK_DOWN, 0) && estId(foco[FX_COL_ESTILO]) == EST_RESTAURAR);
+  assert(tecla(SDLK_LEFT, 0) && estId(foco[FX_COL_ESTILO]) == EST_ATRASO);
+
   // Tamanho: OK opens the slider; the arrows change the value; Back closes it.
   irPara(0);
   assert(tecla(SDLK_RETURN, 0) == 1 && ctl == 0 && estTipo(ctl) == 1);
