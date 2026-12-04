@@ -131,6 +131,18 @@ void audioext_definir_sonda(int (*fn)(const char *url, const char *cab, AudioExt
 int audioext_sonda_disponivel(void);
 unsigned audioext_sondar(const char *url, const char *cab);
 int audioext_sonda_resultado(unsigned ger, AudioExtFaixa *out, int max);
+// LANGUAGES LEARNED FROM THE FILE: what a version's header said (the hold-OK
+// probe) or what its audio plays as (the converter), by the version's URL. A
+// version whose label names no language (a Persian CopyStream version) sat
+// under Unknown, and the language tab of the track it was playing counted 0.
+// Codes as the file has them ("per"). learn: 1 when something new came in
+// (the generation went up).
+int audioext_aprender_idiomas(const char *url, const char *const *cods, int n);
+int audioext_idiomas_aprendidos(const char *url, char out[][8], int max);
+unsigned audioext_aprendidos_geracao(void);
+// The URL of the version the player confirmed playing ("" when none): unlike
+// the marked one, it does not move to a new pick before that one plays.
+const char *audioext_url_tocando(void);
 int audioext_tem_marca(void);
 const char *audioext_idioma(void);
 // The source with this URL is the marked one (for the sheet's label).

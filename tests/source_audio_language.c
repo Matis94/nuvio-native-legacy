@@ -148,6 +148,29 @@ int main(void) {
   ling_local_audio("en");assert(!temAudioPreferido(&lista[0]) && temAudioPreferido(&lista[1]));
   stream_definir_lista(cacheRows+1,1);assert(temAudioPreferido(&lista[0]));
   stream_definir_lista(NULL,0);assert(!audioFiltroCache.match && !audioFiltroCache.cap);aberta=0;
-  puts("PASS: selected-language chip, add-on label fallback, declared precedence and subtitle/URL/provider isolation");
+  // Audio from another source: Persian written out in a label counts as a
+  // version language; a subtitle line and the add-on's own name do not.
+  { static Stream p; AudioExtEntrada e;
+    static const struct { const char *rotulo, *descricao, *provedor; int fa; } C[] = {
+      { "CopyStream 1080p", "Movie.2024.1080p\nFarsi Dubbed", "CopyStream", 1 },
+      { "\xd8\xaf\xd9\x88\xd8\xa8\xd9\x84\xd9\x87 \xd9\x81\xd8\xa7\xd8\xb1\xd8\xb3\xdb\x8c 720p", "", "X", 1 },
+      { "Movie 1080p PERSIAN", "", "X", 1 },
+      { "Movie 1080p", "Farsi Sub", "X", 0 },
+      { "Persian Streams 1080p", "", "Persian Streams", 0 },
+      { "Movie 1080p", "Persiana", "X", 0 },
+    };
+    for (size_t i = 0; i < sizeof C / sizeof *C; i++) {
+      memset(&p, 0, sizeof p);
+      snprintf(p.url, sizeof p.url, "https://example.test/v%zu.mkv", i);
+      snprintf(p.rotulo, sizeof p.rotulo, "%s", C[i].rotulo);
+      snprintf(p.descricao, sizeof p.descricao, "%s", C[i].descricao);
+      snprintf(p.provedor, sizeof p.provedor, "%s", C[i].provedor);
+      stream_audioext_entrada(&p, &e);
+      int tem = 0;
+      for (int j = 0; j < e.nIdiomas; j++) if (!strcmp(e.idiomas[j], "fa")) tem = 1;
+      if (tem != C[i].fa) fprintf(stderr, "Persian label mismatch: %s / %s\n", C[i].rotulo, C[i].descricao);
+      assert(tem == C[i].fa);
+    } }
+  puts("PASS: selected-language chip, add-on label fallback, declared precedence and subtitle/URL/provider isolation, Persian in version labels");
   return 0;
 }

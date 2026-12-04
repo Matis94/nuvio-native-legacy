@@ -4206,6 +4206,39 @@ static int filtroTem(const Stream *s, int cat, const char *nome) {
  * "BEN" as Bengali (owner 17/11, Dexter: Resurrection, two such versions
  * under "BEN" with English tracks only). True when a name or the
  * description carries it, separators and case ignored. */
+/* Persian written out in a label ("Persian", "Farsi", "فارسی", "پارسی"): the
+ * Persian add-ons say it in words, with no declared list (CopyStream). A
+ * line about subtitles ("Farsi Sub", "زیرنویس فارسی") is left out, and the
+ * add-on's own name ("Persian Streams") is blanked first: it says nothing of
+ * a file's audio. Only Persian: the other languages come from the lists. */
+static int aextPalavraAscii(const char *l, const char *w) {
+  size_t n = strlen(w);
+  for (const char *p = l; (p = strstr(p, w)); p++)
+    if ((p == l || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[n])) return 1;
+  return 0;
+}
+static int aextPersa(const char *t, const char *addon) {
+  const char *p = t;
+  char ad[96];
+  if (!t) return 0;
+  snprintf(ad, sizeof ad, "%s", addon ? addon : "");
+  for (char *c = ad; *c; c++) *c = (char)tolower((unsigned char)*c);
+  while (*p) {
+    const char *fim = strchr(p, '\n');
+    size_t n = fim ? (size_t)(fim - p) : strlen(p);
+    char l[512];
+    snprintf(l, sizeof l, "%.*s", (int)(n < sizeof l ? n : sizeof l - 1), p);
+    for (char *c = l; *c; c++) *c = (char)tolower((unsigned char)*c);
+    if (ad[0]) for (char *q = l; (q = strstr(q, ad)); ) memset(q, ' ', strlen(ad));
+    if (!strstr(l, "sub") && !strstr(l, "legend") && !strstr(l, "\xd8\xb2\xdb\x8c\xd8\xb1\xd9\x86\xd9\x88\xdb\x8c\xd8\xb3") &&
+        (aextPalavraAscii(l, "persian") || aextPalavraAscii(l, "farsi") ||
+         strstr(l, "\xd9\x81\xd8\xa7\xd8\xb1\xd8\xb3\xdb\x8c") || strstr(l, "\xd9\xbe\xd8\xa7\xd8\xb1\xd8\xb3\xdb\x8c")))
+      return 1;
+    if (!fim) break;
+    p = fim + 1;
+  }
+  return 0;
+}
 static int grupoBenTheMen(const Stream *s) {
   const char *campos[] = { s->arquivo, s->descricao, s->rotulo };
   for (size_t k = 0; k < sizeof campos / sizeof *campos; k++) {
@@ -4259,6 +4292,11 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
       if (!dup) snprintf(e->idiomas[e->nIdiomas++], sizeof e->idiomas[0], "%s", cod);
     }
     p = f ? f + 1 : fim;
+  }
+  if (e->nIdiomas < AUDIOEXT_IDIOMAS && (aextPersa(s->rotulo, s->provedor) || aextPersa(s->descricao, s->provedor))) {
+    int dup = 0;
+    for (int j = 0; j < e->nIdiomas; j++) if (ling_casa(e->idiomas[j], "fa") || ling_casa("fa", e->idiomas[j])) dup = 1;
+    if (!dup) snprintf(e->idiomas[e->nIdiomas++], sizeof e->idiomas[0], "fa");
   }
   // Several audio tags (a Polish DD and an English DTS-HD): the one the TV
   // takes as it is decides; DTS/TrueHD only when nothing else was declared.

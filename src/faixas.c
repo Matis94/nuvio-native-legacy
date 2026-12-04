@@ -35,6 +35,9 @@
 #include "doadorfontes.h"
 #include "audioext.h"
 #include "audioextlista.h"
+#ifdef NV_WEBOS
+#include "dts/doador_webos.h"
+#endif
 #include "audioextaddons.h"
 #include "audioextep.h"
 #include "tex_cache.h"
@@ -693,6 +696,7 @@ static uint32_t extImpressaoDe(const Stream *s) {
   return h ? h : 1;
 }
 static unsigned extGeracao, extRevisao, extAddonsVer, extVersoesVer;
+static unsigned extAprendVer;   // audioext_aprendidos_geracao() the list was built at
 static int extListaN = -1;
 // The episode whose versions the pages list (faixas_fonte.inc): 0 = the one
 // on screen, from the player's own source list; another one, from its own
@@ -727,15 +731,32 @@ static void extMontar(int forcar) {
   const char *urlVideo = exEpN > 0 ? "" : video_url_atual();
   AudioExtOpcoes o;
   if (!extMenu() || !stream_lista_do_alvo_atual()) { extAllN = 0; extListaN = -1; return; }
+#ifdef NV_WEBOS
+  // The version playing: its audio tracks' languages, as the converter read
+  // them when it opened it (a Persian version whose label names no language
+  // sat under Unknown, and the Persian tab it was playing counted 0). Once a
+  // second; audioext_aprender_idiomas bumps the generation only for news. The
+  // URL confirmed playing, not the marked one: a new pick moves that at once.
+  { static Uint32 visto;
+    Uint32 t = SDL_GetTicks();
+    if (audioext_url_tocando()[0] && (!visto || t - visto >= 1000u)) {
+      char d[AUDIOEXT_FAIXAS_MAX][16];
+      const char *l[AUDIOEXT_FAIXAS_MAX];
+      int nd = doaw_doador_linguas(d, AUDIOEXT_FAIXAS_MAX);
+      for (int i = 0; i < nd; i++) l[i] = d[i];
+      visto = t ? t : 1;
+      audioext_aprender_idiomas(audioext_url_tocando(), l, nd);
+    } }
+#endif
   if (exEpN > 0) audioextep_estado();   // takes in the list that came back
   n = extFontesN();
   // A source's state changed too (marked not cached after a debrid
-  // placeholder), or Settings > Addons.
+  // placeholder), Settings > Addons, or a file taught a version its languages.
   if (!forcar && extGeracao == stream_lista_geracao() && extListaN == n && extRevisao == stream_revisao() &&
       extAddonsVer == audioext_addons_versao() && extEpVisto == exEpN && extEpGerVisto == audioextep_geracao() &&
-      extVersoesVer == audioext_versoes_geracao()) return;
+      extVersoesVer == audioext_versoes_geracao() && extAprendVer == audioext_aprendidos_geracao()) return;
   extGeracao = stream_lista_geracao(); extRevisao = stream_revisao(); extAddonsVer = audioext_addons_versao();
-  extVersoesVer = audioext_versoes_geracao();
+  extVersoesVer = audioext_versoes_geracao(); extAprendVer = audioext_aprendidos_geracao();
   extEpVisto = exEpN; extEpGerVisto = audioextep_geracao();
   extListaN = n; extAllN = 0;
   if (n <= 0) { exReconstruir(); return; }
@@ -767,6 +788,19 @@ static void extMontar(int forcar) {
         stream_audioext_versao(st, extVersao[i], sizeof extVersao[i]);
         extImpressao[i] = h; extLido[i] = 1;
       } }
+    // What the file itself said (hold-OK probe, or the converter while it
+    // played): the label may name no language at all, or not this one.
+    if (st) {
+      char ap[AUDIOEXT_IDIOMAS][8];
+      int na = audioext_idiomas_aprendidos(st->url, ap, AUDIOEXT_IDIOMAS);
+      for (int j = 0; j < na; j++) {
+        AudioExtEntrada *e = &extEnt[i];
+        int dup = 0;
+        for (int q = 0; q < e->nIdiomas && !dup; q++)
+          dup = !strcasecmp(e->idiomas[q], ap[j]) || ling_casa(e->idiomas[q], ap[j]) || ling_casa(ap[j], e->idiomas[q]);
+        if (!dup && e->nIdiomas < AUDIOEXT_IDIOMAS) snprintf(e->idiomas[e->nIdiomas++], sizeof e->idiomas[0], "%s", ap[j]);
+      }
+    }
     extEnt[i].atual = i == atual || (st && urlVideo && urlVideo[0] && !strcmp(st->url, urlVideo));
     extEnt[i].foraFiltro = st && !audioext_addon_ligado(st->addonChave);
     extEnt[i].corte = extCorte(st, NULL);
