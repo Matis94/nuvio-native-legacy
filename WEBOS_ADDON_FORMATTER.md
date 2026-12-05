@@ -4,8 +4,10 @@ The From addon source-text option uses the supplied name and description in
 full-width cards, with a separate badge row, colored emoji and country flags.
 Five description lines are visible without focus. The selected card expands
 to at most ninety-six wrapped lines, from up to twelve source lines. Long release
-filenames wrap at punctuation or complete UTF-8 boundaries. A filename supplied
-separately by the addon is included when it is absent from the description.
+filenames wrap at punctuation or complete UTF-8 boundaries. The card shows
+only the formatter's lines: a filename the addon supplies separately
+(behaviorHints.filename) is not added under them; a formatter that wants it
+writes it in the description (owner, 05/12/2026, as NuvioTV).
 
 From Nuvio also wraps the complete filename on the focused card. Its other
 layout and source-selection behavior remain unchanged. Audio hints remain presentation/filter evidence, not verified tracks.
