@@ -17,6 +17,7 @@
 #include "fichameta.h"
 #include "metaprov.h"
 #include "metaep.h"
+#include "progresso.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -806,6 +807,57 @@ static int mesmaSerie(const char *a, const char *b) {
   return la == lb && !strncmp(a, b, la);
 }
 
+// SIMKL NUMBERS EPISODES ITS OWN WAY (owner 05/12, Farscape on the C5).
+// Scrobbles leave here with the episode's TVDB id (metaep_scrobble_corpo), so
+// Simkl stores the right episode; but /sync/playback answers with Simkl's
+// season/number, and that order can differ from the addon's (Farscape S2: our
+// S2E9 came back as S2E8). The card then showed S2E8 with the local record of
+// the FINISHED S2E8 under it: "1 min left". Playback carries no episode id to
+// map back (api.simkl.org: season, number, tvdb_season, tvdb_number only).
+// What this TV played is known locally, in our numbering: a paused Simkl entry
+// of the same show with the same percentage (within 2) as a local record of
+// another episode, paused within 15 minutes of it, is that local session, and
+// takes its episode. Entries played elsewhere (no such record) stay as Simkl
+// gave them. Returns how many entries moved.
+int simkl_alinhar_local(CatItem *v, int n, const ProgRegistro *regs, int nr) {
+  int movidos = 0;
+  for (int i = 0; i < n; i++) {
+    CatItem *d = &v[i];
+    char serie[48];
+    int melhor = -1, igual = 0;
+    long long melhorDt = 0;
+    if (strcmp(d->tipo, "series") || d->temporada < 0 || d->episodio <= 0 || d->progresso <= 0) continue;
+    { size_t l = idbase_len(d->imdb);   // the title part of "tt123:2:9"
+      if (l >= sizeof serie) continue;
+      memcpy(serie, d->imdb, l); serie[l] = 0; }
+    for (int k = 0; k < nr && !igual; k++) {
+      const ProgRegistro *r = &regs[k];
+      double pct;
+      long long dt;
+      if (strcmp(r->contentId, serie) || r->episodio <= 0 || r->durSeg < 60.0) continue;
+      pct = 100.0 * r->posSeg / r->durSeg;
+      if (fabs(pct - (double)d->progresso) > 2.0) continue;
+      dt = d->retomadoMs > 0 && r->lastWatchedMs > 0 ? llabs(d->retomadoMs - r->lastWatchedMs) : -1;
+      if (dt > 15LL * 60 * 1000) continue;
+      if (r->temporada == d->temporada && r->episodio == d->episodio) { igual = 1; break; }
+      if (dt < 0) continue;   // no clock on one side: not enough to move it
+      if (melhor < 0 || dt < melhorDt) { melhor = k; melhorDt = dt; }
+    }
+    if (igual || melhor < 0) continue;
+    printf("[simkl] playback %s %d%%: S%dE%d by the local record of this TV (Simkl's own episode order)\n",
+           d->imdb, d->progresso, regs[melhor].temporada, regs[melhor].episodio);
+    d->temporada = regs[melhor].temporada;
+    d->episodio = regs[melhor].episodio;
+    d->nomeEpisodio[0] = 0;
+    d->tvdbEp = 0;
+    snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", serie, d->temporada, d->episodio);
+    movidos++;
+  }
+  return movidos;
+}
+// Weak: the Simkl tests link simkl.c without the progress store.
+extern int prog_ler(ProgRegistro *saida, int max) __attribute__((weak));
+
 int simkl_continuar(CatItem *saida, int max) {
   CatItem *prox;
   long long ids[SMK_PLAY_MAX];
@@ -843,6 +895,10 @@ int simkl_continuar(CatItem *saida, int max) {
   if (!pedidoAtual(pedido)) { free(cPlay); free(cAssist); free(cAnime); return 0; }
   n = simkl_ler_playback(cPlay, saida, ids, max);
   int nPausados = n;
+  if (n > 0 && prog_ler) {
+    ProgRegistro *regs = malloc(sizeof *regs * PROG_MAX);
+    if (regs) { simkl_alinhar_local(saida, n, regs, prog_ler(regs, PROG_MAX)); free(regs); }
+  }
   prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
   nP = prox && ajustes_cw_proximo() ? simkl_ler_assistindo(cAssist, prox, SMK_PLAY_MAX) : 0;
   // O mesmo leitor aceita a raiz "anime"; funde aqui, dedup por serie, para

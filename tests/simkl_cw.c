@@ -512,6 +512,43 @@ static void perfilStats(void) {
   OK("perfil: identidade e estatisticas mensais saem do Simkl; outro mes fica fora");
 }
 
+// SIMKL'S OWN EPISODE ORDER (owner 05/12, Farscape): a paused entry that is
+// this TV's session in another numbering takes the local record's episode.
+static void alinharLocal(void) {
+  const long long T = 1796400000000LL;
+  CatItem v[4];
+  ProgRegistro r[3];
+  memset(v, 0, sizeof v); memset(r, 0, sizeof r);
+  for (int i = 0; i < 4; i++) { snprintf(v[i].tipo, sizeof v[i].tipo, "series"); v[i].progresso = 47; }
+  // 0: Simkl says S2E8 47%; this TV played S2E9 to 47.2% two seconds earlier
+  //    and finished S2E8 yesterday.
+  snprintf(v[0].imdb, sizeof v[0].imdb, "tt0187636:2:8"); v[0].temporada = 2; v[0].episodio = 8;
+  snprintf(v[0].nomeEpisodio, sizeof v[0].nomeEpisodio, "Simkl title"); v[0].retomadoMs = T;
+  // 1: the same show and numbering on both sides: untouched.
+  snprintf(v[1].imdb, sizeof v[1].imdb, "tt0187636:2:9"); v[1].temporada = 2; v[1].episodio = 9; v[1].retomadoMs = T;
+  // 2: another show, no local record: untouched.
+  snprintf(v[2].imdb, sizeof v[2].imdb, "tt0903747:1:5"); v[2].temporada = 1; v[2].episodio = 5; v[2].retomadoMs = T;
+  // 3: same show and percentage, but paused two hours from the local record.
+  snprintf(v[3].imdb, sizeof v[3].imdb, "tt0187636:3:1"); v[3].temporada = 3; v[3].episodio = 1;
+  v[3].retomadoMs = T + 2LL * 3600 * 1000;
+  snprintf(r[0].contentId, sizeof r[0].contentId, "tt0187636"); r[0].temporada = 2; r[0].episodio = 9;
+  r[0].posSeg = 1302.9; r[0].durSeg = 2759.1; r[0].lastWatchedMs = T - 2000;
+  snprintf(r[1].contentId, sizeof r[1].contentId, "tt0187636"); r[1].temporada = 2; r[1].episodio = 8;
+  r[1].posSeg = 2700.0; r[1].durSeg = 2759.0; r[1].lastWatchedMs = T - 86400000LL;
+  int movidos = simkl_alinhar_local(v, 4, r, 2);
+  assert(movidos == 1);
+  assert(!strcmp(v[0].imdb, "tt0187636:2:9") && v[0].temporada == 2 && v[0].episodio == 9);
+  assert(v[0].nomeEpisodio[0] == 0 && v[0].progresso == 47 && v[0].retomadoMs == T);
+  assert(!strcmp(v[1].imdb, "tt0187636:2:9"));
+  assert(!strcmp(v[2].imdb, "tt0903747:1:5"));
+  assert(!strcmp(v[3].imdb, "tt0187636:3:1"));
+  // A movie, or a record without a clock, never moves anything.
+  snprintf(v[0].imdb, sizeof v[0].imdb, "tt0187636:2:8"); v[0].episodio = 8;
+  r[0].lastWatchedMs = 0;
+  assert(simkl_alinhar_local(v, 1, r, 1) == 0 && v[0].episodio == 8);
+  OK("Simkl's own episode order: this TV's paused session keeps its episode (Farscape S2E9, not S2E8)");
+}
+
 int main(int argc, char **argv) {
   (void)argv;
   if (argc > 1) {
@@ -549,6 +586,7 @@ int main(int argc, char **argv) {
   unlink(caminho);
   assert(!vazou);
   OK("o token nunca aparece no stdout do modulo");
+  alinharLocal();
   printf("simkl_cw: tudo ok\n");
   return 0;
 }

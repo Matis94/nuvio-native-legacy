@@ -191,4 +191,10 @@ void simkl_scrobble_drenar(unsigned ms);
 void simkl_esquecer(void);
 void simkl_abrir_sessao(void);
 
+// Paused Simkl entries come in Simkl's own episode order; one that matches a
+// local record of this TV (same show, same percentage, same session) takes the
+// record's episode. Pure, for the tests; simkl_continuar calls it.
+#include "progresso.h"
+int simkl_alinhar_local(CatItem *v, int n, const ProgRegistro *regs, int nr);
+
 #endif
