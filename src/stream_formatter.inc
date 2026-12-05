@@ -264,31 +264,17 @@ static void pecasAddon(const char *ini, size_t n, LinhaAddon *l) {
     p = fim;
   }
 }
-// AIOStreams templates can remove this display-only library prefix from the
-// description. Compare the same filename without changing playback metadata.
-static const char *addonArquivoComparar(const char *nome) {
-  if(!strncmp(nome,"[Cloud]",7)) {
-    nome+=7;
-    while(*nome==' ' || *nome=='\t')nome++;
-  }
-  return nome;
-}
+// The card shows what the add-on's formatter sent and nothing more (owner
+// 05/12, as NuvioTV): behaviorHints.filename is no longer added under it.
+// Formatters that want the file name write it in the description themselves.
 static int linhasAddon(const Stream *s, LinhaAddon *out, int max) {
-  int nl = 0, arquivoVisto = 0;
-  const char *comparar=addonArquivoComparar(s->arquivo);
-  const char *arq = comparar[0] ? strstr(s->descricao,comparar) : NULL;
+  int nl = 0;
   for (const char *p = s->descricao; *p && nl < max;) {
     const char *f = strchr(p,'\n');
-    if (arq && arq >= p && (!f || arq < f)) arquivoVisto = 1;
     pecasAddon(p,f ? (size_t)(f-p) : strlen(p),&out[nl]);
     if (out[nl].n) nl++;
     if (!f) break;
     p=f+1;
-  }
-  if(max>0 && s->arquivo[0] && !arquivoVisto) {
-    if(nl==max)nl--;
-    pecasAddon(s->arquivo,strlen(s->arquivo),&out[nl]);
-    if(out[nl].n)nl++;
   }
   return nl;
 }
@@ -302,8 +288,6 @@ static int linhasAddonContar(const Stream *s) {
       tem=0; if(!*p)break;
     } else if (*p>' ') tem=1;
   }
-  const char *comparar=addonArquivoComparar(s->arquivo);
-  if(nl<FOLHA_ADDON_LINHAS && s->arquivo[0] && (!comparar[0] || !strstr(s->descricao,comparar)))nl++;
   return nl;
 }
 static void tituloAddon(const Stream *s, char *buf, size_t tam) {
