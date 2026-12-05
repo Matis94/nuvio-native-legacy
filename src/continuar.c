@@ -48,35 +48,10 @@ static void pedirEpisodios(int idx, const char *imdb) {
   desc_episodios(idx, 0);
 }
 
-// [simkldiag] TEMPORARIO (05/12): uma linha quando o que a KARTA mostra muda
-// (nao por quadro). Sair depois do diagnostico do Farscape com o Simkl.
-static void diagCartao(const CatItem *orig, const CatItem *ci) {
-  static struct { char imdb[64]; int t, e, pct, rest; } vistos[24];
-  static int nVistos;
-  int i;
-  for (i = 0; i < nVistos; i++)
-    if (!strcmp(vistos[i].imdb, orig->imdb)) break;
-  if (i < nVistos && vistos[i].t == ci->temporada && vistos[i].e == ci->episodio &&
-      vistos[i].pct == ci->progresso && vistos[i].rest == ci->restanteMin) return;
-  if (i == nVistos) {
-    if (nVistos < 24) nVistos++;
-    else i = nVistos - 1;
-  }
-  snprintf(vistos[i].imdb, sizeof vistos[i].imdb, "%s", orig->imdb);
-  vistos[i].t = ci->temporada; vistos[i].e = ci->episodio;
-  vistos[i].pct = ci->progresso; vistos[i].rest = ci->restanteMin;
-  printf("[simkldiag] karta %s mostra T%dE%d pct=%d restanteMin=%d%s (simkl a seguir=%d, trakt a seguir=%d)\n",
-         orig->imdb, ci->temporada, ci->episodio, ci->progresso, ci->restanteMin,
-         ci != orig ? " (proximo episodio do terminado)" : "",
-         simkl_e_a_seguir(orig->imdb), trakt_e_a_seguir(orig->imdb));
-  fflush(stdout);
-}
-
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
   ProxSugestao prox;
   int idx;
-  const CatItem *origDiag = ci;
   if (!ci) return;
   // Episodio ja terminado (ajuste Percentual assistido): o card passa a
   // anunciar o PROXIMO (prox_seguinte, proximo.h). A decisao mora aqui, e nao
@@ -104,7 +79,6 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     }
   }
 
-  diagCartao(origDiag, ci);
   {
   float esc = r.w / NV_DESTAQUE_W;
   float pad = NV_CW_PAD * esc, largura = r.w - pad * 2;

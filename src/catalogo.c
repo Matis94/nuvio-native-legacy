@@ -2694,21 +2694,6 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   tProg = cat_relogio_ms();
   aplicarProgressoEm(novo, novoN, regs, nRegs);
   tProg = cat_relogio_ms() - tProg;
-  // [simkldiag] TEMPORARIO (05/12): o que o card mostra depois do disco.
-  { int q;
-    for (q = 0; q < qtd; q++) {
-      const CatItem *a = &lista[q], *b = &novo[cwIni + q];
-      printf("[simkldiag] publicado cw[%d] %s T%dE%d pct=%d restanteMin=%d retomadoMs=%lld%s",
-             q, b->imdb, b->temporada, b->episodio, b->progresso, b->restanteMin,
-             (long long)b->retomadoMs,
-             (a->temporada != b->temporada || a->episodio != b->episodio ||
-              a->progresso != b->progresso || a->restanteMin != b->restanteMin) ? "" : "\n");
-      if (a->temporada != b->temporada || a->episodio != b->episodio ||
-          a->progresso != b->progresso || a->restanteMin != b->restanteMin)
-        printf(" (mudou pelo progresso local: era T%dE%d pct=%d restanteMin=%d)\n",
-               a->temporada, a->episodio, a->progresso, a->restanteMin);
-    }
-    fflush(stdout); }
   __atomic_store_n(&n, 0, __ATOMIC_RELEASE);
   nFils = 0;
   aposentar(itens);
