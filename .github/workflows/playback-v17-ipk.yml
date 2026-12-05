@@ -209,6 +209,7 @@ jobs:
         timeout-minutes: 12
         run: |
           SANITIZE=1 bash tests/cwlocal.sh
+          SANITIZE=1 bash tests/cw_restante_remoto.sh
           bash tests/fontepref_lancamento.sh
           bash tests/formatter_filename_tail.sh
       - name: Conversion refill and progressing HTTP gaps

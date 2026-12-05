@@ -135,6 +135,29 @@ void metaprov_duracao(char *s, size_t n) {
   if (*p == 'm' && (!p[1] || !strcmp(p, "min"))) snprintf(s, n, "%d min", v);
 }
 
+
+// DURACAO DE TEXTO EM MINUTOS, para o "N min restantes" de quem nao manda a
+// duracao do episodio (o Simkl so manda a porcentagem). O Cinemeta escreve
+// "45 min", mas tambem "1h", "1h 30min" ou "1:30"; atoi lia "1h" como 1 minuto.
+// Menos de 5 min nao e duracao de episodio nem de filme: 0, e o card fica so
+// com a barra em vez de prometer "1 min" num episodio pela metade.
+int metaprov_minutos(const char *r) {
+  int a = 0, b = 0, m;
+  const char *p = r;
+  if (!p) return 0;
+  while (*p == ' ') p++;
+  if (*p < '0' || *p > '9') return 0;
+  while (*p >= '0' && *p <= '9' && a < 100000) a = a * 10 + (*p++ - '0');
+  while (*p == ' ') p++;
+  if (*p == 'h' || *p == 'H' || *p == ':') {
+    p++;
+    while (*p && (*p < '0' || *p > '9')) p++;
+    while (*p >= '0' && *p <= '9' && b < 1000) b = b * 10 + (*p++ - '0');
+    m = a * 60 + b;
+  } else m = a;
+  return m >= 5 && m <= 1000 ? m : 0;
+}
+
 void metaprov_chave(char *dst, size_t n, const char *tipo, const char *id) {
   snprintf(dst, n, "nuvio:%s/%s/%s", metaprov_idioma(), tipo ? tipo : "",
            id ? id : "");

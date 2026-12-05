@@ -3315,11 +3315,11 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
     // instante — um registro local mais VELHO que o paused_at remoto nao
     // manda em nada.
     { ProgRegistro r; char id[24], chave[48];
-      int tt = v[i].temporada, ee = v[i].episodio;
+      int tt = v[i].temporada, ee = v[i].episodio, temReg;
       prog_content_id(id, sizeof id, v[i].imdb, &tt, &ee);
       prog_chave(chave, sizeof chave, id, tt, ee);
-      if (prog_por_chave(chave, &r) && r.durSeg > 1.0 &&
-          r.lastWatchedMs > v[i].retomadoMs) {
+      temReg = prog_por_chave(chave, &r) && r.durSeg > 1.0;
+      if (temReg && r.lastWatchedMs > v[i].retomadoMs) {
         int pct = (int)(100.0 * r.posSeg / r.durSeg);
         // "A SEGUIR" ABERTO E LARGADO NO COMECO NAO SAI DA FILEIRA. Visto na
         // C9 em 22/09: abrir o "Up next" de Adolescence (S1E2) e voltar aos 30 s
@@ -3331,6 +3331,20 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
         if (pct < 1 && aSeguir(v[i].imdb)) pct = 0;
         else if (!emAndamento(pct)) { (*fora)++; continue; }
         v[i].progresso = pct;
+      }
+      // OS MINUTOS QUE FALTAM VEM DA DURACAO REAL, quando esta TV tocou o
+      // mesmo episodio. O remoto so sabe a porcentagem: o Simkl nao manda
+      // duracao (enfeitar usava a da SERIE no Cinemeta) e a do Trakt e a
+      // nominal. Farscape S2E9 a 52% (log de 05/12): o player dizia 22 min, o
+      // Trakt 29 e o Simkl "1 min" — e o Simkl ganhava a fusao porque o
+      // paused_at dele, arredondado ao segundo, saia alguns ms mais novo que
+      // o registro daqui. Vale com qualquer instante: a duracao do arquivo
+      // nao envelhece, so a posicao (que aqui e a porcentagem do remoto).
+      if (temReg && r.durSeg >= 60.0 && v[i].progresso > 0 && v[i].progresso < 100) {
+        double resto = r.lastWatchedMs > v[i].retomadoMs
+                     ? r.durSeg - r.posSeg
+                     : r.durSeg * (100 - v[i].progresso) / 100.0;
+        v[i].restanteMin = resto > 0 ? (int)(resto / 60.0 + 0.5) : 0;
       } }
     // O EPISODIO VELHO DO REMOTO NAO VOLTA POR CIMA DO QUE ESTA TV VIU DEPOIS.
     // O cruzamento acima e por CHAVE (o mesmo episodio). Com outro episodio da
@@ -3578,8 +3592,16 @@ static int montarContinuar(CatItem *saida, int max) {
       if (mesmaObra(remotos[k], &doSimkl[i])) achou = k;
     if (achou < 0) { remotos[nR++] = &doSimkl[i]; continue; }
     repetidos++;
-    if (candidatoVence(&doSimkl[i], remotos[achou]))
+    if (candidatoVence(&doSimkl[i], remotos[achou])) {
+      // Mesmo episodio sem minutos no Simkl (duracao desconhecida): os do
+      // Trakt, que tem a duracao do episodio, valem mais que card sem selo.
+      if (doSimkl[i].restanteMin <= 0 && remotos[achou]->restanteMin > 0 &&
+          doSimkl[i].progresso > 0 &&
+          doSimkl[i].temporada == remotos[achou]->temporada &&
+          doSimkl[i].episodio == remotos[achou]->episodio)
+        doSimkl[i].restanteMin = remotos[achou]->restanteMin;
       remotos[achou] = &doSimkl[i];
+    }
   }
   nL = querConta ? continuarLocal(daConta, CONT_MAX) : 0;
   // Fonte "Conta" escolhida: a conta da o "a seguir" mesmo com Trakt/Simkl

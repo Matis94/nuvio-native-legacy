@@ -863,13 +863,15 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
     if (!d->meta[0])
       snprintf(d->meta, sizeof d->meta, "%.20s%s%.20s", ano,
                (ano[0] && r[0]) ? "  \xc2\xb7  " : "", r);
-    // Minutos que faltam: Trakt da a %, Cinemeta a duracao.
+    // Minutos que faltam: Trakt da a %, Cinemeta a duracao. A duracao passa
+    // por minutosDuracao: "1h" lido por atoi dava 1 min, e o Farscape do
+    // Simkl (que nao manda duracao) aparecia com "1 min restante" a 52%.
     if (d->restanteMin <= 0) {
+      int total = metaprov_minutos(r);
       if (d->progresso > 0 && d->progresso < 100) {
-        int total = atoi(r);
         if (total > 0) d->restanteMin = total - (total * d->progresso) / 100;
       } else if (d->progresso == 0) {
-        d->restanteMin = atoi(r);
+        d->restanteMin = total;
       }
     }
   }

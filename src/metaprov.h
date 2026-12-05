@@ -75,6 +75,9 @@ char *metaprov_busca_com(const char *tipo, const char *termo, int seg_nuvio,
 // "25min" (episodio); o Cinemeta, "148 min". Numero puro seguido de m/min, com
 // ou sem espaco, vira "N min"; qualquer outra coisa fica como veio.
 void metaprov_duracao(char *s, size_t n);
+// Minutos de uma duracao em texto ("45 min", "1h", "1h 30min", "1:30").
+// 0 quando nao ha numero ou da menos de 5 min (nao e duracao de episodio).
+int metaprov_minutos(const char *r);
 
 // Callback padrao (rede_baixar_st sem cabecalhos).
 char *metaprov_get_rede(const char *url, int seg, int *st, void *ctx);
