@@ -355,6 +355,8 @@ static void *fioPoll(void *u) {
         tokenNovo = 1;
         estado = SMK_LIGADO;
         falhasSeguidas = 0;
+        printf("[simkldiag] auth: Simkl CONECTADO (token novo recebido)\n");  // TEMPORARIO
+        fflush(stdout);
         break;
       case SMK_POLL_ESPERA:
         falhasSeguidas = 0;

@@ -10670,8 +10670,15 @@ static void eventoTela(const SDL_Event *e) {
       return;
     }
     if (focoOp == AJ_SIMKL) {
-      if (simklauth_token()[0]) { simklauth_desconectar(); simkl_esquecer(); desc_repetir(); }
-      else simklauth_comecar();
+      if (simklauth_token()[0]) {
+        printf("[simkldiag] ajustes: Simkl DESCONECTADO pela pessoa; refazendo Continuar\n");
+        fflush(stdout);
+        simklauth_desconectar(); simkl_esquecer(); desc_repetir();
+      } else {
+        printf("[simkldiag] ajustes: conectar Simkl (codigo pedido)\n");
+        fflush(stdout);
+        simklauth_comecar();
+      }
       return;
     }
     if (focoOp == AJ_DISCORD) {

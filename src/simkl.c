@@ -117,6 +117,45 @@ static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
   return 1;
 }
 
+
+// ------------------------------------------------------------ DIAG TEMPORARIO
+// [simkldiag] (05/12): Farscape "1 min restante" so com o Simkl ligado. Logs
+// para o teste de desligar/ligar o Simkl; sair depois do diagnostico. Nunca o
+// token: so corpos de resposta (titulos, ids, episodios, progresso, datas).
+static void diagTrecho(const char *rot, int i, const char *a, const char *b) {
+  char buf[901];
+  size_t len, off = 0;
+  int parte = 0;
+  if (!a || !b || b <= a) return;
+  len = (size_t)(b - a);
+  if (len > 3600) len = 3600;
+  while (off < len) {
+    size_t m = len - off > 900 ? 900 : len - off, j;
+    for (j = 0; j < m; j++) {
+      char c = a[off + j];
+      buf[j] = (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+    }
+    buf[m] = 0;
+    printf("[simkldiag] %s #%d.%d: %s\n", rot, i, parte++, buf);
+    off += m;
+  }
+}
+static void diagEntradas(const char *rot, const char *json, const char *vetor) {
+  const char *p;
+  int i = 0;
+  if (!json) { printf("[simkldiag] %s: sem corpo\n", rot); fflush(stdout); return; }
+  printf("[simkldiag] %s: %zu bytes\n", rot, strlen(json));
+  p = vetor ? js_array(json, NULL, vetor) : js_raiz_array(json);
+  for (; p && *p == '{'; p = js_prox(js_fim(p))) diagTrecho(rot, i++, p, js_fim(p));
+  if (!i) diagTrecho(rot, -1, json, json + strlen(json));
+  fflush(stdout);
+}
+static void diagItem(const char *rot, const CatItem *d) {
+  printf("[simkldiag] %s: %s T%dE%d pct=%d restanteMin=%d retomadoMs=%lld \"%s\" ep=\"%s\"\n",
+         rot, d->imdb, d->temporada, d->episodio, d->progresso, d->restanteMin,
+         (long long)d->retomadoMs, d->titulo, d->nomeEpisodio);
+}
+
 // ------------------------------------------------------------ leitores puros
 
 int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) {
@@ -161,7 +200,12 @@ int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) 
     // `progress` e porcentagem em float (0-100, "45.5"). Os limites de 1% a
     // 90% sao aplicados em montarContinuar, igual para as tres fontes.
     if (valorRaiz(p, f, "progress", &vi, &vf)) d->progresso = (int)atof(vi);
-    if (d->progresso < ajustes_cw_minimo() || d->progresso >= ajustes_cw_concluido()) continue;
+    if (d->progresso < ajustes_cw_minimo() || d->progresso >= ajustes_cw_concluido()) {
+      printf("[simkldiag] playback leitura: %s T%dE%d pct=%d fora dos limites %d-%d\n",
+             d->imdb, d->temporada, d->episodio, d->progresso, ajustes_cw_minimo(),
+             ajustes_cw_concluido());
+      continue;
+    }
     if (js_texto_raiz_em(p, f, "paused_at", quando, sizeof quando))
       d->retomadoMs = js_ms_iso(quando);
     if (ids) {
@@ -768,6 +812,8 @@ static void trocar(char **dst, char *novo) { free(*dst); *dst = novo; }
 static void scrobbleZerar(void);
 
 void simkl_esquecer(void) {
+  printf("[simkldiag] esquecer: caches do Simkl zerados (desvinculo/sessao/perfil)\n");
+  fflush(stdout);
   scrobbleZerar();
   pthread_mutex_lock(&trava);
   if (!++cacheGeracao) ++cacheGeracao;
@@ -841,8 +887,17 @@ int simkl_continuar(CatItem *saida, int max) {
     }
   }
   if (!pedidoAtual(pedido)) { free(cPlay); free(cAssist); free(cAnime); return 0; }
+  printf("[simkldiag] continuar: activities=%lu\n", h);
+  diagEntradas("sync/playback", cPlay, NULL);
+  diagEntradas("watching shows", cAssist, "shows");
+  diagEntradas("watching anime", cAnime, "anime");
   n = simkl_ler_playback(cPlay, saida, ids, max);
   int nPausados = n;
+  for (i = 0; i < n; i++) {
+    char rot[48];
+    snprintf(rot, sizeof rot, "pausado #%d (playback id %lld)", i, ids[i]);
+    diagItem(rot, &saida[i]);
+  }
   prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
   nP = prox && ajustes_cw_proximo() ? simkl_ler_assistindo(cAssist, prox, SMK_PLAY_MAX) : 0;
   // O mesmo leitor aceita a raiz "anime"; funde aqui, dedup por serie, para
@@ -862,6 +917,7 @@ int simkl_continuar(CatItem *saida, int max) {
     }
     nP += nA;
   }
+  for (k = 0; k < nP; k++) diagItem("a seguir candidato", &prox[k]);
   for (k = 0; k < nP; k++) {
     int ja = 0, alvo;
     for (i = 0; i < n && !ja; i++) ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
@@ -906,8 +962,11 @@ int simkl_continuar(CatItem *saida, int max) {
   }
   printf("[simkl] retomada: %d pausado(s) + %d a seguir candidato(s) -> %d\n", nPausados, nP, n);
   fflush(stdout);
+  for (i = 0; i < n; i++) diagItem("lote antes do enfeite", &saida[i]);
   if (n) n = trakt_enfeitar_lote_sessao ? trakt_enfeitar_lote_sessao(saida, n, pedido.sessao)
                                        : trakt_enfeitar_lote(saida, n);
+  for (i = 0; i < n; i++) diagItem("lote depois do enfeite", &saida[i]);
+  fflush(stdout);
   return pedidoAtual(pedido) ? n : 0;
 }
 
@@ -1318,6 +1377,8 @@ static void scrobbleEnviar(const ScrPedido *p) {
   // O log NUNCA leva o token: so a rota, o titulo e o status.
   printf("[simkl] scrobble %s %s %.1f%% -> %s (HTTP %d)\n", scrobble_nome(acao), id, pct,
          ok ? "ok" : "falhou", st);
+  printf("[simkldiag] scrobble corpo: %s\n", corpo);
+  if (r) diagTrecho("scrobble resposta", 0, r, r + strlen(r));
   fflush(stdout);
   pthread_mutex_lock(&travaScr);
   scrUltimoMs = agoraMs();

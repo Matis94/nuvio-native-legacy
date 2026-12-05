@@ -3300,14 +3300,39 @@ static void ajustarASeguir(CatItem *it) {
 // Aplica a um lote REMOTO (Trakt ou Simkl) os limites de 1% a 90% e o
 // cruzamento com o registro local mais novo. Compacta no lugar; devolve quantos
 // ficaram. `aSeguir` diz quais itens sao "a seguir" (entram com 0%).
+// [simkldiag] TEMPORARIO (05/12): Farscape "1 min" com o Simkl. Sair depois.
+static void diagCw(const char *fonte, const char *rot, const CatItem *d) {
+  printf("[simkldiag] %s %s: %s T%dE%d pct=%d restanteMin=%d retomadoMs=%lld\n", fonte, rot,
+         d->imdb, d->temporada, d->episodio, d->progresso, d->restanteMin,
+         (long long)d->retomadoMs);
+}
+static void diagRegsSerie(const char *fonte, const char *imdb, const ProgRegistro *regs, int k) {
+  size_t L = idbase_len(imdb);
+  int j, mostrados = 0;
+  for (j = 0; j < k && mostrados < 8; j++)
+    if (strlen(regs[j].contentId) == L && !strncmp(regs[j].contentId, imdb, L)) {
+      printf("[simkldiag] %s   local %s T%dE%d pos=%.0f dur=%.0f (%d%%) lastWatchedMs=%lld tocou=%d\n",
+             fonte, regs[j].contentId, regs[j].temporada, regs[j].episodio, regs[j].posSeg,
+             regs[j].durSeg, regs[j].durSeg > 1.0 ? (int)(100.0 * regs[j].posSeg / regs[j].durSeg) : -1,
+             (long long)regs[j].lastWatchedMs, regs[j].tocou);
+      mostrados++;
+    }
+}
+
 static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
                          int *fora) {
   int i, w, k = prog_ler(contRegs, PROG_MAX);
+  const char *fonteDiag = aSeguir == simkl_e_a_seguir ? "simkl" : "trakt";
   for (i = 0, w = 0; i < n; i++) {
+    diagCw(fonteDiag, "filtro entrada", &v[i]);
+    diagRegsSerie(fonteDiag, v[i].imdb, contRegs, k);
     // "A SEGUIR" (issue #66) entra com 0%: e o proximo episodio de uma serie
     // cujo ultimo terminou. Nao e "pausado", mas e "continuar".
     if ((!ajustes_cw_proximo() || !aSeguir(v[i].imdb)) &&
-        !emAndamento(v[i].progresso)) { (*fora)++; continue; }
+        !emAndamento(v[i].progresso)) {
+      printf("[simkldiag] %s filtro: %s fora (nem em andamento nem a seguir)\n", fonteDiag, v[i].imdb);
+      (*fora)++; continue;
+    }
     // O REGISTRO LOCAL MAIS NOVO VENCE A RESPOSTA REMOTA. Sem este cruzamento
     // a refazagem da fileira (issue #38) lia um /sync/playback que ainda nao
     // recebeu o scrobble que acabamos de mandar: o titulo terminado voltava a
@@ -3328,8 +3353,14 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
         // episodio que o app acabara de oferecer. Abaixo de 1% ele continua
         // sendo "a seguir" (progresso 0); do fim para cima (>90%) sai, como
         // antes, porque ai terminou. Vale para Trakt e Simkl (aSeguir).
+        printf("[simkldiag] %s filtro: %s registro local da mesma chave mais novo: pct %d -> %d "
+               "(local %lld > remoto %lld)\n", fonteDiag, v[i].imdb, v[i].progresso, pct,
+               (long long)r.lastWatchedMs, (long long)v[i].retomadoMs);
         if (pct < 1 && aSeguir(v[i].imdb)) pct = 0;
-        else if (!emAndamento(pct)) { (*fora)++; continue; }
+        else if (!emAndamento(pct)) {
+          printf("[simkldiag] %s filtro: %s fora (local terminado/fora de 1-90%%)\n", fonteDiag, v[i].imdb);
+          (*fora)++; continue;
+        }
         v[i].progresso = pct;
       } }
     // O EPISODIO VELHO DO REMOTO NAO VOLTA POR CIMA DO QUE ESTA TV VIU DEPOIS.
@@ -3376,6 +3407,7 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
     // "A seguir" que passa da desmarcacao da pessoa recua (ajustarASeguir).
     if (v[i].progresso == 0 && v[i].temporada >= 0 && v[i].episodio > 0 &&
         aSeguir(v[i].imdb)) ajustarASeguir(&v[i]);
+    diagCw(fonteDiag, "filtro saida", &v[i]);
     if (w != i) v[w] = v[i];
     w++;
   }
@@ -3578,8 +3610,13 @@ static int montarContinuar(CatItem *saida, int max) {
       if (mesmaObra(remotos[k], &doSimkl[i])) achou = k;
     if (achou < 0) { remotos[nR++] = &doSimkl[i]; continue; }
     repetidos++;
-    if (candidatoVence(&doSimkl[i], remotos[achou]))
-      remotos[achou] = &doSimkl[i];
+    { int vence = candidatoVence(&doSimkl[i], remotos[achou]);
+      diagCw("merge", "simkl", &doSimkl[i]);
+      diagCw("merge", "trakt", remotos[achou]);
+      printf("[simkldiag] merge: mesma obra Trakt x Simkl -> vence %s (ms simkl=%lld trakt=%lld)\n",
+             vence ? "SIMKL" : "TRAKT", instanteDaConta(&doSimkl[i]),
+             instanteDaConta(remotos[achou]));
+      if (vence) remotos[achou] = &doSimkl[i]; }
   }
   nL = querConta ? continuarLocal(daConta, CONT_MAX) : 0;
   // Fonte "Conta" escolhida: a conta da o "a seguir" mesmo com Trakt/Simkl
@@ -3607,9 +3644,14 @@ static int montarContinuar(CatItem *saida, int max) {
     memset(pularLocal, 0, sizeof pularLocal);
     for (i = 0; i < nR; i++)
       for (j = 0; j < nL; j++)
-        if (mesmaObra(remotos[i], &daConta[j]) &&
-            candidatoVence(remotos[i], &daConta[j]))
-          pularLocal[j] = 1;
+        if (mesmaObra(remotos[i], &daConta[j])) {
+          int vence = candidatoVence(remotos[i], &daConta[j]);
+          diagCw("conta x remoto", "remoto", remotos[i]);
+          diagCw("conta x remoto", "conta", &daConta[j]);
+          printf("[simkldiag] conta x remoto: vence %s (remoto %s)\n", vence ? "REMOTO" : "CONTA",
+                 doSimkl && remotos[i] >= doSimkl && remotos[i] < doSimkl + CONT_MAX ? "simkl" : "trakt");
+          if (vence) pularLocal[j] = 1;
+        }
   for (i = 0; i < nL && nJ < (int)(sizeof juntos / sizeof *juntos); i++) {
     if (pularLocal[i]) continue;
     juntos[nJ].item = &daConta[i];
@@ -3800,9 +3842,9 @@ static int montarContinuar(CatItem *saida, int max) {
   }
   for (i = 0; i < nJ; i++) {
     saida[i] = *juntos[i].item;
-    if (getenv("NUVIO_CW_LOG"))
-      printf("[desc] cw[%d] %s T%dE%d %d%% ms=%lld %s\n", i, saida[i].imdb, saida[i].temporada,
-             saida[i].episodio, saida[i].progresso, juntos[i].ms,
+    printf("[simkldiag] cw[%d] %s T%dE%d %d%% restanteMin=%d ms=%lld %s\n", i, saida[i].imdb,
+             saida[i].temporada, saida[i].episodio, saida[i].progresso, saida[i].restanteMin,
+             juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
              : "trakt");
