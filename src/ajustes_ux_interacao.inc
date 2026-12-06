@@ -490,12 +490,15 @@ static int uxEvento(SDL_Keycode k) {
         uxPendente = limita(uxOp, uxPendente + d * OPCOES[uxOp].passo);
       else {
         int ant = uxPendente;
-        do uxPendente += d;
-        while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && uxPendente >= 0 && uxPendente < nValores(uxOp) &&
-               (uxOp == AJ_TEX_MB ? texAcima(uxPendente)
-                                  : !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())));
-        if (uxPendente < 0) uxPendente = 0;
-        if (uxPendente >= nValores(uxOp)) uxPendente = nValores(uxOp) - 1;
+        int pos = ajOrdemEscolha(uxOp, uxPendente);
+        int n = nValores(uxOp);
+        do pos += d;
+        while ((uxOp == AJ_TEX_MB || uxOp == AJ_SALVOS_DEST) && pos >= 0 && pos < n &&
+               (uxOp == AJ_TEX_MB ? texAcima(pos)
+                                  : !ajustes_fonte_oferecida(pos, trakt_ativo(), simkl_ativo())));
+        if (pos < 0) pos = 0;
+        if (pos >= n) pos = n - 1;
+        uxPendente = ajOrdemEscolha(uxOp, pos);
         if (uxOp == AJ_TEX_MB && texAcima(uxPendente)) uxPendente = ant;
         else if (uxOp == AJ_SALVOS_DEST &&
                  !ajustes_fonte_oferecida(uxPendente, trakt_ativo(), simkl_ativo())) uxPendente = ant;

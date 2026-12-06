@@ -1555,7 +1555,7 @@
   T("Continuar e não começados", "Продовжити й не розпочаті"),
   T("Continuar na escolha de perfil", "Продовжити в обранні профілю"),
   T("Continuar no canto", "Залишити в кутку"),
-  T("Contorno (grosso)", "Контур (товстий)"),
+  T("Contorno (grosso)", "Контур (потовщений)"),
   T("Contorno (nítido)", "Контур (чіткий)"),
   T("Contorno (suave)", "Контур (м’який)"),
   T("Contorno do vidro", "Контур скла"),

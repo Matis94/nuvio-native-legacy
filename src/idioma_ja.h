@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "続きと未視聴"),
   T("Continuar na escolha de perfil", "プロフィール選択で続きを再生"),
   T("Continuar no canto", "隅に残す"),
-  T("Contorno (grosso)", "輪郭（太い）"),
+  T("Contorno (grosso)", "輪郭（太線）"),
   T("Contorno (nítido)", "輪郭（シャープ）"),
   T("Contorno (suave)", "輪郭（ソフト）"),
   T("Contorno do vidro", "ガラスの輪郭"),

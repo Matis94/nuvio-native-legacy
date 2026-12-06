@@ -1141,7 +1141,7 @@ static void aj2EditorNumero(GfxRect m) {
 }
 static void aj2EditorEscolha(GfxRect m) {
   const Opcao *o = &OPCOES[uxOp];
-  int n = nValores(uxOp), i, primeiro, vis;
+  int n = nValores(uxOp), primeiro, vis;
   float y, lx, lw, pw = 520.0f, y0;
   float passo=100.0f;
   if(uxOp==AJ_GUIA_CATEGORIAS) {
@@ -1155,7 +1155,7 @@ static void aj2EditorEscolha(GfxRect m) {
   lx = m.x + 52; lw = pw > 0 ? m.w - 104 - pw - 56 : m.w - 104;
   vis = (int)((aj2EditorBase(m) - y) / passo);
   if (vis < ((uxOp==AJ_GUIA_CATEGORIAS || uxOp==AJ_BUFFER)?1:3)) vis = (uxOp==AJ_GUIA_CATEGORIAS || uxOp==AJ_BUFFER)?1:3;
-  primeiro = uxPendente - vis / 2;
+  primeiro = ajOrdemEscolha(uxOp, uxPendente) - vis / 2;
   if (primeiro + vis > n) primeiro = n - vis;
   if (primeiro < 0) primeiro = 0;
 #ifdef NV_TOUCH_UI
@@ -1168,10 +1168,11 @@ static void aj2EditorEscolha(GfxRect m) {
     gfx_recorte(lx, y0, lw, base - y0);
   }
 #endif
-  for (i = primeiro; i < n && i < primeiro + vis; i++) {
+  for (int pos = primeiro; pos < n && pos < primeiro + vis; pos++) {
 #ifdef NV_TOUCH_UI
     if (ajTelaCheia() && (y + passo - 4 < y0 || y >= aj2EditorBase(m))) { y += passo; continue; }
 #endif
+    int i = ajOrdemEscolha(uxOp, pos);
     // Servico desligado nao e oferta, e so linha de ponteiro: como o valor nao
     // aparece na lista do editor, clicar nele nao pode dar passo algum.
     if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(i, trakt_ativo(), simkl_ativo())) { y += 100; continue; }

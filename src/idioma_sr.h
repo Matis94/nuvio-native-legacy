@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Nastavi i nepočeto"),
   T("Continuar na escolha de perfil", "Nastavi u izboru profila"),
   T("Continuar no canto", "Zadrži u uglu"),
-  T("Contorno (grosso)", "Kontura (debela)"),
+  T("Contorno (grosso)", "Kontura (podebljana)"),
   T("Contorno (nítido)", "Kontura (oštra)"),
   T("Contorno (suave)", "Kontura (meka)"),
   T("Contorno do vidro", "Obrub stakla"),

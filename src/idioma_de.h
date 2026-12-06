@@ -1555,7 +1555,7 @@
   T("Continuar e não começados", "Weiterschauen und nicht begonnen"),
   T("Continuar na escolha de perfil", "Weiterschauen in der Profilauswahl"),
   T("Continuar no canto", "In der Ecke weiterlaufen lassen"),
-  T("Contorno (grosso)", "Umriss (dick)"),
+  T("Contorno (grosso)", "Umriss (verstärkt)"),
   T("Contorno (nítido)", "Umriss (scharf)"),
   T("Contorno (suave)", "Umriss (weich)"),
   T("Contorno do vidro", "Glasrand"),

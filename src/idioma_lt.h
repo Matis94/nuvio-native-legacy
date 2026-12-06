@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Tęsiami ir nepradėti"),
   T("Continuar na escolha de perfil", "Tęsti profilio pasirinkime"),
   T("Continuar no canto", "Palikti kampe"),
-  T("Contorno (grosso)", "Kontūras (storas)"),
+  T("Contorno (grosso)", "Kontūras (paryškintas)"),
   T("Contorno (nítido)", "Kontūras (ryškus)"),
   T("Contorno (suave)", "Kontūras (švelnus)"),
   T("Contorno do vidro", "Stiklo kontūras"),

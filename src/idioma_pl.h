@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Kontynuuj i nierozpoczęte"),
   T("Continuar na escolha de perfil", "Kontynuuj w wyborze profilu"),
   T("Continuar no canto", "Zostaw w rogu"),
-  T("Contorno (grosso)", "Kontur (gruby)"),
+  T("Contorno (grosso)", "Kontur (pogrubiony)"),
   T("Contorno (nítido)", "Kontur (ostry)"),
   T("Contorno (suave)", "Kontur (miękki)"),
   T("Contorno do vidro", "Obrys szkła"),

@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Continuar e não começados"),
   T("Continuar na escolha de perfil", "Continuar na escolha de perfil"),
   T("Continuar no canto", "Manter no canto"),
-  T("Contorno (grosso)", "Contorno (grosso)"),
+  T("Contorno (grosso)", "Contorno (espesso)"),
   T("Contorno (nítido)", "Contorno (nítido)"),
   T("Contorno (suave)", "Contorno (suave)"),
   T("Contorno do vidro", "Contorno do vidro"),

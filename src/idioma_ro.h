@@ -1555,7 +1555,7 @@
   T("Continuar e não começados", "Continuă și nepornite"),
   T("Continuar na escolha de perfil", "Continuă în alegerea profilului"),
   T("Continuar no canto", "Păstrează-l în colț"),
-  T("Contorno (grosso)", "Contur (gros)"),
+  T("Contorno (grosso)", "Contur (îngroșat)"),
   T("Contorno (nítido)", "Contur (clar)"),
   T("Contorno (suave)", "Contur (moale)"),
   T("Contorno do vidro", "Contur sticlă"),

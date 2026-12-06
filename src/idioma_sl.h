@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Nadaljuj in nezačeto"),
   T("Continuar na escolha de perfil", "Nadaljuj v izbiri profila"),
   T("Continuar no canto", "Pusti v kotu"),
-  T("Contorno (grosso)", "Obris (debel)"),
+  T("Contorno (grosso)", "Obris (odebeljen)"),
   T("Contorno (nítido)", "Obris (oster)"),
   T("Contorno (suave)", "Obris (mehak)"),
   T("Contorno do vidro", "Obroba stekla"),

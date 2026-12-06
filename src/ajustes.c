@@ -2693,6 +2693,15 @@ static int ajLegendaPrincipal(int op) { return op >= AJ_LEG1_TAMANHO && op <= AJ
 static int ajLegendaSecundaria(int op) {
   return (op >= AJ_LEG2_POS && op <= AJ_LEG2_BORDA) || (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR);
 }
+// Swap the two menu positions without changing the saved subtitle border IDs.
+// The same swap converts a menu position back to its saved value.
+static int ajOrdemEscolha(int op, int v) {
+  if (op != AJ_LEG1_BORDA && op != AJ_LEG2_BORDA) return v;
+  int inicio = op == AJ_LEG2_BORDA;  // position 0 inherits the primary style
+  if (v == inicio + LEG_BORDA_SUAVE) return inicio + LEG_BORDA_SOMBRA;
+  if (v == inicio + LEG_BORDA_SOMBRA) return inicio + LEG_BORDA_SUAVE;
+  return v;
+}
 static int ajFonte(int op) { return op == AJ_LEG1_FONTE || op == AJ_LEG2_FONTE || op == AJ_FONTE_UI; }
 static int ajFonteSlot(int op) { return op == AJ_FONTE_UI ? LEGFONTE_INTERFACE : op == AJ_LEG2_FONTE; }
 static void ajFonteInterfaceAplicar(void) {
@@ -9500,11 +9509,12 @@ static int passoAdiante(int op, int dir) {
   }
   if (o->tipo == OP_NUMERO) return limita(op, valor[op] + dir * o->passo);
   { int n = nValores(op), v = op == AJ_SALVOS_DEST ? ajustes_fonte_biblioteca() : valor[op], k;
+    v = ajOrdemEscolha(op, v);
     // Ao girar, pula o que esta TV nao suporta (o 512 numa TV de 160 so enganaria).
     for (k = 0; k < n; k++) {
       v = (v + (dir > 0 ? 1 : n - 1)) % n;
       if (op == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(v, trakt_ativo(), simkl_ativo())) continue;
-      if (op != AJ_TEX_MB || !texAcima(v)) return v;
+      if (op != AJ_TEX_MB || !texAcima(v)) return ajOrdemEscolha(op, v);
     }
     return 0; }
 }

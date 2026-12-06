@@ -1556,7 +1556,7 @@
   T("Continuar e não começados", "Pokračovať a nezačaté"),
   T("Continuar na escolha de perfil", "Pokračovať vo výbere profilu"),
   T("Continuar no canto", "Nechať v rohu"),
-  T("Contorno (grosso)", "Obrys (hrubý)"),
+  T("Contorno (grosso)", "Obrys (zosilnený)"),
   T("Contorno (nítido)", "Obrys (ostrý)"),
   T("Contorno (suave)", "Obrys (mäkký)"),
   T("Contorno do vidro", "Obrys skla"),
