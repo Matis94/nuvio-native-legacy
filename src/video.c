@@ -39,6 +39,7 @@
 #endif
 #include "dts_tv.h"
 #include "dts/dts_engine.h"
+#include "extaudio_start.h"
 #include "dts/dv7.h"
 #include "video_mp4_test.h"
 #include "ajustes.h"
@@ -505,6 +506,10 @@ int video_tocar_retomada(const char *u,double seconds,double pct) {
 int video_retomada_inicial_estado(void) { return -1; }
 #endif
 void video_bombear(void) {}
+#ifdef NV_WEBOS
+int video_audio_externo_abertura(unsigned *segundos) { *segundos = 0; return 0; }
+int video_audio_externo_recuo_consumir(void) { return 0; }
+#endif
 void video_parar(void) {}
 void video_pausar(int p) { (void)p; }
 int  video_pausa_confirmada(void) { return 0; }
@@ -2984,6 +2989,98 @@ static long agoraMs(void) {
 }
 
 static int tocarInterno(const char *url, int comDV);
+/* Playback's probe has its own engine. The track picker's hold-OK probe
+ * remains independent, and a late result cannot affect a new title. */
+typedef struct {
+  DtsEngine *engine;
+  char url[NV_MEDIA_URL_MAX], headers[sizeof cabsHttp];
+  double duration;
+  int fresh, result;
+} ExtCheckJob;
+
+static pthread_mutex_t extCheckLock = PTHREAD_MUTEX_INITIALIZER;
+static ExtCheckJob *extCheckJob;
+static NvExtAudioStart extCheck;
+static int extCheckActive, extCheckStartup, extFallbackNotice;
+
+static void *extCheckWorker(void *arg) {
+  ExtCheckJob *job = arg;
+  DtsEngine *engine = job->engine;
+  int result = dts_engine_check_external(engine, job->url, job->headers, job->duration, job->fresh);
+  pthread_mutex_lock(&extCheckLock);
+  int current = extCheckJob == job;
+  if (current) { job->result = result; job->engine = NULL; }
+  pthread_mutex_unlock(&extCheckLock);
+  dts_engine_destroy(engine);
+  if (!current) free(job);
+  return NULL;
+}
+
+static void extCheckDropJob(void) {
+  pthread_mutex_lock(&extCheckLock);
+  ExtCheckJob *job = extCheckJob;
+  extCheckJob = NULL;
+  if (job && job->engine) dts_engine_cancel(job->engine);
+  else free(job);
+  pthread_mutex_unlock(&extCheckLock);
+}
+
+static void extCheckRequest(int fresh) {
+  ExtCheckJob *job = calloc(1, sizeof *job);
+  if (!job) return;
+  job->engine = dts_engine_create();
+  if (!job->engine) { free(job); return; }
+  snprintf(job->url, sizeof job->url, "%s", audioext_url());
+  snprintf(job->headers, sizeof job->headers, "%s", audioext_cabecalhos());
+  job->duration = extCheckStartup ? 0 : durSeg;
+  job->fresh = fresh;
+  pthread_t thread;
+  pthread_mutex_lock(&extCheckLock);
+  extCheckJob = job;
+  int failed = pthread_create(&thread, NULL, extCheckWorker, job);
+  if (failed) extCheckJob = NULL;
+  pthread_mutex_unlock(&extCheckLock);
+  if (failed) { dts_engine_destroy(job->engine); free(job); }
+  else pthread_detach(thread);
+}
+
+static void extCheckCancel(void) {
+  extCheckDropJob();
+  extCheckActive = extCheckStartup = extFallbackNotice = 0;
+}
+
+static int extCheckCanStart(void) {
+  return !modoLoad && !falhou && !terminou && audioext_pedido(urlAtual) &&
+         dts_playback_enabled() && dtsLiberadoNestaTv() &&
+         (!strncasecmp(audioext_url(), "https://", 8) || !strncasecmp(audioext_url(), "http://", 7));
+}
+
+static int extAudioRequested(void) {
+  return !extCheckActive && audioext_pedido(urlAtual);
+}
+
+static void extCheckStart(int startup) {
+  extCheckDropJob();
+  extCheck = (NvExtAudioStart){ SDL_GetTicks(), NV_EXTAUDIO_OPENING };
+  extCheckActive = 1;
+  extCheckStartup = startup;
+  extFallbackNotice = 0;
+  extCheckRequest(0);
+}
+
+#ifdef NV_WEBOS
+int video_audio_externo_abertura(unsigned *segundos) {
+  *segundos = extCheckActive ? nv_extaudio_retry_seconds(&extCheck, SDL_GetTicks()) : 0;
+  return extCheckActive || audioext_carregando();
+}
+
+int video_audio_externo_recuo_consumir(void) {
+  if (!extFallbackNotice || !pronto || !tocando || extReabrirPend || audioext_carregando()) return 0;
+  extFallbackNotice = 0;
+  return 1;
+}
+#endif
+
 static int tocarInternoRota(const char *url, int comDV, int hlsLoad);
 static int carregarNativo(const char *url,const char *loadUrl,int ownBuffer,
                           const char *dolby,unsigned minhaSessao);
@@ -3035,6 +3132,7 @@ static void fundoZerar(void) {
 // 1 = a sessao ficou suspensa (o player.c para de tocar e solta o scrub).
 int video_webos_fundo(double alvoPlayer, const char *porque) {
   double alvo;
+  if (extCheckActive && extCheckStartup) return 0;   // no video session has been opened yet
   if (fundoSusp) {
     if (alvoPlayer >= 0.0) { fundoAlvo = alvoPlayer; posSeg = alvoPlayer; fundoDe = "player target (seek in flight or scrub start)"; }
     return 1;
@@ -3328,6 +3426,7 @@ void tbq_host_reabrir(double alvo, int audio) {
 #endif
 
 static int tocarFonte(const char *url, int modoTrailer) {
+  extCheckCancel();
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
 #ifdef NV_WEBOS_HLS_TEST
@@ -3395,6 +3494,13 @@ static int tocarFonte(const char *url, int modoTrailer) {
   // capitulos depois de um com nao herda as marcas do anterior.
   capmkv_zerar();
   snprintf(urlAtual, sizeof urlAtual, "%s", url ? url : "");
+  if (extCheckCanStart()) {
+    if (!ligado && !video_iniciar()) return 0;
+    pararSessao();
+    extCheckStart(1);
+    edidPedir();
+    return 1;
+  }
   int r = tocarInterno(url, 1);   // brings LS2 up before the edidType question
   edidPedir();
   return r;
@@ -3651,6 +3757,45 @@ static void dlBombear(void) {
   }
 }
 
+/* 1 while the choice is being verified. The native player, if one is
+ * already playing, keeps its session until there is a usable donor. */
+static int extCheckPump(Uint32 now) {
+  int previous = extCheck.phase;
+  pthread_mutex_lock(&extCheckLock);
+  int result = extCheckJob ? extCheckJob->result : NV_EXTAUDIO_CHECK_FAILED;
+  pthread_mutex_unlock(&extCheckLock);
+  int wanted = audioext_pedido(urlAtual);
+  int phase = wanted ? nv_extaudio_step(&extCheck, now, result) : NV_EXTAUDIO_ORIGINAL;
+  if (phase == NV_EXTAUDIO_WAITING && previous != phase) {
+    extCheckDropJob();
+    printf("[ext-audio] placeholder: retry through the add-on in 5 s\n");
+    fflush(stdout);
+  } else if (phase == NV_EXTAUDIO_REOPENING && previous != phase) {
+    extCheckRequest(1);
+  }
+  if (phase != NV_EXTAUDIO_READY && phase != NV_EXTAUDIO_ORIGINAL) return extCheckStartup;
+
+  int startup = extCheckStartup;
+  extCheckCancel();
+  if (phase == NV_EXTAUDIO_READY) {
+    audioext_tentativas(0);   // the startup check owns the only timed retry
+    if (!startup) extReabrirPend = 1;
+  } else if (wanted) {
+    printf("[ext-audio] startup check failed: using this file's own audio\n");
+    fflush(stdout);
+    audioext_limpar();
+    extFallbackNotice = 1;
+    if (!startup) extReabrirPend = 1;
+  } else if (!startup) extReabrirPend = 1;
+
+  if (startup) {
+    if (!tocarInterno(urlAtual, 1)) falhou = 1;
+    else if (phase == NV_EXTAUDIO_READY) audioext_carregando_definir(1);
+    edidPedir();
+  }
+  return 0;
+}
+
 void video_bombear(void) {
   ack_publicar();
   // Saida e volta do app: a volta anotada reabre aqui; nada mais roda com a
@@ -3679,8 +3824,20 @@ void video_bombear(void) {
   if (ligado) acbConfigurarTipo(dtsSessao != NULL);
   audioMkvPedidoBombear();
   { unsigned g = audioext_pedido_geracao();
-    if (g != extPedidoVisto) { extPedidoVisto = g; extReabrirPend = 1; } }
-  if (extReabrirPend) extReabrir();
+    if (g != extPedidoVisto) {
+      extPedidoVisto = g;
+      if (extCheckActive && extCheckStartup) {
+        if (extCheckCanStart()) extCheckStart(1);
+      } else {
+        extCheckCancel();
+        extReabrirPend = 0;
+        if (extCheckCanStart() && (!audioext_tocando() || strcmp(audioext_url(), extUrlAplicada)))
+          extCheckStart(0);
+        else extReabrirPend = 1;
+      }
+    } }
+  if (extCheckActive && extCheckPump(SDL_GetTicks())) return;
+  if (extReabrirPend && !extCheckActive) extReabrir();
   // A new external audio offset (CH+/CH- on the player) applies 700 ms after
   // the last press, live: the other file moves, the picture keeps playing.
   // "Match automatically": the request goes to the converter; its result sets
@@ -3737,7 +3894,7 @@ void video_bombear(void) {
     }
   }
 #ifdef NV_WEBOS_HLS_TEST
-  if (hlsAtivo() && hls.external) {
+  if (hlsAtivo() && hls.external && !extCheckActive) {
     audioext_posicao(posSeg);
     unsigned g = audioext_offset_geracao();
     if (g != extGenVista) { extGenVista = g; extGenEm = SDL_GetTicks(); }
@@ -3762,7 +3919,7 @@ void video_bombear(void) {
   // and the Dolby Vision probe has ruled it out (a DV source goes through the
   // branch above and takes the external audio there), the converter plays its
   // picture with the marked source's audio.
-  else if (audioext_pedido(urlAtual) && !dvHabilitado && pronto && !dtsNativePending && !dtsTentou &&
+  else if (extAudioRequested() && !dvHabilitado && pronto && !dtsNativePending && !dtsTentou &&
            !modoLoad && urlAtual[0] && dts_playback_enabled() && dtsLiberadoNestaTv()) {
     dtsModoDv = 0; extSoAudio = 1;
     marco("External audio: converter path requested");
@@ -4270,6 +4427,7 @@ static int carregarNativo(const char *url,const char *loadUrl,int ownBuffer,
 // video_bombear recarregaria a fonte velha depois de a tela ja ter fechado.
 void video_parar(void) {
   fundoZerar();
+  extCheckCancel();
 #ifdef NV_MP4_BD_TEST
   mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
 #endif
@@ -4743,7 +4901,7 @@ static int iniciarDts(int stream) {
   }
 #ifdef NV_WEBOS_HLS_TEST
   if (hls.enabled && !modoLoad && !semDVForcado) {
-    int external = audioext_pedido(urlAtual);
+    int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
     int dts = !dtsDesligado && (ownDts || (external && !dtsModoDv));
@@ -4849,7 +5007,7 @@ static int iniciarDts(int stream) {
 #endif
     );fflush(stdout);
 #endif
-  extAtivo = audioext_pedido(urlAtual);
+  extAtivo = extAudioRequested();
   if (extAtivo) {
     // Preferred languages for the other file's track: the one chosen by hand
     // for this title, then the account's first and second audio languages.

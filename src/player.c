@@ -5388,6 +5388,10 @@ void player_atualizar(float dt, Uint32 agora) {
       else if (l == 3) player_toast_ex(i18n("This version doesn't respond. Pick another one in the audio menu."), 7000, "aj_triangle-alert", 1); }
     if (audioext_voltou_padrao_consumir())
       player_toast(i18n("The other version's audio did not start last time. Playing this file's own audio."), 5000);
+#ifdef NV_WEBOS
+    if (aberto && comVideo && video_audio_externo_recuo_consumir())
+      player_toast("Couldn't start audio from another source. Playing the original audio.", 5500);
+#endif
     if (audioext_tocando() && !extVisto) {
       snprintf(t, sizeof t, i18n("Audio from: %s · CH+/CH- to sync"), audioext_nome());
       player_toast(t, 4000);
@@ -7289,6 +7293,15 @@ static void motivoDesenhar(GfxRect r, float a) {
   }
   plrui_dicas_video(k, rt, nk, x + w - 6.0f, yc + 4.0f, 1, a * 0.85f);
 }
+#ifdef NV_WEBOS
+static const char *extAudioLoadingText(char *text, size_t cap) {
+  unsigned seconds;
+  if (!video_audio_externo_abertura(&seconds)) return NULL;
+  if (!seconds) return "Checking audio source…";
+  snprintf(text, cap, "Retrying in %u s…", seconds);
+  return text;
+}
+#endif
 static void corpoCarregando(GfxRect r, float a, void *u) {
   float x = r.x + 18.0f, w = r.w - 36.0f, y = r.y + 22.0f;
   Uint32 agora = SDL_GetTicks();
@@ -7305,7 +7318,13 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   y += CAR_LOGO_H + 16.0f;
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
   plrui_respira(x + 6.0f + 5.0f, y + 16.0f, 10.0f, agora, a);
-  { TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
+  { const char *status = "Abrindo fonte";
+#ifdef NV_WEBOS
+    char retry[192];
+    const char *audio = extAudioLoadingText(retry, sizeof retry);
+    if (audio) status = audio;
+#endif
+    TxtLinha l = txt_linha_corta(TXT_G26B, status, 243, 242, 239, 255, w - 188.0f);
     txt_desenhar_alpha(l, x + 6.0f + 10.0f + 16.0f, y + 16.0f - (float)l.h * 0.5f, a); }
   if (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA) {
     dvtela_abertura_marca(1, x + w - 260.0f, r.y + 62.0f, a);
@@ -7652,6 +7671,15 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // ajuste ligado; a de demora so depois de 8 s.
   base = canto ? ra.y + 4.0f : ra.y + ra.h + 30.0f; y = base;
   tx = ra.x + ra.w + 20.0f;
+#ifdef NV_WEBOS
+  { char retry[192];
+    const char *audio = extAudioLoadingText(retry, sizeof retry);
+    if (audio) {
+      TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, audio, 243, 242, 239, 255, 1100.0f);
+      txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, v * entra);
+      y += 34.0f;
+    } }
+#endif
   if (linhaEp[0]) {
     TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, linhaEp, 243, 242, 239, 170, 1100.0f);
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, v * entra);
@@ -7782,7 +7810,16 @@ void player_desenhar(Uint32 agora) {
   // itself (owner, 14/11: Chicago Fire showed the title's art, Stargate the
   // opening card; "it should be like Stargate"). abrindoTela is what the
   // opening black, the Cinema and the card go by.
-  int extAbrindo = audioext_carregando() && !player_carregando() && !erroFonte && !saindo && !ehCanal();
+#ifdef NV_WEBOS
+  unsigned audioRetrySeconds;
+#endif
+  int extAbrindo =
+#ifdef NV_WEBOS
+    video_audio_externo_abertura(&audioRetrySeconds) &&
+#else
+    audioext_carregando() &&
+#endif
+    !player_carregando() && !erroFonte && !saindo && !ehCanal();
   int abrindoTela = player_carregando() || extAbrindo;
   int furar = (player_com_video() && !esperandoFonte) || quadroMorno;   // abrindo a fonte: sem furo, so preto
 #ifdef NV_NATIVE_SEEK_TEST

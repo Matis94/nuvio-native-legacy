@@ -1,4 +1,5 @@
 #include "dts_engine.h"
+#include "../extaudio_start.h"
 #include "dts_audio_codec.h"
 #include "dv7.h"
 #include "dv7_mp4.h"
@@ -103,6 +104,9 @@ void dts_engine_external_mismatch(DtsEngine *e,int *c,int *s,int *r) { (void)e; 
 int dts_engine_external_shift(DtsEngine *e,int o) { (void)e;(void)o; return -1; }
 int dts_engine_external_shift_quiet(DtsEngine *e,int o) { (void)e;(void)o; return -1; }
 int dts_engine_probe_audio(const char *u,const char *h,DtsTrack *t,int m) { (void)u;(void)h;(void)t;(void)m; return -1; }
+int dts_engine_check_external(DtsEngine *e,const char *u,const char *h,double d,int f) {
+  (void)e;(void)u;(void)h;(void)d;(void)f;return NV_EXTAUDIO_CHECK_FAILED;
+}
 int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return -1; }
 void dts_engine_external_match_stop(DtsEngine *e) { (void)e; }
 int dts_engine_external_relieve(DtsEngine *e) { (void)e; return 0; }
@@ -248,7 +252,7 @@ struct DtsEngine {
    * address behind the add-on is remembered between engines (final_cache);
    * final_seeded: this one started from a remembered address that has not
    * sent a byte yet. */
-  int remember_final, final_seeded;
+  int remember_final, final_seeded, verify_final;
   unsigned final_age_s;      /* age of the remembered address when this engine started from it */
   /* Main engine: the other version's read was woken for a pending request
    * (ext_woken, until its seek or swap) or gave up (ext_failed). Either way
@@ -873,7 +877,7 @@ static void final_seed(DtsEngine *e) {
 /* Its request can be dropped at once (source_cancel), not only once a byte
  * arrives: the long rings and the other version's reader (owner's log 14/11:
  * a silent connection to it held the converter, picture included). */
-static int fx_abortable(const DtsEngine *e) { return fx_long(e) || e->parent; }
+static int fx_abortable(const DtsEngine *e) { return fx_long(e) || e->parent || e->verify_final; }
 /* Read-ahead allowed past the reader: twice what was read since the request
  * started, at least 2 MiB. A probe that only needs the header and the Cues
  * then costs a few MiB, not a full ring, at each jump. */
@@ -961,7 +965,7 @@ static void *fx_worker(void *opaque) {
     if(total>=0) e->total=total;
     if(!direct && got>0 && fin[0]) {
       snprintf(e->final_url,sizeof e->final_url,"%s",fin); e->final_cross=cross;
-      if(e->remember_final) final_cache_put(e->url,e->headers,fin,cross);
+      if(e->remember_final && !e->verify_final) final_cache_put(e->url,e->headers,fin,cross);
     }
     if(direct && got>0) e->final_seeded=0;   /* the remembered address answers */
     if(r==1 || e->fx_stop || cancelled(e) || (fx_abortable(e) && e->fx_req>=0)) continue; /* seek/closing */
@@ -1042,7 +1046,7 @@ static char *sp_fetch(DtsEngine *e,int64_t start,int64_t end,long *got) {
   if(d) { e->metrics.range_bytes+=(uint64_t)*got; e->sp_bytes+=*got; }
   if(!direct && d && fin[0]) {
     snprintf(e->final_url,sizeof e->final_url,"%s",fin); e->final_cross=cross;
-    if(e->remember_final) final_cache_put(e->url,e->headers,fin,cross);
+    if(e->remember_final && !e->verify_final) final_cache_put(e->url,e->headers,fin,cross);
   }
   if(direct && d) e->final_seeded=0;
   if(direct && !d && e->final_seeded && !cancelled(e)) {   /* remembered address gone: the add-on's next time */
@@ -2226,6 +2230,46 @@ static int ext_convertible(const DtsEngine *e,const AVCodecParameters *p) {
 /* 2 = passes through, 1 = needs conversion, 0 = unusable. */
 static int ext_rank(const DtsEngine *e,const AVCodecParameters *p) {
   return ext_usable(e,p)?2:ext_convertible(e,p)?1:0;
+}
+int dts_engine_check_external(DtsEngine *e,const char *url,const char *headers,
+                              double picture_seconds,int fresh) {
+  if(!e) return NV_EXTAUDIO_CHECK_FAILED;
+  e->fx_mib=DTS_ENGINE_EXTERNAL_RING_MIB;
+  e->remember_final=!fresh;
+  e->verify_final=1;
+  if(dts_engine_open_demux(e,url,headers)<0) return NV_EXTAUDIO_CHECK_FAILED;
+
+  double seconds=e->fmt->duration/(double)AV_TIME_BASE;
+  /* Known long titles use the converter's duration rule. Before the picture
+   * opens, recognize the 30-second clip observed on the debrid route. */
+  int placeholder=seconds<120 && picture_seconds>600;
+  if(picture_seconds<=0 && seconds>=29 && seconds<=31 && e->fmt->nb_streams==2) {
+    AVCodecParameters *v=e->fmt->streams[0]->codecpar;
+    AVCodecParameters *a=e->fmt->streams[1]->codecpar;
+    placeholder=v->codec_id==AV_CODEC_ID_H264 && a->codec_id==AV_CODEC_ID_AAC &&
+                a->sample_rate==44100 && a->ch_layout.nb_channels==2;
+  }
+  int result=NV_EXTAUDIO_CHECK_FAILED;
+  for(unsigned i=0;!placeholder && i<e->fmt->nb_streams;i++) {
+    if(ext_rank(e,e->fmt->streams[i]->codecpar)>0) {
+      result=NV_EXTAUDIO_CHECK_OK;
+      break;
+    }
+  }
+  // The range reader reports its final URL when the request ends. Close it
+  // before publishing anything to the cache or handing off to playback.
+  fx_close(e);
+  pthread_mutex_lock(&e->range_lock);
+  if(!cancelled(e)) {
+    if(placeholder) {
+      final_cache_forget(url,headers?headers:"");
+      result=NV_EXTAUDIO_CHECK_PLACEHOLDER;
+    } else if(result==NV_EXTAUDIO_CHECK_OK) {
+      final_cache_put(e->url,e->headers,e->final_url,e->final_cross);
+    }
+  }
+  pthread_mutex_unlock(&e->range_lock);
+  return result;
 }
 /* The audio tracks of a version, for the hold-OK menu: opens only its
  * container header (a few MiB) on a throwaway engine. */

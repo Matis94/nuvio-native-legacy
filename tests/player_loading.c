@@ -28,6 +28,13 @@ static Uint32 morphEm;
 float gfx_tex_aspect_atual;
 int ajustes_animacoes_reduzidas(void) { return reduz; }
 static int comVideo,testReady,testStarting,testPresented,retido,erroFonte;
+static int saindo, testAudioOpening;
+static unsigned testAudioRetry;
+static int ehCanal(void) { return 0; }
+int video_audio_externo_abertura(unsigned *seconds) {
+  *seconds = testAudioRetry;
+  return testAudioOpening;
+}
 int video_pronto(void) { return testReady; }
 int video_iniciando(void) { return testStarting; }
 int video_dts_imagem_exibida(void) { return testPresented; }
@@ -46,6 +53,7 @@ int corviva_logo_acento(float *r, float *g, float *b) {
   *r = .1f; *g = .6f; *b = .9f; return 1;
 }
 const char *i18n(const char *s) { return s; }
+#include "ext-audio-text.c"
 const Stream *stream_item(int idx) { (void)idx; return &fonte; }
 int stream_atual(void) { return 0; }
 void video_estatisticas(VideoStats *s) { *s = stats; }
@@ -141,6 +149,15 @@ int main(void) {
   snprintf(fonte.rotulo, sizeof fonte.rotulo, "RAW.FILE\nhttps://example.invalid/?secret=1");
   snprintf(fonte.url, sizeof fonte.url, "https://example.invalid/?secret=2");
   video_stats_vazio(&stats);
+  testAudioOpening = 1;
+  desenharCinema(2600, &c, 0);
+  assert(tem("Checking audio source…"));
+  n = 0;
+  testAudioRetry = 5;
+  desenharCinema(2600, &c, 0);
+  assert(tem("Retrying in 5 s…"));
+  testAudioOpening = 0;
+  n = 0;
   for (addonLigado = 0; addonLigado <= 1; addonLigado++) {
     reduz = 0; stats = (VideoStats){0}; video_stats_vazio(&stats);
     tentativaN = tentativaM = 0;

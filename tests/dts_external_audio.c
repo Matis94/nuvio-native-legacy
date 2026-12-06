@@ -3,6 +3,7 @@
  * Local files stand in for both HTTP transports: ranges for the main source,
  * the single streaming read for the second one. */
 #include "../src/dts/dts_engine.h"
+#include "../src/extaudio_start.h"
 #ifndef EXT_STALL_S
 #define EXT_STALL_S 8
 #endif
@@ -30,6 +31,7 @@ static char trickle_url[4096];
  * addon_hits counts the trips through it; cdn_dead fails the next direct
  * request (an expired or gone server address). */
 static unsigned addon_hits;
+static const char *changing_addon_target;
 static int cdn_dead;
 
 char *rede_range_headers(const char *raw, int public_only) {
@@ -47,6 +49,7 @@ int rede_fluxo64(const char *url, const char *headers, int64_t start,
   if (!strncmp(url, "addon:", 6)) {
     __atomic_add_fetch(&addon_hits, 1, __ATOMIC_RELAXED);
     url += 6;
+    if (!strcmp(url, "changing")) url = changing_addon_target;
     if (final) snprintf(final, 8192, "%s", url);
   } else if (__atomic_exchange_n(&cdn_dead, 0, __ATOMIC_RELAXED)) { *status = 410; return -1; }
   FILE *f = fopen(url, "rb");
@@ -250,7 +253,34 @@ int main(int argc, char **argv) {
   /* 1. Preferred language, main audio hidden, 8 MiB ring for the other file. */
   DtsEngineRings rings;
   dts_engine_rings(&rings, 1);
-  DtsEngine *e = dts_engine_create();
+  DtsEngine *e;
+  { const char *via = "addon:changing";
+    unsigned hits = addon_hits;
+    changing_addon_target = short_clip;
+    e = dts_engine_create();
+    assert(dts_engine_check_external(e, via, HEADERS, 660, 0) == NV_EXTAUDIO_CHECK_PLACEHOLDER);
+    dts_engine_destroy(e);
+
+    changing_addon_target = film;
+    e = dts_engine_create();
+    assert(dts_engine_check_external(e, via, HEADERS, 660, 1) == NV_EXTAUDIO_CHECK_OK);
+    dts_engine_destroy(e);
+    assert(addon_hits == hits + 2);
+
+    /* A usable redirect can seed the next open. An explicit fresh open
+     * resolves the add-on again even when that redirect is still cached. */
+    changing_addon_target = short_clip;
+    e = dts_engine_create();
+    assert(dts_engine_check_external(e, via, HEADERS, 660, 0) == NV_EXTAUDIO_CHECK_OK);
+    dts_engine_destroy(e);
+    assert(addon_hits == hits + 2);
+    e = dts_engine_create();
+    assert(dts_engine_check_external(e, via, HEADERS, 660, 1) == NV_EXTAUDIO_CHECK_PLACEHOLDER);
+    dts_engine_destroy(e);
+    assert(addon_hits == hits + 3);
+    fprintf(stderr, "external audio startup: placeholder discarded, fresh redirect opened, valid redirect reused\n");
+  }
+  e = dts_engine_create();
   dts_engine_external_audio(e, other, HEADERS, "de,pl", 0);
   if (dts_engine_open(e, main_file, HEADERS, -1, 0, 0) < 0) {
     fprintf(stderr, "open: %s\n", dts_engine_error(e)); return 1;

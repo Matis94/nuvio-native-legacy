@@ -141,6 +141,10 @@ int dts_engine_external_shift_quiet(DtsEngine *, int offset_ms);
  * convert, read from its container header only. Count, -1, or -3 for the
  * debrid placeholder clip (a file under two minutes). */
 int dts_engine_probe_audio(const char *url, const char *headers, DtsTrack *out, int max);
+/* Startup check on a dedicated engine. The caller can cancel it while the
+ * worker opens the version. A fresh check resolves the add-on URL again. */
+int dts_engine_check_external(DtsEngine *e, const char *url, const char *headers,
+                              double picture_seconds, int fresh);
 /* Worker only, while another version plays: "Match automatically" captures
  * both audios for DTS_MATCH_SECONDS of playback (dts_match.h) and searches
  * +-10 s around the current offset, at the same speed and at the speed of

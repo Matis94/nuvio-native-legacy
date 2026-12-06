@@ -72,6 +72,10 @@ void video_precarregar_adotar(unsigned token);
 // (ver o comentario em video.c): sem esta batida, um arquivo que a TV recusa
 // com DolbyHdrInfo ficaria sem imagem ate o usuario desistir e sair.
 void video_bombear(void);
+#ifdef NV_WEBOS
+int video_audio_externo_abertura(unsigned *segundos);
+int video_audio_externo_recuo_consumir(void);
+#endif
 void video_parar(void);
 void video_pausar(int pausado);
 // Volume do pipeline, 0..100 (uMS setVolume). Existe para o trailer mudo no

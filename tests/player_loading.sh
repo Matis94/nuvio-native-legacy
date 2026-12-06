@@ -10,6 +10,9 @@ python3 - "$work/render.c" <<'PY'
 from pathlib import Path
 import sys
 s = Path('src/player.c').read_text()
+text = s.index('static const char *extAudioLoadingText(')
+end = s.index('\n#endif', text)
+Path(sys.argv[1]).with_name('ext-audio-text.c').write_text(s[text:end])
 a = s.index('static void desenharCinema(')
 b = s.index('\nvoid player_desenhar(', a)
 Path(sys.argv[1]).write_text(s[a:b])
@@ -25,6 +28,6 @@ Path(sys.argv[1]).with_name('plane-state.c').write_text(
     'static int renderFura(void) {\n'+s[a:b]+'\nreturn furar;\n}\n')
 PY
 read -r -a sdl_flags <<< "$(pkg-config --cflags --libs sdl2)"
-cc -DNV_NATIVE_SEEK_TEST tests/player_loading.c src/abrecine.c -I"$work" -Isrc \
+cc -DNV_WEBOS -DNV_NATIVE_SEEK_TEST tests/player_loading.c src/abrecine.c -I"$work" -Isrc \
   "${sdl_flags[@]}" -lm -o "$work/test"
 "$work/test"
