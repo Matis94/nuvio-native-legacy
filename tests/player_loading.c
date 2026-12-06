@@ -54,7 +54,10 @@ int corviva_logo_acento(float *r, float *g, float *b) {
   if (!logoPronto) return 0;
   *r = .1f; *g = .6f; *b = .9f; return 1;
 }
-const char *i18n(const char *s) { return s; }
+const char *i18n(const char *s) {
+  if (!strcmp(s, "Nova tentativa em %u s…")) return "Retrying in %u s…";
+  return s;
+}
 const Stream *stream_item(int idx) { (void)idx; return &fonte; }
 int stream_atual(void) { return 0; }
 void video_estatisticas(VideoStats *s) { *s = stats; }

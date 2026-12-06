@@ -5390,7 +5390,7 @@ void player_atualizar(float dt, Uint32 agora) {
       player_toast(i18n("The other version's audio did not start last time. Playing this file's own audio."), 5000);
 #ifdef NV_WEBOS
     if (aberto && comVideo && video_audio_externo_recuo_consumir())
-      player_toast("Couldn't start audio from another source. Playing the original audio.", 5500);
+      player_toast(i18n("Não foi possível iniciar o áudio de outra fonte. Reproduzindo o áudio original."), 5500);
 #endif
     if (audioext_tocando() && !extVisto) {
       snprintf(t, sizeof t, i18n("Audio from: %s · CH+/CH- to sync"), audioext_nome());
@@ -8095,11 +8095,11 @@ void player_desenhar(Uint32 agora) {
   // controles escondidos, e o aviso e a unica confirmacao da troca.
   if (audioRetrySeconds || toastAte > agora) {
     PlrIlhaPedido pd;
-    char retry[48];
+    char retry[128];
     memset(&pd, 0, sizeof pd);
     pd.aberta = 1; pd.semFim = 1;
     if (audioRetrySeconds) {
-      snprintf(retry, sizeof retry, "Retrying in %u s…", audioRetrySeconds);
+      snprintf(retry, sizeof retry, i18n("Nova tentativa em %u s…"), audioRetrySeconds);
       pd.texto = retry;
       pd.icone = "aj_info";
     } else if (toastTexto[0]) {
