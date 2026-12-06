@@ -485,7 +485,7 @@ static void ajcT_leg2(int op) {
   int c = ajustes_leg2_cor(), i, r, g, b;
   video_legenda_componentes(video_legenda_texto_rgb(c >= 0 ? c : player_leg_estilo()->cor), &r, &g, &b);
   int vf = valor[AJ_LEG2_FUNDO] >= 0 && valor[AJ_LEG2_FUNDO] < 6 ? valor[AJ_LEG2_FUNDO] : 0;
-  int vb = valor[AJ_LEG2_BORDA] >= 0 && valor[AJ_LEG2_BORDA] < 5 ? valor[AJ_LEG2_BORDA] : 0;
+  int vb = valor[AJ_LEG2_BORDA] >= 0 && valor[AJ_LEG2_BORDA] <= LEG_BORDA_N ? valor[AJ_LEG2_BORDA] : 0;
   // Tamanho real da opcao (ajustes_leg2_tamanho): 0 = auto, 90% da principal;
   // senao o percentual escolhido (60..300), nao mais a tabela antiga de 7.
   int pct2 = ajustes_leg2_tamanho();

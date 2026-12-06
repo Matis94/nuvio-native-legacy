@@ -5,6 +5,7 @@
 #define NV_TEXT_H
 #include <stddef.h>
 #include "gl_compat.h"
+#include "legborda.h"
 
 // Escala do tvOS. Cada estilo carrega tamanho E peso: no aparelho a diferenca
 // entre um titulo e um subtitulo vem tanto do peso quanto do corpo, e usar um
@@ -324,16 +325,22 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 #define TXT_ENF_SUAVE 4
 // OUTLINE (SHARP): rounded stroke, 2 px at 1080p, no blur.
 #define TXT_ENF_NITIDO 8
-// Both outline rings: never part of the glyph raster or its measure.
-#define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO)
+// OUTLINE (BOLD): eight sharp copies, with an offset based on the font size.
+#define TXT_ENF_GROSSO 16
+// Outline flags affect the mask only, never the glyph raster or its measure.
+#define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO | TXT_ENF_GROSSO)
 // The empty border of a TXT_ENF_SUAVE line, in layout units, for `estilo`.
 float txt_suave_margem(TxtEstilo estilo);
 // The empty border of a TXT_ENF_NITIDO line, in layout units.
 float txt_nitido_margem(TxtEstilo estilo);
-// For a subtitle Border (0 none, 1 Outline, 2 Shadow, 3 Outline (sharp)): the
-// emphasis of its border line and that line's empty margin (0 for 0 and 2).
+// Outline flag for a subtitle border. None and Shadow use the glyph mask.
 static inline int txt_borda_enfase(int borda) {
-  return borda == 1 ? TXT_ENF_SUAVE : borda == 3 ? TXT_ENF_NITIDO : 0;
+  switch (borda) {
+    case LEG_BORDA_SUAVE: return TXT_ENF_SUAVE;
+    case LEG_BORDA_NITIDA: return TXT_ENF_NITIDO;
+    case LEG_BORDA_GROSSA: return TXT_ENF_GROSSO;
+    default: return 0;
+  }
 }
 float txt_borda_margem(TxtEstilo estilo, int borda);
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
@@ -345,11 +352,8 @@ void txt_desenhar(TxtLinha l, float x, float y);
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha);
 void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso);
 // Borda da legenda (b = textura na cor da borda), desenhada ANTES do texto:
-// 1 = Outline, Stremio's ring (b made with TXT_ENF_SUAVE, `margem` =
-// txt_suave_margem of its style; x, y are the TEXT's corner), 2 = sombra
-// deslocada (margem unused), 3 = Outline (sharp) (b made with TXT_ENF_NITIDO,
-// `margem` = txt_nitido_margem). The fade of the whole subtitle is the caller's
-// group (gfx_grupo_comecar): border and text at 1, then one alpha.
+// x and y are the text's corner; margem is txt_borda_margem for the style.
+// The caller's group draws the border and text before applying opacity.
 void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float margem, float alpha);
 // Multiplica so o RGB da textura (0..1); preserva o alpha e o encaixe no pixel.
 void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha);

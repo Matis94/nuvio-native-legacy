@@ -17,6 +17,7 @@
 #ifndef NV_VIDEO_H
 #define NV_VIDEO_H
 #include "legopacidade.h"
+#include "legborda.h"
 
 // Registra no barramento e sobe o laco de eventos. 1 se deu certo.
 // Falhar aqui nao e fatal: o app segue sem video.
@@ -512,7 +513,7 @@ typedef struct {
   int cor;        // indice em VIDEO_LEG_CORES
   int fundo;      // 0 nenhum; 1..4 = escuro 25/50/75/100%
   int posicao;    // 0..7  -> position -3..4 no uMS
-  int borda;      // 0 nenhuma, 1 contorno, 2 sombra, 3 contorno nitido (Outline (sharp))
+  int borda;      // stable LEG_BORDA_* ID
   int atrasoMs;   // negativo adianta
   int opacidade;  // stable ID: legopacidade.h; 20 levels from 5% to 100%
   int familia;    // TxtFamilia; aplicada ao overlay externo (OpenSubtitles)

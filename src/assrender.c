@@ -3,6 +3,8 @@
 #endif
 #include "assrender.h"
 #include "legfontes.h"
+#include "legborda.h"
+#include "legbordamascara.h"
 
 #include <pthread.h>
 #include <limits.h>
@@ -1241,6 +1243,39 @@ static int ass_frame_copiar(ASS_Image *im, AssCpuFrame *out, int hashear) {
   return ass_frame_copiar2(im, NULL, 0.0f, out, hashear);
 }
 
+/* Add the outline under each glyph mask once, when a plain frame is copied.
+ * Keep the original frame and its memory limit if an outline cannot fit. */
+static void ass_borda_grossa(AssCpuFrame *frame, float offset, uint32_t rgb) {
+  const size_t limite = 16u * 1024u * 1024u;
+  int margem = leg_borda_grossa_margem(offset);
+  int espaco = 4096 - frame->count;
+  if (!frame->count || espaco <= 0) return;
+  if (espaco > frame->count) espaco = frame->count;
+  AssCpuImage *imgs = malloc((size_t)(frame->count + espaco) * sizeof *imgs);
+  if (!imgs) return;
+  int n = 0;
+  for (int i = 0; i < frame->count; i++) {
+    AssCpuImage *im = &frame->images[i];
+    if (espaco && im->type == IMAGE_TYPE_CHARACTER) {
+      int w = im->w + 2 * margem, h = im->h + 2 * margem;
+      size_t bytes = (size_t)w * (size_t)h;
+      unsigned char *mask = bytes <= limite - frame->bytes ? calloc(bytes, 1) : NULL;
+      if (mask) {
+        leg_borda_grossa_mascara(im->bitmap, im->w, im->h, im->stride, mask, w, 1, offset);
+        imgs[n++] = (AssCpuImage){ .bitmap = mask, .stride = w, .w = w, .h = h,
+          .x = im->x - margem, .y = im->y - margem, .color = rgb << 8,
+          .type = IMAGE_TYPE_OUTLINE, .esc = im->esc };
+        frame->bytes += bytes;
+        espaco--;
+      }
+    }
+    imgs[n++] = *im;
+  }
+  free(frame->images);
+  frame->images = imgs;
+  frame->count = n;
+}
+
 static void ass_trilha_marcar(ASS_Track *t, int de, char *(*marcar)(const char *)) {
   int i;
   for (i = de; i < t->n_events; i++) {
@@ -1313,6 +1348,15 @@ static void ass_trilha_escritas(ASS_Track *t, int de, int simples) {
  * an opaque 2 px border at 1080p with no blur. */
 static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, double fontSize, uint32_t rgb) {
   s->Blur = 0.0;
+  if (p->border == LEG_BORDA_GROSSA) {
+    double k = resY > 0 ? resY / 1080.0 : 1.0;
+    // Plain text uses the eight-copy mask. An explicit authored ASS override
+    // uses a native libass stroke and keeps the track's individual tags.
+    s->Outline = assTextoSimples ? 0.0 : fmax(2.0 * k, fontSize / 16.0);
+    s->Shadow = 0.0;
+    s->OutlineColour = (rgb << 8) | 20u;
+    return;
+  }
   if (p->border == 3) {
     double k = resY > 0 ? resY / 1080.0 : 1.0;
     (void)fontSize;
@@ -3791,6 +3835,12 @@ static void *ass_worker_loop(void *unused) {
         /* Texture keys after the flatten decision (22/11/2026): ass_frame_chaves. */
         pronto = dividir ? ass_frame_copiar2(images, imagesB, (float)((double)k * resolB), &frame, 0)
                          : ass_frame_copiar(images, &frame, 0);
+        if (pronto && assTextoSimples && plainAplValido && plainApl.border == LEG_BORDA_GROSSA) {
+          int resY = assTrack->PlayResY > 0 ? assTrack->PlayResY : 1080;
+          float tamanho = (float)(plainApl.size * (double)baseH / resY * esc);
+          ass_borda_grossa(&frame, leg_borda_grossa_deslocamento(tamanho) * (float)(k * resol),
+                           (uint32_t)plainApl.outlineRgb & 0xFFFFFFu);
+        }
         cu[CU_COPIA] = ass_ms_desde(&cuT);
         if (dividir && pronto) {
           const ASS_Image *im;

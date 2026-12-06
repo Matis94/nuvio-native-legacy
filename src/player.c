@@ -1663,7 +1663,7 @@ static void prefsLer(void) {
     }
     else if (!strcmp(chave, "leg_fundo")   && v >= 0 && v <= 4)  legEstilo.fundo = v;
     else if (!strcmp(chave, "leg_pos")     && v >= 0 && v <= 7)  legEstilo.posicao = v;
-    else if (!strcmp(chave, "leg_borda")   && v >= 0 && v <= 3)  legEstilo.borda = v;
+    else if (!strcmp(chave, "leg_borda")   && v >= 0 && v < LEG_BORDA_N) legEstilo.borda = v;
     else if (!strcmp(chave, "leg_sombra")) sombra = v == 1 || v == 2;
     else if (!strcmp(chave, "leg_atraso")  && v >= -LEG_ATRASO_MANUAL_MAX && v <= LEG_ATRASO_MANUAL_MAX) { legEstilo.atrasoMs = v; temAtraso = 1; }
     else if (!strcmp(chave, "leg_atraso_sinal") && v == 1) sinalNovo = 1;
@@ -1733,7 +1733,7 @@ static int estiloPreparar(const VideoLegendaEstilo *estilo, int tocou) {
       estilo->corBorda < -1 || estilo->corBorda >= VIDEO_LEG_NCORES_BORDA ||
       estilo->familia < 0 || estilo->familia >= TXT_FAMILIA_N ||
       estilo->fundo < 0 || estilo->fundo > 4 || estilo->posicao < 0 || estilo->posicao > 7 ||
-      estilo->borda < 0 || estilo->borda > 3 || estilo->opacidade < 0 || estilo->opacidade >= LEG_OPAC_N ||
+      estilo->borda < 0 || estilo->borda >= LEG_BORDA_N || estilo->opacidade < 0 || estilo->opacidade >= LEG_OPAC_N ||
       estilo->negrito < 0 || estilo->negrito > 1 ||
       estilo->atrasoMs < -LEG_ATRASO_MANUAL_MAX || estilo->atrasoMs > LEG_ATRASO_MANUAL_MAX) return 0;
   player_leg_estilo_carregar();

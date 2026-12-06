@@ -985,8 +985,8 @@ static const char *V_LEG2_POS[] = { "No topo", "Junto da principal" };
 static const char *V_LEG2_TAMANHO[] = { "Automático", "50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%", "210%", "220%", "230%", "240%", "250%", "260%", "270%", "280%", "290%", "300%" };
 static const char *V_LEG2_COR[] = { "Igual à principal", VIDEO_LEG_ROTULOS };
 static const char *V_LEG2_FUNDO[] = { "Igual à principal", "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
-// Outline (sharp) goes LAST: the saved index of Shadow must keep meaning Shadow.
-static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };
+// Secondary subtitles reserve index 0 for inheriting the primary style.
+static const char *V_LEG2_BORDA[] = { "Igual à principal", LEG_BORDA_ROTULOS };
 static const char *V_SAIDA_PLAYER[] = { "Voltar para a home (minimizar na ilha)",
                                         "Voltar para a página do título" };
 static const char *V_LIVETV_MODO[] = { "A (padrão)", "B (sem seleção de faixa)", "C (payload de live)" };
@@ -1108,7 +1108,7 @@ static const char *V_AMPLIACAO_ALGO[] = { "Automático", "SGSR", "SGSR nítido",
 static const char *V_LEG_COR[] = { VIDEO_LEG_ROTULOS };   // = VIDEO_LEG_CORES
 static const char *V_LEG_COR_BORDA[] = { "Preto", "Branco", "Amarelo", "Verde", "Azul", "Vermelho" };
 static const char *V_LEG_FUNDO[] = { "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
-static const char *V_LEG_BORDA[] = { "Nenhuma", "Contorno", "Sombra", "Contorno (nítido)" };   // = VideoLegendaEstilo.borda
+static const char *V_LEG_BORDA[] = { LEG_BORDA_ROTULOS };   // = VideoLegendaEstilo.borda
 static const char *V_LEG_OPAC[] = { LEG_OPAC_ROTULOS };
 static const char *V_LEG_POS[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
 static const char *V_LEG2_FONTE[] = { "Igual à principal", "Inter", "LG Display", "Droid Sans", "Montserrat", "Roboto", "Atkinson Hyperlegible Next", "JetBrains Sans", "Plus Jakarta Sans" };
@@ -1756,7 +1756,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tamanho", V_LEG2_TAMANHO, 27),  // local: legenda2TamanhoLocal
   ESC("Cor",          V_LEG2_COR, VIDEO_LEG_NCORES + 1),      // local: legenda2CorLocal
   ESC("Fundo",        V_LEG2_FUNDO, 6),    // local: legenda2FundoLocal
-  ESC("Borda",        V_LEG2_BORDA, 5),    // local: legenda2BordaLocal
+  ESC("Borda",        V_LEG2_BORDA, LEG_BORDA_N + 1),    // local: legenda2BordaLocal
   ACAO("Endereço do Emby"),
   ACAO("Entrar no Emby"),
   ACAO("Sair do Emby"),
@@ -1875,7 +1875,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Opacidade", V_LEG_OPAC, LEG_OPAC_N),
   ESC("Fundo", V_LEG_FUNDO, 5),
   ESC("Posição", V_LEG_POS, 8),
-  ESC("Borda", V_LEG_BORDA, 4),
+  ESC("Borda", V_LEG_BORDA, LEG_BORDA_N),
   NUM("Atraso", -LEG_ATRASO_MANUAL_MAX, LEG_ATRASO_MANUAL_MAX, 100, " ms"),
   ESC("Negrito", V_LIGA, 2),
   ESC("Cor da borda", V_LEG_COR_BORDA, VIDEO_LEG_NCORES_BORDA),
@@ -3641,7 +3641,7 @@ int ajustes_leg2_tamanho(void) {
 }
 int ajustes_leg2_cor(void) { int v = valor[AJ_LEG2_COR]; return v >= 1 && v <= VIDEO_LEG_NCORES ? v - 1 : -1; }
 int ajustes_leg2_fundo(void) { int v = valor[AJ_LEG2_FUNDO]; return v >= 1 && v <= 5 ? v - 1 : -1; }
-int ajustes_leg2_borda(void) { int v = valor[AJ_LEG2_BORDA]; return v >= 1 && v <= 4 ? v - 1 : -1; }
+int ajustes_leg2_borda(void) { int v = valor[AJ_LEG2_BORDA]; return v >= 1 && v <= LEG_BORDA_N ? v - 1 : -1; }
 // #475: cor do contorno e da sombra da legenda; 0 = preto, como sempre foi.
 void ajustes_leg_contorno_rgb(int *r, int *g, int *b) {
   static const unsigned char c[][3] = { {0,0,0}, {255,255,255}, {128,128,128}, {255,222,48},

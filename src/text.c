@@ -2,6 +2,7 @@
 #include <unistd.h>   // access (fontes de /system/fonts)
 #endif
 #include "text.h"
+#include "legbordamascara.h"
 #include "legfontes.h"
 #include "sdlcompat.h"
 #include "dobra.h"
@@ -1776,8 +1777,19 @@ float txt_nitido_margem(TxtEstilo estilo) {
   camadaAtualizar();
   return (float)nitidoMargemPx() / ESC_T;
 }
+static float grossoDeslocamentoPx(TxtEstilo estilo) {
+  return leg_borda_grossa_deslocamento(corpoAtual(estilo)) * ESC_T;
+}
 float txt_borda_margem(TxtEstilo estilo, int borda) {
-  return borda == 1 ? txt_suave_margem(estilo) : borda == 3 ? txt_nitido_margem(estilo) : 0.0f;
+  switch (borda) {
+    case LEG_BORDA_SUAVE: return txt_suave_margem(estilo);
+    case LEG_BORDA_NITIDA: return txt_nitido_margem(estilo);
+    case LEG_BORDA_GROSSA:
+      if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+      camadaAtualizar();
+      return leg_borda_grossa_margem(grossoDeslocamentoPx(estilo)) / ESC_T;
+    default: return 0.0f;
+  }
 }
 // Bilinear read of the blurred coverage (w x h, 0..255), 0 outside.
 static float suaveLer(const float *b, int w, int h, float fx, float fy) {
@@ -1825,6 +1837,21 @@ static SDL_Surface *bordaNitida(SDL_Surface *src, SDL_Color cor) {
   SDL_LockSurface(src); SDL_LockSurface(out);
   contornoNitido(src, out, m, nitidoAnelPx(), cor.r, cor.g, cor.b);
   SDL_UnlockSurface(out); SDL_UnlockSurface(src);
+  SDL_FreeSurface(src);
+  return out;
+}
+
+static SDL_Surface *bordaGrossa(SDL_Surface *src, TxtEstilo estilo, SDL_Color cor) {
+  float d = grossoDeslocamentoPx(estilo);
+  int m = leg_borda_grossa_margem(d);
+  SDL_Surface *out = nv_superficie(0, src->w + 2 * m, src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
+  if (out) {
+    SDL_FillRect(out, NULL, SDL_MapRGBA(out->format, cor.r, cor.g, cor.b, 0));
+    SDL_LockSurface(src); SDL_LockSurface(out);
+    leg_borda_grossa_mascara((const Uint8 *)src->pixels + 3, src->w, src->h, src->pitch,
+                            (Uint8 *)out->pixels + 3, out->pitch, 4, d);
+    SDL_UnlockSurface(out); SDL_UnlockSurface(src);
+  }
   SDL_FreeSurface(src);
   return out;
 }
@@ -2000,6 +2027,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
                         : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_ANEL);
   if (cv && !trk && (enfase & TXT_ENF_SUAVE)) cv = sombraSuave(cv, estilo);
   else if (cv && !trk && (enfase & TXT_ENF_NITIDO)) cv = bordaNitida(cv, cor);
+  else if (cv && !trk && (enfase & TXT_ENF_GROSSO)) cv = bordaGrossa(cv, estilo, cor);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }
 
@@ -2285,8 +2313,8 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
 // once with the opacity, so the border never shows through the letters.
 void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float margem, float alpha) {
   if (!b.tex || alpha <= 0.0f) return;
-  if (borda == 2) txt_desenhar_alpha(b, x + 4.f, y + 4.f, .82f * alpha);
-  else if (borda == 1 || borda == 3) txt_desenhar_alpha(b, x - margem, y - margem, alpha);
+  if (borda == LEG_BORDA_SOMBRA) txt_desenhar_alpha(b, x + 4.f, y + 4.f, .82f * alpha);
+  else if (txt_borda_enfase(borda)) txt_desenhar_alpha(b, x - margem, y - margem, alpha);
 }
 
 void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha) {
