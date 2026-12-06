@@ -130,6 +130,16 @@ static int fake_startup_call(LSHandle *h,const char *uri,const char *payload,
   }
   return 1;
 }
+static int audio_hold_pauses, audio_hold_plays;
+static int fake_audio_hold_call(LSHandle *h, const char *uri, const char *payload,
+                                Filtro cb, void *ctx, unsigned long *token, void *error) {
+  (void)h; (void)cb; (void)ctx; (void)token; (void)error;
+  assert(strstr(payload, "audio-hold-test"));
+  if (strstr(uri, "/pause")) audio_hold_pauses++;
+  else if (strstr(uri, "/play")) audio_hold_plays++;
+  else assert(0);
+  return 1;
+}
 int main(void) {
 #ifdef NV_DV_TRUEHD_TEST
   dtsSessao=(DtsPlayback *)(uintptr_t)1;dtsModoDv=1;
@@ -395,6 +405,23 @@ int main(void) {
   assert(posNativa==500.2 && video_pos()==200);
   eventoPayload("{\"currentTime\":{\"currentTime\":200100}}",sessao);
   assert(video_pos()==200.1);dtsSessao=NULL;seekView=(NvSeekView){0};
+  // Audio verification holds the real native session without losing its
+  // position or allowing a play command through during either attempt.
+  lsCall = fake_audio_hold_call;
+  snprintf(midia, sizeof midia, "audio-hold-test");
+  posSeg = 120.5;
+  tocando = 1;
+  extCheckPause();
+  extCheckPause();
+  assert(extCheckHolding && !extCheckUserPaused && pausaPedida && !tocando);
+  assert(audio_hold_pauses == 1 && audio_hold_plays == 0 && posSeg == 120.5);
+  video_pausar(0);
+  assert(!extCheckUserPaused && audio_hold_plays == 0);
+  video_pausar(1);
+  assert(extCheckUserPaused && audio_hold_pauses == 1);
+  extCheckHolding = 0;
+  extCheckPause();
+  assert(extCheckUserPaused && audio_hold_pauses == 1); // Already paused at entry.
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
   return 0;
 }

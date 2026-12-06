@@ -170,6 +170,7 @@ static int audioMkvNative[NV_FAIXA_MAX],audioMkvCount,audioMkvPending,audioMkvPe
 static unsigned audioMkvEpoch=1;
 static void audioMkvAplicar(void);
 static void audioMkvPedidoBombear(void);
+static void videoPausarSessao(int pausado);
 static void audioMkvNovaFonte(void);
 static int audioMkvOrdinal(int track,int *count,NvAudioMkvTrack *copy);
 static int audioMkvNativo(int track);
@@ -507,7 +508,7 @@ int video_retomada_inicial_estado(void) { return -1; }
 #endif
 void video_bombear(void) {}
 #ifdef NV_WEBOS
-int video_audio_externo_abertura(unsigned *segundos) { *segundos = 0; return 0; }
+int video_audio_externo_abertura(unsigned *segundos) { if (segundos) *segundos = 0; return 0; }
 int video_audio_externo_recuo_consumir(void) { return 0; }
 #endif
 void video_parar(void) {}
@@ -1721,7 +1722,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     if (recarregarPausa >= 0) {
       int pausado = recarregarPausa;
       recarregarPausa = -1;
-      if (pausado) video_pausar(1);
+      if (pausado) videoPausarSessao(1);
     }
     dvSilenciarTv();   // a tela do DV cobre este HDR10: sem som (dvtela.h)
     if (cronPediu && !cronLoad) {
@@ -3002,6 +3003,7 @@ static pthread_mutex_t extCheckLock = PTHREAD_MUTEX_INITIALIZER;
 static ExtCheckJob *extCheckJob;
 static NvExtAudioStart extCheck;
 static int extCheckActive, extCheckStartup, extFallbackNotice;
+static int extCheckHolding, extCheckUserPaused;
 
 static void *extCheckWorker(void *arg) {
   ExtCheckJob *job = arg;
@@ -3049,6 +3051,20 @@ static void extCheckCancel(void) {
   extCheckActive = extCheckStartup = extFallbackNotice = 0;
 }
 
+static void extCheckReset(void) {
+  extCheckCancel();
+  extCheckHolding = 0;
+}
+
+static void extCheckPause(void) {
+  if (!dtsSessao && !midia[0]) return;
+  if (!extCheckHolding) {
+    extCheckUserPaused = pausaPedida;
+    extCheckHolding = 1;
+  }
+  if (!pausaPedida) videoPausarSessao(1);
+}
+
 static int extCheckCanStart(void) {
   return !modoLoad && !falhou && !terminou && audioext_pedido(urlAtual) &&
          dts_playback_enabled() && dtsLiberadoNestaTv() &&
@@ -3065,17 +3081,19 @@ static void extCheckStart(int startup) {
   extCheckActive = 1;
   extCheckStartup = startup;
   extFallbackNotice = 0;
+  if (!startup) extCheckPause();
   extCheckRequest(0);
 }
 
 #ifdef NV_WEBOS
 int video_audio_externo_abertura(unsigned *segundos) {
-  *segundos = extCheckActive ? nv_extaudio_retry_seconds(&extCheck, SDL_GetTicks()) : 0;
-  return extCheckActive || audioext_carregando();
+  if (segundos) *segundos = extCheckActive ? nv_extaudio_retry_seconds(&extCheck, SDL_GetTicks()) : 0;
+  return extCheckActive || extCheckHolding || audioext_carregando();
 }
 
 int video_audio_externo_recuo_consumir(void) {
-  if (!extFallbackNotice || !pronto || !tocando || extReabrirPend || audioext_carregando()) return 0;
+  if (!extFallbackNotice || !pronto || (!tocando && !pausaConfirmada) ||
+      extCheckHolding || extReabrirPend || audioext_carregando()) return 0;
   extFallbackNotice = 0;
   return 1;
 }
@@ -3426,7 +3444,7 @@ void tbq_host_reabrir(double alvo, int audio) {
 #endif
 
 static int tocarFonte(const char *url, int modoTrailer) {
-  extCheckCancel();
+  extCheckReset();
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
 #ifdef NV_WEBOS_HLS_TEST
@@ -3550,6 +3568,17 @@ static void extIdiomas(char *langs, size_t n) {
   snprintf(langs, n, "%s,%s,%s,%s", audioext_idioma(),
            lem && lem->idioma[0] ? lem->idioma : "", ling_audio(), ling_audio2());
 }
+static void extReabrirOriginal(void) {
+  double alvo = posSeg;
+  int pausado = pausaPedida;
+  if (!recarregarMesmaFonte(alvo, -1, legAtual, legUrlAtual)) {
+    falhou = 1;
+    return;
+  }
+  posAoCarregar = alvo;
+  pausaPedida = recarregarPausa = pausado;
+}
+
 // The audio menu chose another version's audio, or this file's own again
 // (audioext_escolher / audioext_original): reopen where the picture is.
 static void extReabrir(void) {
@@ -3573,7 +3602,7 @@ static void extReabrir(void) {
       extSoAudio = dtsTentou = dtsModoDv = 0;
       dvAudioMkvOrd = dvAudioMkvAtual = -1;
       dvHabilitado = dvLiberadoNestaTv();
-      if (!recarregarMesmaFonte(posSeg, -1, -1, legUrlAtual)) falhou = 1;
+      extReabrirOriginal();
       return;
     }
     iniciarDts(-1);
@@ -3592,11 +3621,9 @@ static void extReabrir(void) {
     }
     if (!quer && extSoAudio) {
       // Only the external audio needed the converter: the TV player again.
-      char lu[sizeof legUrlAtual];
       printf("[ext-audio] back to the TV player at %.1fs\n", posSeg); fflush(stdout);
-      snprintf(lu, sizeof lu, "%s", legUrlAtual);
       extSoAudio = 0;
-      if (!recarregarMesmaFonte(posSeg, -1, -1, lu)) falhou = 1;
+      extReabrirOriginal();
       ack_publicar();
       return;
     }
@@ -3757,9 +3784,23 @@ static void dlBombear(void) {
   }
 }
 
-/* 1 while the choice is being verified. The native player, if one is
- * already playing, keeps its session until there is a usable donor. */
+// Hand the desired pause state to a replacement pipeline. If the current
+// session stays open, release its temporary pause with the normal API.
+static void extReabrirVerificado(void) {
+  if (!extCheckHolding) { extReabrir(); return; }
+  unsigned generation = __atomic_load_n(&sessao, __ATOMIC_ACQUIRE);
+  int pausado = extCheckUserPaused;
+  extCheckHolding = 0;
+  pausaPedida = pausado;
+  extReabrir();
+  if (!pausado && !falhou && !terminou && generation == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE))
+    videoPausarSessao(0);
+}
+
+// 1 while opening a title still has no playback session.
 static int extCheckPump(Uint32 now) {
+  if (falhou || terminou) { extCheckReset(); return 0; }
+  if (!extCheckStartup) extCheckPause();
   int previous = extCheck.phase;
   pthread_mutex_lock(&extCheckLock);
   int result = extCheckJob ? extCheckJob->result : NV_EXTAUDIO_CHECK_FAILED;
@@ -3837,7 +3878,7 @@ void video_bombear(void) {
       }
     } }
   if (extCheckActive && extCheckPump(SDL_GetTicks())) return;
-  if (extReabrirPend && !extCheckActive) extReabrir();
+  if (extReabrirPend && !extCheckActive) extReabrirVerificado();
   // A new external audio offset (CH+/CH- on the player) applies 700 ms after
   // the last press, live: the other file moves, the picture keeps playing.
   // "Match automatically": the request goes to the converter; its result sets
@@ -4427,7 +4468,7 @@ static int carregarNativo(const char *url,const char *loadUrl,int ownBuffer,
 // video_bombear recarregaria a fonte velha depois de a tela ja ter fechado.
 void video_parar(void) {
   fundoZerar();
-  extCheckCancel();
+  extCheckReset();
 #ifdef NV_MP4_BD_TEST
   mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
 #endif
@@ -5528,6 +5569,14 @@ static void bombearDts(void) {
 }
 
 void video_pausar(int pausado) {
+  if (extCheckHolding) {
+    extCheckUserPaused = !!pausado;
+    return;
+  }
+  videoPausarSessao(pausado);
+}
+
+static void videoPausarSessao(int pausado) {
   char b[128];
   if (fundoSusp) { fundoQuerTocar = !pausado; return; }   // sem pipeline: vale na volta
   if (fundoRet) {

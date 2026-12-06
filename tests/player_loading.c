@@ -4,6 +4,8 @@
 #include "streams.h"
 #include "video.h"
 #include "gfx.h"
+#include "plrilha.h"
+#include "player.h"
 #include "text.h"
 #include <assert.h>
 #include <math.h>
@@ -32,7 +34,7 @@ static int saindo, testAudioOpening;
 static unsigned testAudioRetry;
 static int ehCanal(void) { return 0; }
 int video_audio_externo_abertura(unsigned *seconds) {
-  *seconds = testAudioRetry;
+  if (seconds) *seconds = testAudioRetry;
   return testAudioOpening;
 }
 int video_pronto(void) { return testReady; }
@@ -53,7 +55,6 @@ int corviva_logo_acento(float *r, float *g, float *b) {
   *r = .1f; *g = .6f; *b = .9f; return 1;
 }
 const char *i18n(const char *s) { return s; }
-#include "ext-audio-text.c"
 const Stream *stream_item(int idx) { (void)idx; return &fonte; }
 int stream_atual(void) { return 0; }
 void video_estatisticas(VideoStats *s) { *s = stats; }
@@ -100,6 +101,18 @@ void dvtela_abertura_marca(int canto,float x,float y,float a) {
 float dvtela_abertura_linha(int canto,float x,float y,float a) {
   (void)canto;(void)x;(void)a;return y;
 }
+static Uint32 toastAte, durFonteAcaoAte;
+static char toastTexto[320], toastIcone[32], lastNotice[320];
+static int toastCor, aspecto;
+static float entrada = 1.0f, anim;
+static void corpoDurFonte(GfxRect r, float a, void *u) {}
+static int modoDisponivel(int modo) { return 1; }
+const char *player_aspecto_rotulo(int modo) { return "Aspect ratio"; }
+void plrilha_pedir(const PlrIlhaPedido *pd) {
+  snprintf(lastNotice, sizeof lastNotice, "%s", pd->texto);
+}
+void gfx_veu_css(GfxRect r, int topo, float potencia, float ganho, float alpha) {}
+#include "toast.c"
 #include "render.c"
 static int tem(const char *s) {
   for (int i = 0; i < n; i++) if (strstr(linhas[i], s)) return 1;
@@ -149,14 +162,34 @@ int main(void) {
   snprintf(fonte.rotulo, sizeof fonte.rotulo, "RAW.FILE\nhttps://example.invalid/?secret=1");
   snprintf(fonte.url, sizeof fonte.url, "https://example.invalid/?secret=2");
   video_stats_vazio(&stats);
+  // The verification covers the existing video and leaves the cinema
+  // information alone. Only the retry countdown uses the notification island.
+  comVideo = testReady = 1;
+  esperandoFonte = 0;
   testAudioOpening = 1;
+  assert(!renderFura());
   desenharCinema(2600, &c, 0);
-  assert(tem("Checking audio source…"));
+  assert(tem("S01E03") && !tem("Checking audio source") && !tem("Retrying"));
+  renderToast(2600, testAudioRetry);
+  assert(!lastNotice[0]);
+
   n = 0;
   testAudioRetry = 5;
   desenharCinema(2600, &c, 0);
-  assert(tem("Retrying in 5 s…"));
+  assert(tem("S01E03") && !tem("Retrying"));
+  renderToast(2600, testAudioRetry);
+  assert(!strcmp(lastNotice, "Retrying in 5 s…"));
+
   testAudioOpening = 0;
+  testAudioRetry = 0;
+  lastNotice[0] = 0;
+  assert(renderFura());
+  renderToast(2600, testAudioRetry);
+  assert(!lastNotice[0]);
+  snprintf(toastTexto, sizeof toastTexto, "Playing the original audio.");
+  toastAte = 8100;
+  renderToast(2600, testAudioRetry);
+  assert(!strcmp(lastNotice, "Playing the original audio."));
   n = 0;
   for (addonLigado = 0; addonLigado <= 1; addonLigado++) {
     reduz = 0; stats = (VideoStats){0}; video_stats_vazio(&stats);

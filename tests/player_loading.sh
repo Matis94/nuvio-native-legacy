@@ -10,9 +10,6 @@ python3 - "$work/render.c" <<'PY'
 from pathlib import Path
 import sys
 s = Path('src/player.c').read_text()
-text = s.index('static const char *extAudioLoadingText(')
-end = s.index('\n#endif', text)
-Path(sys.argv[1]).with_name('ext-audio-text.c').write_text(s[text:end])
 a = s.index('static void desenharCinema(')
 b = s.index('\nvoid player_desenhar(', a)
 Path(sys.argv[1]).write_text(s[a:b])
@@ -26,6 +23,10 @@ a=s.index('  GfxRect tela =',s.index('\nvoid player_desenhar('))
 b=s.index('\n#ifdef NV_SHOT_HOOKS',a)
 Path(sys.argv[1]).with_name('plane-state.c').write_text(
     'static int renderFura(void) {\n'+s[a:b]+'\nreturn furar;\n}\n')
+a = s.index('  if (audioRetrySeconds || toastAte > agora)')
+b = s.index('\n  // ANTES do corte', a)
+Path(sys.argv[1]).with_name('toast.c').write_text(
+    'static void renderToast(Uint32 agora, unsigned audioRetrySeconds) {\n'+s[a:b]+'\n}\n')
 PY
 read -r -a sdl_flags <<< "$(pkg-config --cflags --libs sdl2)"
 cc -DNV_WEBOS -DNV_NATIVE_SEEK_TEST tests/player_loading.c src/abrecine.c -I"$work" -Isrc \
