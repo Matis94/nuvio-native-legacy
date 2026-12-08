@@ -12,6 +12,10 @@ trap 'if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; fi; 
 ${CC:-gcc} -std=gnu11 -Wall -Wextra -Werror -DNV_DTS_FFMPEG ${NV_TEST_DTS_RECOVERY_CFLAGS--DNV_DTS_WEBOS_RECOVERY} -I"$PREFIX/include" \
   src/dts/dts_engine.c tests/dts_engine.c -o "$TMP/engine" \
   -L"$PREFIX/lib" -Wl,--start-group -lavformat -lavcodec -lswresample -lavutil -Wl,--end-group -lm -lpthread
+${CC:-gcc} -std=gnu11 -DNV_DTS_FFMPEG ${NV_TEST_DTS_RECOVERY_CFLAGS--DNV_DTS_WEBOS_RECOVERY} -I"$PREFIX/include" \
+  tests/dts_engine_order.c -o "$TMP/order" \
+  -L"$PREFIX/lib" -Wl,--start-group -lavformat -lavcodec -lswresample -lavutil -Wl,--end-group -lm -lpthread
+"$TMP/order"
 ffmpeg -v error -f lavfi -i testsrc2=size=128x72:rate=50:duration=3 \
   -f lavfi -i sine=sample_rate=48000:duration=3 -c:v libx264 -g 50 -c:a aac -ac 2 \
   -movflags +faststart "$TMP/normal.mp4"

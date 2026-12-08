@@ -173,6 +173,7 @@ typedef struct {
   long count;
   int status;
   uint64_t elapsed;
+  int wanted; /* MP4 retry: the reader waits for this queued range. */
 } DtsRangeJob;
 static const AVRational NS = {1,1000000000};
 #ifdef NV_MP4_BD_TEST
@@ -595,10 +596,10 @@ static void *range_worker(void *opaque) {
         for(int i=0;i<RANGE_SLOTS_MAX;i++) {
           DtsRangeJob *candidate=&e->ranges[i];
           if(candidate->state!=1)continue;
-          int priority=0,best=0;
+          int priority=candidate->wanted,best=job && job->wanted;
 #ifdef NV_DTS_WEBOS_RECOVERY
-          priority=__atomic_load_n(&candidate->urgent,__ATOMIC_RELAXED)>=2;
-          best=job && __atomic_load_n(&job->urgent,__ATOMIC_RELAXED)>=2;
+          priority|=__atomic_load_n(&candidate->urgent,__ATOMIC_RELAXED)>=2;
+          best|=job && __atomic_load_n(&job->urgent,__ATOMIC_RELAXED)>=2;
 #endif
           if(!job || priority>best || (priority==best && candidate->start<job->start))job=candidate;
         }
@@ -790,7 +791,7 @@ static void queue_ranges(DtsEngine *e) {
       if(j!=job && j->state && j->start>job->start && j->start<=job->end)job->end=j->start-1;
     }
 #endif
-    job->count=0; job->status=0; job->total=-1;
+    job->count=0; job->status=0; job->total=-1; job->wanted=0;
     __atomic_store_n(&job->cancel,0,__ATOMIC_RELAXED);
     __atomic_store_n(&job->urgent,0,__ATOMIC_RELAXED);
     job->state=1;
@@ -1594,6 +1595,9 @@ static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
 #endif
     }
     if(!job) { pthread_mutex_unlock(&e->range_lock); return AVERROR_EXIT; }
+    /* Video and audio far apart: one of them can be deep in the other's
+     * read-ahead queue. Fetch it next instead of everything before it. */
+    if(e->plain_mp4 && job->state==1)job->wanted=1;
     if(__atomic_load_n(&e->range_live,__ATOMIC_RELAXED)) {
       __atomic_store_n(&job->urgent,1,__ATOMIC_RELAXED);
 #ifdef NV_NATIVE_SEEK_TEST
