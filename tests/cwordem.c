@@ -4,9 +4,12 @@
 //
 //   bash tests/cwordem.sh
 #include "../src/cwordem.h"
+#include "../src/idiomacod.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define DIA (24LL * 60 * 60 * 1000)
 static const long long AGORA = 1790000000000LL;
@@ -108,6 +111,38 @@ int main(void) {
     assert(cwo_data_curta(1792539000000LL, agora, 0, 0, b, sizeof b) && !strcmp(b, "20 out"));
     assert(!cwo_data_curta(CWO_SEM_DATA, agora, 0, 0, b, sizeof b) && !b[0]); }
   puts("ok  rotulo do futuro: 21 out / Oct 21, ano so quando outro, UTC");
+
+  { char b[64];
+    assert(!setenv("TZ", "UTC0", 1));
+    tzset();
+    const long long agora = 1796731200000LL;  // 2026-12-08 12:00 UTC
+    assert(cwo_estreia_relativa(agora + 1000, agora, IDIOMA_PL, 0, b, sizeof b) && !strcmp(b, "Dzisiaj"));
+    assert(cwo_estreia_relativa(agora + DIA, agora, IDIOMA_PL, 0, b, sizeof b) && !strcmp(b, "Jutro"));
+    assert(cwo_estreia_relativa(agora + 5 * DIA, agora, IDIOMA_PL, 0, b, sizeof b) && !strcmp(b, "Za 5 dni"));
+    assert(cwo_estreia_relativa(agora + 7 * DIA, agora, IDIOMA_PL, 1, b, sizeof b) && !strcmp(b, "EMISJA ZA 7 DNI"));
+    assert(!cwo_estreia_relativa(agora + 8 * DIA, agora, IDIOMA_PL, 0, b, sizeof b) && !b[0]);
+    assert(!cwo_estreia_relativa(agora, agora, IDIOMA_PL, 0, b, sizeof b) && !b[0]);
+    assert(!cwo_estreia_relativa(CWO_SEM_DATA, agora, IDIOMA_PL, 0, b, sizeof b) && !b[0]);
+    assert(cwo_estreia_relativa(agora + 2 * DIA, agora, IDIOMA_RU, 0, b, sizeof b) && !strcmp(b, "Через 2 дня"));
+    assert(cwo_estreia_relativa(agora + 5 * DIA, agora, IDIOMA_RU, 0, b, sizeof b) && !strcmp(b, "Через 5 дней"));
+    assert(cwo_estreia_relativa(agora + 2 * DIA, agora, IDIOMA_AR, 0, b, sizeof b) && !strcmp(b, "بعد يومين"));
+    for (int idioma = 0; idioma < IDIOMA_N; idioma++)
+      for (int dias = 0; dias <= 7; dias++)
+        for (int expandido = 0; expandido <= 1; expandido++)
+          assert(cwo_estreia_relativa(agora + dias * DIA + 1000, agora, idioma,
+                                      expandido, b, sizeof b) && b[0]);
+    struct tm dezembro = { .tm_year = 126, .tm_mon = 11, .tm_mday = 31, .tm_hour = 23 };
+    long long noite = (long long)mktime(&dezembro) * 1000;
+    assert(cwo_estreia_relativa(noite + 2 * 3600000, noite, IDIOMA_PL, 0, b, sizeof b) && !strcmp(b, "Jutro"));
+    assert(!setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1));
+    tzset();
+    struct tm sabado = { .tm_year = 126, .tm_mon = 2, .tm_mday = 28, .tm_hour = 12, .tm_isdst = -1 };
+    long long antes = (long long)mktime(&sabado) * 1000;
+    assert(cwo_estreia_relativa(antes + 23 * 3600000, antes, IDIOMA_PL, 0, b, sizeof b) && !strcmp(b, "Jutro"));
+    assert(!setenv("TZ", "UTC0", 1));
+    tzset();
+  }
+  puts("ok  contagem de estreia: 31 idiomas, plurais, ano novo e horario de verao");
 
   // #199: temporada nova da conta so com data e ate 7 dias a frente.
   { const long long meiaNoite = AGORA - (AGORA % DIA);

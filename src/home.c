@@ -4588,10 +4588,11 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     // conhecida ainda por vir.
     char quando[32];
     long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
-    if ((cwo_e_futuro(ci->imdb) || (estreia != CWO_SEM_DATA && estreia > agoraMs)) &&
+    int futuro = cwo_e_futuro(ci->imdb) || (estreia != CWO_SEM_DATA && estreia > agoraMs);
+    if (futuro && !cwo_estreia_relativa(estreia, agoraMs, ajustes_idioma(), 1, destaque, sizeof destaque) &&
         cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 1, quando, sizeof quando))
       snprintf(destaque, sizeof destaque, i18n("ESTREIA %s"), quando);
-    else snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
+    if (!destaque[0]) snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
   }
   const char *selo = (ci && ci->classificacao[0] && !contHero && !seguirHero) ? ci->classificacao : NULL;
   char nota[8];

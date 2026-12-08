@@ -112,6 +112,10 @@ unsigned cwo_revisao(void);
 // escrevem "21 окт" (dia primeiro, como o portugues).
 int cwo_data_curta(long long estreiaMs, long long agoraMs, int idioma, int maiusc,
                    char *dst, size_t cap);
+/* Local calendar countdown for future episodes up to seven days away.
+ * The expanded home highlight uses the full uppercase airing label. */
+int cwo_estreia_relativa(long long estreiaMs, long long agoraMs, int idioma, int destaque,
+                         char *dst, size_t cap);
 
 // --- "A seguir" DA CONTA NUVIO (issue #199) ----------------------------------
 // Sem Trakt e sem Simkl, o "a seguir" sai dos vistos da conta (watched_items),

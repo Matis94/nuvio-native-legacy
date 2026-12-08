@@ -110,21 +110,25 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
                   (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
     int futuro = ci->progresso == 0 &&
                  (cwo_e_futuro(ci->imdb) || (aSeguir && estreia != CWO_SEM_DATA && estreia > agoraMs));
-    if (futuro && cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 0, quando, sizeof quando))
+    selo[0] = 0;
+    if (futuro && !cwo_estreia_relativa(estreia, agoraMs, ajustes_idioma(), 0, selo, sizeof selo) &&
+        cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 0, quando, sizeof quando))
       snprintf(selo, sizeof selo, i18n("Estreia %s"), quando);
     // "Novo episodio": o "a seguir" que foi ao ar ha no maximo 7 dias. Mesmo
     // selo neutro dos outros; so o texto muda. "Nova temporada" quando esse
     // episodio abre uma temporada (S2E1, S3E1...): a mesma janela de 7 dias,
     // entao maratonar uma serie antiga continua dizendo "A seguir".
-    else if (aSeguir && estreia != CWO_SEM_DATA && estreia <= agoraMs &&
-             agoraMs - estreia < 7LL * 24 * 3600 * 1000)
-      snprintf(selo, sizeof selo, "%s",
-               ci->temporada > 1 && ci->episodio == 1 ? i18n("Nova temporada") : i18n("Novo episódio"));
-    else if (aSeguir)
-      snprintf(selo, sizeof selo, "%s", i18n("A seguir"));
-    else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
-    else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
-    else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
+    if (!selo[0]) {
+      if (aSeguir && estreia != CWO_SEM_DATA && estreia <= agoraMs &&
+          agoraMs - estreia < 7LL * 24 * 3600 * 1000)
+        snprintf(selo, sizeof selo, "%s",
+                 ci->temporada > 1 && ci->episodio == 1 ? i18n("Nova temporada") : i18n("Novo episódio"));
+      else if (aSeguir)
+        snprintf(selo, sizeof selo, "%s", i18n("A seguir"));
+      else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
+      else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
+      else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
+    }
     float bw = badge_largura(selo);
     if (bw <= largura)
       badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,

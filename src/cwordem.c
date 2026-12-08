@@ -142,6 +142,79 @@ int cwo_data_curta(long long estreiaMs, long long agoraMs, int idioma, int maius
   return 1;
 }
 
+/* Countdown phrases have a restricted numeric range (2–7); tomorrow covers
+ * the singular. The optional fourth/fifth forms cover the plural changes. */
+static const struct {
+  const char *hoje, *amanha, *dias, *destaque, *dias5, *dias2;
+} cwoRotulos[IDIOMA_N] = {
+  [IDIOMA_PT]   = {"Hoje", "Amanhã", "Em %d dias", "Estreia %s"},
+  [IDIOMA_EN]   = {"Today", "Tomorrow", "In %d days", "Airs %s"},
+  [IDIOMA_RO]   = {"Astăzi", "Mâine", "Peste %d zile", "Se difuzează %s"},
+  [IDIOMA_UK]   = {"Сьогодні", "Завтра", "Через %d дні", "Виходить %s", "Через %d днів"},
+  [IDIOMA_RU]   = {"Сегодня", "Завтра", "Через %d дня", "Выходит %s", "Через %d дней"},
+  [IDIOMA_FR]   = {"Aujourd’hui", "Demain", "Dans %d jours", "Diffusion %s"},
+  [IDIOMA_DE]   = {"Heute", "Morgen", "In %d Tagen", "Ausstrahlung %s"},
+  [IDIOMA_ES]   = {"Hoy", "Mañana", "En %d días", "Se emite %s"},
+  [IDIOMA_IT]   = {"Oggi", "Domani", "Tra %d giorni", "In onda %s"},
+  [IDIOMA_NL]   = {"Vandaag", "Morgen", "Over %d dagen", "Uitzending %s"},
+  [IDIOMA_PL]   = {"Dzisiaj", "Jutro", "Za %d dni", "Emisja %s"},
+  [IDIOMA_TR]   = {"Bugün", "Yarın", "%d gün sonra", "%s yayında"},
+  [IDIOMA_PTPT] = {"Hoje", "Amanhã", "Daqui a %d dias", "Estreia %s"},
+  [IDIOMA_SV]   = {"I dag", "I morgon", "Om %d dagar", "Sänds %s"},
+  [IDIOMA_DA]   = {"I dag", "I morgen", "Om %d dage", "Sendes %s"},
+  [IDIOMA_NO]   = {"I dag", "I morgen", "Om %d dager", "Sendes %s"},
+  [IDIOMA_CS]   = {"Dnes", "Zítra", "Za %d dny", "Vysílání %s", "Za %d dní"},
+  [IDIOMA_SK]   = {"Dnes", "Zajtra", "O %d dni", "Vysielanie %s", "O %d dní"},
+  [IDIOMA_SL]   = {"Danes", "Jutri", "Čez %d dni", "Na sporedu %s"},
+  [IDIOMA_HU]   = {"Ma", "Holnap", "%d nap múlva", "Adás %s"},
+  [IDIOMA_LT]   = {"Šiandien", "Rytoj", "Po %d dienų", "Transliacija %s"},
+  [IDIOMA_BS]   = {"Danas", "Sutra", "Za %d dana", "Emitira se %s"},
+  [IDIOMA_SR]   = {"Danas", "Sutra", "Za %d dana", "Emituje se %s"},
+  [IDIOMA_BG]   = {"Днес", "Утре", "След %d дни", "Излъчване %s"},
+  [IDIOMA_EL]   = {"Σήμερα", "Αύριο", "Σε %d ημέρες", "Προβάλλεται %s"},
+  [IDIOMA_ID]   = {"Hari ini", "Besok", "%d hari lagi", "Tayang %s"},
+  [IDIOMA_VI]   = {"Hôm nay", "Ngày mai", "Sau %d ngày", "Phát sóng %s"},
+  [IDIOMA_JA]   = {"今日", "明日", "%d日後", "%sに配信"},
+  [IDIOMA_ZHCN] = {"今天", "明天", "%d天后", "%s播出"},
+  [IDIOMA_ZHTW] = {"今天", "明天", "%d天後", "%s播出"},
+  [IDIOMA_AR]   = {"اليوم", "غدًا", "بعد %d أيام", "يُعرض %s", NULL, "بعد يومين"},
+};
+
+int cwo_estreia_relativa(long long estreiaMs, long long agoraMs, int idioma, int destaque,
+                         char *dst, size_t cap) {
+  struct tm estreia, agora;
+  if (!dst || !cap) return 0;
+  dst[0] = 0;
+  if (estreiaMs <= agoraMs || estreiaMs == CWO_SEM_DATA) return 0;
+  time_t te = (time_t)(estreiaMs / 1000), ta = (time_t)(agoraMs / 1000);
+  if (!localtime_r(&te, &estreia) || !localtime_r(&ta, &agora)) return 0;
+
+  // Calendar days, including midnight and DST changes, like NuvioTV.
+  int ano = agora.tm_year + 1900;
+  int dias = estreia.tm_yday - agora.tm_yday;
+  if (estreia.tm_year == agora.tm_year + 1)
+    dias += 365 + (ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0));
+  else if (estreia.tm_year != agora.tm_year) return 0;
+  if (dias < 0 || dias > 7) return 0;
+
+  if (idioma < 0 || idioma >= IDIOMA_N) idioma = IDIOMA_EN;
+  char relativo[48];
+  if (dias == 0) snprintf(relativo, sizeof relativo, "%s", cwoRotulos[idioma].hoje);
+  else if (dias == 1) snprintf(relativo, sizeof relativo, "%s", cwoRotulos[idioma].amanha);
+  else if (dias == 2 && cwoRotulos[idioma].dias2)
+    snprintf(relativo, sizeof relativo, "%s", cwoRotulos[idioma].dias2);
+  else {
+    const char *formato = dias >= 5 && cwoRotulos[idioma].dias5 ? cwoRotulos[idioma].dias5 : cwoRotulos[idioma].dias;
+    snprintf(relativo, sizeof relativo, formato, dias);
+  }
+  if (destaque) {
+    char texto[96];
+    snprintf(texto, sizeof texto, cwoRotulos[idioma].destaque, relativo);
+    idioma_maiusc_em(idioma, dst, cap, texto);
+  } else snprintf(dst, cap, "%s", relativo);
+  return 1;
+}
+
 // --- "A seguir" da conta -----------------------------------------------------
 // PROX_MAX_BUSCAS (24) e o teto de sementes por rodada; 32 da folga.
 #define CWO_CONTA_MAX 32
