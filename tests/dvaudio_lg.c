@@ -75,6 +75,9 @@ static int fixtureP7Enabled(void) { return 1; }
 static int fixtureNextMp4Mode;
 static void fixtureNextMp4(int enabled) {fixtureNextMp4Mode=enabled;}
 #define dts_playback_next_mp4_test fixtureNextMp4
+static int fixtureNextPlainMp4Mode;
+static void fixtureNextPlainMp4(int enabled) {fixtureNextPlainMp4Mode=enabled;}
+#define dts_playback_next_plain_mp4 fixtureNextPlainMp4
 #endif
 static int fixtureFixedPref(void) { return 2; }
 static int partidaFixedAudio;
@@ -523,6 +526,25 @@ int main(void) {
       reconErroPend=recuperando=modoLoad=0;eventoPayload(failure,sessao);
       assert(!mp4TestPending && reconErroPend);
       VideoDvFase f;video_dv_fase(&f);assert(!f.mp4Inicial);
+    }
+    // The generic startup error 100 on a MP4: one plain converter retry, never
+    // for MKV, a source that already played or a second time.
+    { const char *playing="{\"errorCode\":100,\"errorText\":\"Playing error\"}";
+      for(int variant=0;variant<4;variant++) {
+        montar(NULL,0,t,1,0);mp4TestEnabled=1;mp4TestPending=mp4TestStarted=0;mp4PlainPending=mp4Plain=0;
+        snprintf(urlAtual,sizeof urlAtual,"http://h/%s",variant==1?"healthy.mkv":"native.mp4");
+        fonteMp4=variant!=1;fonteTocou=variant==2;dtsTentou=variant==3;dtsSessao=NULL;
+        falhou=terminou=0;reconErroPend=recuperando=modoLoad=0;
+        eventoPayload(playing,sessao);
+        if(variant) { assert(!mp4PlainPending && !mp4Plain && reconErroPend); continue; }
+        assert(mp4PlainPending && mp4Plain && !mp4TestPending && !reconErroPend && !falhou);
+        eventoPayload(playing,sessao);assert(mp4PlainPending && !reconErroPend); // the TV repeats it
+        dtsModoDv=0;fixtureNextPlainMp4Mode=0;fixtureNextMp4Mode=1;
+        assert(iniciarDts(-1) && fixtureNextPlainMp4Mode==1 && !fixtureNextMp4Mode && dtsTentou);
+        assert(video_dts_estado()==VIDEO_DTS_NENHUM);
+        dtsSessao=NULL;
+      }
+      mp4PlainPending=mp4Plain=0;
     }
     mp4TestEnabled=mp4TestPending=0;fonteMp4=0;dtsTentou=0;reconErroPend=0;
     puts("PASS real webOS MP4 retry: OFF/native MKV/native playing MP4/repeated failures unchanged; ON startup 204 handoff and resume");

@@ -59,6 +59,9 @@ int dts_engine_available(void);
  * pass through undecoded; HTTP ranges are larger and reuse the final address.
  * NV_DV_TRUEHD_TEST also enables TrueHD conversion to AAC/AC3 on this path. */
 void dts_engine_dv(DtsEngine *, int enabled);
+/* Worker-owned, before open. Retry of an H.264 MP4 the TV player rejected:
+ * AAC/AC-3/E-AC-3 pass through outside the DV path; other pictures refused. */
+void dts_engine_plain_mp4(DtsEngine *, int enabled);
 /* Worker-owned, before open. Experimental fixed DV output: 0 = v12 routing,
  * 1 = AAC stereo, 2 = AC3 5.1 (stereo input does not gain surround content).
  * Ignored outside the DV packet path and without NV_DV_FIXED_AUDIO_TEST. */
