@@ -76,7 +76,6 @@ void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
 }
 void dts_engine_dv(DtsEngine *e,int on) { (void)e; last_dv=on; }
 void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;assert(on==mp4_fixture); }
-void dts_engine_plain_mp4(DtsEngine *e,int on) { (void)e;assert(!on); }
 /* The HDR10 base layer itself is covered by mp4_bd_engine/mp4_p8_engine;
  * here only the session's route (mp4-hdr10-base). */
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return hdr10_fixture; }

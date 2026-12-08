@@ -101,8 +101,6 @@ void dts_playback_next_external_track(int stream);
 int dts_playback_external_swap(DtsPlayback *p, const char *url, const char *headers, const char *langs,
                                int offset_ms, int track, int audio_only, double seconds);
 int dts_playback_external(DtsPlayback *p);
-/* The next session retries an H.264 MP4 the TV player rejected. */
-void dts_playback_next_plain_mp4(int enabled);
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int webos_major,

@@ -21,14 +21,5 @@ int main(void) {
   assert(!nv_mp4_bd_retry(1,204,1,0,0,1,0,0));
   assert(!nv_mp4_bd_retry(1,204,1,0,0,0,1,0));
   assert(!nv_mp4_bd_retry(1,204,1,0,0,0,0,1));
-  assert(nv_mp4_plain_retry(1,100,1,0,0,0,0,0));
-  assert(!nv_mp4_plain_retry(0,100,1,0,0,0,0,0));
-  assert(!nv_mp4_plain_retry(1,204,1,0,0,0,0,0));
-  assert(!nv_mp4_plain_retry(1,100,0,0,0,0,0,0));
-  assert(!nv_mp4_plain_retry(1,100,1,1,0,0,0,0));
-  assert(!nv_mp4_plain_retry(1,100,1,0,1,0,0,0));
-  assert(!nv_mp4_plain_retry(1,100,1,0,0,1,0,0));
-  assert(!nv_mp4_plain_retry(1,100,1,0,0,0,1,0));
-  assert(!nv_mp4_plain_retry(1,100,1,0,0,0,0,1));
   puts("PASS bounded EL metadata extraction and startup-only MP4 demux retry policy");
 }

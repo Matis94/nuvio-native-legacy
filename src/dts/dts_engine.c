@@ -67,7 +67,6 @@ int64_t dts_engine_source_total(DtsEngine *e) { (void)e;return -1; }
 DtsEngine *dts_engine_create(void) { return calloc(1, sizeof(DtsEngine)); }
 int dts_engine_available(void) { return 0; }
 void dts_engine_dv(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
-void dts_engine_plain_mp4(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { (void)e;(void)mode; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
@@ -216,7 +215,6 @@ struct DtsEngine {
   unsigned rate_strikes[2];
   long range_bytes;
   int dv, dv_audio, passthrough, range_slots, final_cross, opening;
-  int plain_mp4;
   int source_stream; /* Native HTTP cache; conversion readers retain their behavior. */
   int conv_stream;   /* Conversion over one continuous request (test option). */
   int dts_off;       /* Settings > DTS "Off", snapshot at open. */
@@ -1887,7 +1885,6 @@ int64_t dts_engine_source_total(DtsEngine *e) {
   return total;
 }
 void dts_engine_dv(DtsEngine *e, int enabled) { if (e) e->dv = !!enabled; }
-void dts_engine_plain_mp4(DtsEngine *e,int enabled) { if (e) e->plain_mp4 = !!enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) {
 #ifdef NV_DV_FIXED_AUDIO_TEST
   if(e) e->dv_audio=mode==1 || mode==2 ? mode : 0;
@@ -2730,8 +2727,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       e->info.video_stream=i;
     /* Dolby Vision path: AC-3/E-AC-3 normally pass through; the fixed-output
      * test still selects by SOURCE metadata before configuring its encoder. */
-    if(!external && (nv_dts_audio_feeds_off(avcodec_get_name(p->codec_id),e->dv,e->dts_off) ||
-        (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(p->codec_id))))
+    if(!external && nv_dts_audio_feeds_off(avcodec_get_name(p->codec_id),e->dv,e->dts_off)
        && e->info.audio_stream<0 && (audio<0 || audio==(int)i)) e->info.audio_stream=i;
     int kind=p->codec_type==AVMEDIA_TYPE_VIDEO?DTS_VIDEO:p->codec_type==AVMEDIA_TYPE_AUDIO?DTS_AUDIO:p->codec_type==AVMEDIA_TYPE_SUBTITLE?DTS_SUBTITLE:0;
     /* External audio: the main file's audio is never read or listed. */
@@ -2752,9 +2748,6 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(mp4_configure(e)<0)return -1;
 #endif
   AVStream *v=e->fmt->streams[e->info.video_stream]; AVCodecParameters *vp=v->codecpar;
-  if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
-                      !strstr(e->fmt->iformat->name,"mov")))
-    return fail(e,"MP4 retry takes H.264 MP4 only",0);
   const char *filter=vp->codec_id==AV_CODEC_ID_H264?"h264_mp4toannexb":vp->codec_id==AV_CODEC_ID_HEVC?"hevc_mp4toannexb":NULL;
   if(!filter && vp->codec_id!=AV_CODEC_ID_VP9 && vp->codec_id!=AV_CODEC_ID_AV1)
     return fail(e,external?"The picture of this source is an old codec (XviD/DivX): audio from another version needs H.264 or HEVC"
@@ -2848,8 +2841,7 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
      target>INT64_MAX/1000000000.0) return -1;
   AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
   if(ap->codec_type!=AVMEDIA_TYPE_AUDIO ||
-     !(nv_dts_audio_feeds_off(avcodec_get_name(ap->codec_id),e->dv,e->dts_off) ||
-       (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(ap->codec_id))))) return -1;
+     !nv_dts_audio_feeds_off(avcodec_get_name(ap->codec_id),e->dv,e->dts_off)) return -1;
   // Free the previous audio chain before allocating its replacement. The
   // demuxer, video filter, DV conversion state and bounded HTTP queue survive.
   av_packet_free(&e->in); av_packet_free(&e->out);

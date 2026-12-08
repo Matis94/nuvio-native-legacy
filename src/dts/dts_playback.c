@@ -56,7 +56,6 @@ struct DtsPlayback {
 #endif
   int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   int feed_dv; /* HDR10 base of a Dolby Vision MP4: the native load leaves the DV route, the audio keeps its passthrough policy. */
-  int plain_mp4;
   pthread_t thread;
   pthread_mutex_t lock;
   pthread_cond_t wake;
@@ -219,8 +218,7 @@ static void rest(DtsPlayback *p) {
  * AC-3 and E-AC-3 pass through. The TrueHD experiment converts its audio;
  * anything else belongs to the native player. */
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
-  return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off()) ||
-         (p->plain_mp4 && nv_dts_audio_feeds_mp4(codec));
+  return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off());
 }
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   const char *selected_codec = audioinfo_codec(p->selected.codec);
@@ -1367,8 +1365,6 @@ void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mod
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
-static int plainMp4Next;
-void dts_playback_next_plain_mp4(int enabled) { plainMp4Next=!!enabled; }
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int major,
@@ -1376,7 +1372,6 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   DtsPlayback *p;
   double resume_pct=resumePctNext;resumePctNext=0;
   int dv_audio=dvAudioNext;dvAudioNext=0;
-  int plain_mp4=plainMp4Next;plainMp4Next=0;
   int mp4_test=mp4Next;mp4Next=0;
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset=extOffsetNext, ext_only=extOnlyNext, ext_track=extTrackNext, ext_speed=extSpeedNext;
@@ -1420,8 +1415,6 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   dts_engine_p7_mapping(p->engine,p->dv && p->allow_p7 && p7_mapping);
 #endif
   dts_engine_mp4_test(p->engine,mp4_test);
-  p->plain_mp4=plain_mp4;
-  dts_engine_plain_mp4(p->engine,plain_mp4);
   if(ext_url[0] && strcmp(ext_url,url)) {
     p->external=1;p->ext_offset_ms=ext_offset;
     dts_engine_external_audio(p->engine,ext_url,ext_headers,ext_langs,ext_offset);

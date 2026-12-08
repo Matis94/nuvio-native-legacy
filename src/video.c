@@ -862,12 +862,6 @@ static int dtsHabilitado, dtsTentou, dtsRevisao, dtsLoadRevisao, dtsFalhaLogada;
 #ifdef NV_MP4_BD_TEST
 static int mp4TestEnabled,mp4TestPending,mp4TestStarted,mp4Hdr10Base;
 #endif
-/* Retry of an MP4 the TV player rejected with error 100 (video_mp4_test.h):
- * mp4Plain holds for every converter start of this source. */
-static int mp4Plain;
-#ifdef NV_MP4_BD_TEST
-static int mp4PlainPending;
-#endif
 static int modoLoad;   // video_modo_live_consumir do load em curso
 enum { VIDEO_TRAILERIO_HLS = 3, VIDEO_TRAILERIO_MP4 = 4 };
 static int dtsLegAntes = -1, dtsLegCount;
@@ -1920,11 +1914,6 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
               dtsSessao!=NULL,dtsTentou,recuperando)) {
       if(!mp4TestPending)marco("MP4 test: native demux error 204; checking DV compatibility");
       mp4TestPending=mp4TestStarted=1;reconErroPend=0;tocando=pronto=falhou=0;
-    } else if(nv_mp4_plain_retry(mp4TestEnabled,js_num(p,NULL,"errorCode",-1),
-              fonteMp4 || nv_url_e_mp4(urlAtual),fonteTocou,modoLoad,
-              dtsSessao!=NULL,dtsTentou,recuperando)) {
-      if(!mp4PlainPending)marco("MP4: TV player error 100 at startup; one retry through the converter");
-      mp4PlainPending=mp4Plain=1;reconErroPend=0;tocando=pronto=falhou=0;
     }
 #endif
     else if (!recuperando) {
@@ -3494,7 +3483,6 @@ static int tocarFonte(const char *url, int modoTrailer) {
   }
 #ifdef NV_MP4_BD_TEST
   mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
-  mp4PlainPending=mp4Plain=0;
 #endif
   printf("[dts] fallback %s%s tvDts=%d\n", dtsHabilitado ? "available" : "unavailable", dtsDesligado ? " (DTS off in settings)" : "",
          __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE));
@@ -3962,10 +3950,6 @@ void video_bombear(void) {
   else if(mp4TestPending && ligado && !modoLoad && urlAtual[0] && !dtsTentou) {
     dtsModoDv=1;
     if(iniciarDts(-1) || dtsTentou)mp4TestPending=0;
-  }
-  else if(mp4PlainPending && ligado && !modoLoad && urlAtual[0] && !dtsTentou) {
-    dtsModoDv=0;extSoAudio=0;   // the TV player cannot take this file back
-    if(iniciarDts(-1) || dtsTentou)mp4PlainPending=0;
   }
 #endif
   else if (dvHabilitado && !dtsNativePending && !dtsTentou && !modoLoad && urlAtual[0] && dvPodeIniciar() && dvPronto()) {
@@ -4487,7 +4471,6 @@ void video_parar(void) {
   extCheckReset();
 #ifdef NV_MP4_BD_TEST
   mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
-  mp4PlainPending=mp4Plain=0;
 #endif
   tbq_tocar(); tbqSegura = -1;
   nv_recon_zerar(&recon);
@@ -4739,11 +4722,8 @@ static void dtsVoltarNativo(const char *motivo) {
   char lu[sizeof legUrlAtual];
 #ifdef NV_MP4_BD_TEST
   mp4TestStarted=mp4Hdr10Base=0;
-  mp4PlainPending=0;
 #endif
-  // The plain MP4 retry is not a DTS conversion: no DTS failure notice.
-  dtsEstado = mp4Plain ? 0 : VIDEO_DTS_FALHOU;
-  mp4Plain = 0;
+  dtsEstado = VIDEO_DTS_FALHOU;
   printf("[dts] conversao falhou (%s): volta ao player nativo em %.1fs\n", motivo, posSeg);
   fflush(stdout);
   snprintf(lu, sizeof lu, "%s", legUrlAtual);
@@ -4961,7 +4941,7 @@ static int iniciarDts(int stream) {
     ordinal = mkvAudio; count = dvAudios; trocada = 1;
   }
 #ifdef NV_WEBOS_HLS_TEST
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain) {
+  if (hls.enabled && !modoLoad && !semDVForcado) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5037,7 +5017,6 @@ static int iniciarDts(int stream) {
 #ifdef NV_MP4_BD_TEST
   dts_playback_next_p7(ajustes_dv7());
   dts_playback_next_mp4_test(mp4TestPending || mp4TestStarted);
-  dts_playback_next_plain_mp4(mp4Plain);
 #else
   dts_playback_next_p7(ajustes_dv7());
 #endif
@@ -5106,11 +5085,6 @@ static int iniciarDts(int stream) {
   }
   if (dtsModoDv) {
     marco("Dolby Vision: packet path requested");
-    return 1;
-  }
-  if (mp4Plain) {
-    dtsEstado = 0; dtsSaida[0] = 0;
-    marco("MP4 retry: converter requested");
     return 1;
   }
   dtsEstado = VIDEO_DTS_PREPARANDO;
@@ -5577,9 +5551,6 @@ static void bombearDts(void) {
       /* DTS off, the TV decodes DTS: the stream went through untouched. */
       snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");
       dtsEstado = VIDEO_DTS_NATIVO;
-    } else if (mp4Plain && strcmp(st.info.audio_codec, "dts") &&
-               !(audioAtual >= 0 && audioAtual < nAudio && !strcmp(faixaAudio[audioAtual].codec, "dts"))) {
-      dtsSaida[0] = 0; dtsEstado = 0;   // passed through: nothing to label
     } else if (!dtsModoDv || (audioAtual >= 0 && audioAtual < nAudio && !strcmp(faixaAudio[audioAtual].codec, "dts"))) {
       snprintf(dtsSaida, sizeof dtsSaida, "%s", !strcmp(st.info.audio_codec, "ac3") ? "DTS → AC3 5.1" : "DTS → AAC Stereo");
       dtsEstado = VIDEO_DTS_CONVERTIDO;
@@ -6271,8 +6242,7 @@ void video_escolher_audio(int i) {
   }
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    if (nv_dts_audio_feeds_off(f->codec,dtsModoDv,dtsDesligado) ||
-        (mp4Plain && nv_dts_audio_feeds_mp4(f->codec))) {
+    if (nv_dts_audio_feeds_off(f->codec,dtsModoDv,dtsDesligado)) {
 #ifdef NV_NATIVE_SEEK_TEST
       if (i == audioAtual) return;
       dts_playback_audio_at(dtsSessao, f->stream_index, posSeg);
