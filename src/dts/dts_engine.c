@@ -1528,12 +1528,13 @@ static void range_wait_priority(DtsEngine *e,DtsRangeJob *job) {
   (void)e;(void)job;
 #endif
 }
-/* Keep the block farther from the new read. Nearby reads replace the block
- * in their own region, leaving the other track's data available. */
+/* A read far from the current block keeps that block: it is the other track's
+ * data. Always replace the older one, or a block left behind by a seek stays
+ * forever and every switch between video and audio downloads again. Nearby
+ * reads replace the block in their own region. */
 static void plain_mp4_keep_range(DtsEngine *e, int64_t start) {
   if(!e->mp4_side_reserved || !e->cache || e->cache_size<=0 ||
      llabs(start-e->cache_start)<2*RANGE_BYTES_DV) return;
-  if(e->mp4_side_cache && llabs(start-e->mp4_side_start)>llabs(start-e->cache_start)) return;
   free(e->mp4_side_cache);
   e->mp4_side_cache=e->cache;
   e->mp4_side_start=e->cache_start;

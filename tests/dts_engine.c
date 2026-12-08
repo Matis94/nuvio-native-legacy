@@ -83,14 +83,14 @@ static void check_plain_mp4(const char *path,int split) {
     for(size_t i=0;i<f.size;i++) hash[audio]=(hash[audio]^f.data[i])*UINT64_C(1099511628211);
     if(split && audio) {
       dts_engine_buffer_info(e,&info);
-      if(info.position>1024*1048576LL && info.video_contiguous_bytes>video_ahead_during_audio)
+      if(info.position>(split==2?1450:1024)*1048576LL && info.video_contiguous_bytes>video_ahead_during_audio)
         video_ahead_during_audio=info.video_contiguous_bytes;
     }
   }
   check(e,r);
   assert(packets[0]>100 && packets[1]>100);
   dts_engine_buffer_info(e,&info);
-  assert(info.split_mp4==split && info.capacity_bytes<=16*1024*1024);
+  assert(info.split_mp4==!!split && info.capacity_bytes<=16*1024*1024);
   if(split)assert(video_ahead_during_audio>0);
   check(e,dts_engine_seek(e,1.5));
   dts_engine_buffer_info(e,&info);

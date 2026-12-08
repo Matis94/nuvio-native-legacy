@@ -16,6 +16,9 @@ ffmpeg -v error -f lavfi -i testsrc2=size=128x72:rate=50:duration=3 \
   -f lavfi -i sine=sample_rate=48000:duration=3 -c:v libx264 -g 50 -c:a aac -ac 2 \
   -movflags +faststart "$TMP/normal.mp4"
 python3 tests/mp4_split_ranges.py "$TMP/normal.mp4" "$TMP/split-audio.mp4"
+# Video and audio closer to each other than to the block read at the start:
+# that stale block must not stay in the second cache.
+python3 tests/mp4_split_ranges.py "$TMP/normal.mp4" "$TMP/split-near-end.mp4" 1396 100
 for workers in 1 2; do
   NV_TEST_HTTP_WORKERS=$workers "$TMP/engine" --plain-mp4 "$TMP/normal.mp4" 0 > "$TMP/normal.log"
   NV_TEST_HTTP_WORKERS=$workers "$TMP/engine" --plain-mp4 "$TMP/split-audio.mp4" 1 > "$TMP/split-audio.log"
@@ -23,6 +26,9 @@ for workers in 1 2; do
   sed -n '/^video=/p' "$TMP/split-audio.log" > "$TMP/split-audio.hash"
   test -s "$TMP/normal.hash"
   cmp "$TMP/normal.hash" "$TMP/split-audio.hash"
+  NV_TEST_HTTP_WORKERS=$workers "$TMP/engine" --plain-mp4 "$TMP/split-near-end.mp4" 2 > "$TMP/split-near-end.log"
+  sed -n '/^video=/p' "$TMP/split-near-end.log" > "$TMP/split-near-end.hash"
+  cmp "$TMP/normal.hash" "$TMP/split-near-end.hash"
 done
 printf '1\n00:00:00,500 --> 00:00:01,500\nDTS subtitle fixture\n' > "$TMP/input.srt"
 ffmpeg -hide_banner -loglevel error \
