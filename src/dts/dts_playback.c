@@ -56,6 +56,7 @@ struct DtsPlayback {
 #endif
   int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   int feed_dv; /* HDR10 base of a Dolby Vision MP4: the native load leaves the DV route, the audio keeps its passthrough policy. */
+  int plain_mp4;
   pthread_t thread;
   pthread_mutex_t lock;
   pthread_cond_t wake;
@@ -218,7 +219,8 @@ static void rest(DtsPlayback *p) {
  * AC-3 and E-AC-3 pass through. The TrueHD experiment converts its audio;
  * anything else belongs to the native player. */
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
-  return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off());
+  return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off()) ||
+         (p->plain_mp4 && nv_dts_audio_feeds_mp4(codec));
 }
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   const char *selected_codec = audioinfo_codec(p->selected.codec);
@@ -633,6 +635,7 @@ static void *run(void *user) {
 #ifdef NV_DTS_WEBOS_RECOVERY
   int network_hold=0, network_retried=0;
   double network_since=0,network_target=0,refill_full_since=-1;
+  double mp4_refill_log_at=0;
 #else
   const int network_hold=0;
 #endif
@@ -739,10 +742,22 @@ static void *run(void *user) {
       int tv_ready=p->external && enough && refill_full_since>=0 &&
                    wall-refill_full_since>=DTS_REFILL_TV_FULL_SECONDS;
       if(tv_ready && !bytes_ready)bytes_ready=1;
-      if(!pause && (enough || full_ready) && bytes_ready) {
+      /* With two distant MP4 ranges, one contiguous byte count is not a
+       * measure of the audio/video already queued at the TV. */
+      int split_ready=b.split_mp4 && (enough || full_ready);
+      if(p->plain_mp4 && !pause && wall>=mp4_refill_log_at) {
+        mp4_refill_log_at=wall+1;
+        printf("[mp4-refill] target=%.3f waitMs=%.0f position=%lld contiguousKiB=%lld readyKiB=%lld goalKiB=%lld "
+               "aheadA=%.3f aheadV=%.3f goalSeconds=%.1f packetsReady=%d nativeFullReady=%d bytesReady=%d splitReady=%d\n",
+          network_target,(wall-network_since)*1000,(long long)b.position,
+          (long long)(b.contiguous_bytes/1024),(long long)(b.ready_bytes/1024),(long long)(refillGoal(&b)/1024),
+          fed_audio-network_target,fed_video-network_target,DTS_REFILL_SECONDS,enough,full_ready,bytes_ready,split_ready);
+        fflush(stdout);
+      }
+      if(!pause && (split_ready || ((enough || full_ready) && bytes_ready))) {
         printf("[dts-rebuffer] event=end ms=%.0f aheadA=%.2f aheadV=%.2f contiguousKiB=%lld reason=%s\n",
           (wall-network_since)*1000,fed_audio-network_target,fed_video-network_target,
-          (long long)(b.contiguous_bytes/1024),tv_ready?"tv-full":enough?"ready":"native-full");fflush(stdout);
+          (long long)(b.contiguous_bytes/1024),split_ready?"split-mp4":tv_ready?"tv-full":enough?"ready":"native-full");fflush(stdout);
         network_hold=0;refill_full_since=-1;p->starved=0;pause_dirty=1;refillPublish(p,0,0);
         network_retried=0;
         resetStall(&stall,presented);native_unhealthy=0;
@@ -1365,6 +1380,8 @@ void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mod
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
+static int plainMp4Next;
+void dts_playback_next_plain_mp4(int enabled) { plainMp4Next=!!enabled; }
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int major,
@@ -1372,6 +1389,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   DtsPlayback *p;
   double resume_pct=resumePctNext;resumePctNext=0;
   int dv_audio=dvAudioNext;dvAudioNext=0;
+  int plain_mp4=plainMp4Next;plainMp4Next=0;
   int mp4_test=mp4Next;mp4Next=0;
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset=extOffsetNext, ext_only=extOnlyNext, ext_track=extTrackNext, ext_speed=extSpeedNext;
@@ -1415,6 +1433,8 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   dts_engine_p7_mapping(p->engine,p->dv && p->allow_p7 && p7_mapping);
 #endif
   dts_engine_mp4_test(p->engine,mp4_test);
+  p->plain_mp4=plain_mp4;
+  dts_engine_plain_mp4(p->engine,plain_mp4);
   if(ext_url[0] && strcmp(ext_url,url)) {
     p->external=1;p->ext_offset_ms=ext_offset;
     dts_engine_external_audio(p->engine,ext_url,ext_headers,ext_langs,ext_offset);

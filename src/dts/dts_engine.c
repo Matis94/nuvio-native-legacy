@@ -67,6 +67,7 @@ int64_t dts_engine_source_total(DtsEngine *e) { (void)e;return -1; }
 DtsEngine *dts_engine_create(void) { return calloc(1, sizeof(DtsEngine)); }
 int dts_engine_available(void) { return 0; }
 void dts_engine_dv(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+void dts_engine_plain_mp4(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { (void)e;(void)mode; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
@@ -215,6 +216,15 @@ struct DtsEngine {
   unsigned rate_strikes[2];
   long range_bytes;
   int dv, dv_audio, passthrough, range_slots, final_cross, opening;
+  int plain_mp4;
+  char *mp4_side_cache;
+  int64_t mp4_side_start;
+  long mp4_side_size;
+  int mp4_side_reserved, mp4_split_active;
+  unsigned mp4_seek_logs, mp4_packet_logs, mp4_audio_samples, mp4_video_samples;
+  uint64_t mp4_diag_started_ns;
+  int64_t mp4_last_packet_pos;
+  int64_t mp4_video_pos;
   int source_stream; /* Native HTTP cache; conversion readers retain their behavior. */
   int conv_stream;   /* Conversion over one continuous request (test option). */
   int dts_off;       /* Settings > DTS "Off", snapshot at open. */
@@ -1433,6 +1443,23 @@ static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
 static int read_fluxo(void *opaque,uint8_t *dst,int n) {
   return read_fluxo_pending(opaque,dst,n,-1);
 }
+static uint64_t plain_mp4_diag_time(DtsEngine *e) {
+  if(!e->mp4_diag_started_ns) return 0;
+  uint64_t now=clock_ns(CLOCK_MONOTONIC);
+  if(now-e->mp4_diag_started_ns<UINT64_C(30000000000)) return now;
+  e->mp4_diag_started_ns=0;
+  return 0;
+}
+static void plain_mp4_log_seek(DtsEngine *e, int64_t from, int64_t to) {
+  if(!e->plain_mp4 || e->mp4_seek_logs>=64 || llabs(to-from)<1024*1024) return;
+  uint64_t now=plain_mp4_diag_time(e);
+  if(!now) return;
+  e->mp4_seek_logs++;
+  printf("[mp4-io] event=seek reader=converter monoMs=%llu phase=%s mode=%s from=%lld to=%lld\n",
+    (unsigned long long)(now/1000000),e->opening?"probe":"playback",e->conv_stream?"stream":"ranges",
+    (long long)from,(long long)to);
+  fflush(stdout);
+}
 static int64_t seek_fluxo(void *opaque,int64_t offset,int whence) {
   DtsEngine *e=opaque;
   if (cancelled(e)) return AVERROR_EXIT;
@@ -1441,7 +1468,8 @@ static int64_t seek_fluxo(void *opaque,int64_t offset,int whence) {
   pthread_mutex_lock(&e->range_lock);
   int64_t base=whence==SEEK_SET?0:whence==SEEK_CUR?e->pos:whence==SEEK_END?e->total:-1;
   if (base<0 || (offset>0 && base>INT64_MAX-offset) || (offset<0 && offset<-base)) { pthread_mutex_unlock(&e->range_lock); return AVERROR(EINVAL); }
-  e->pos=base+offset;
+  int64_t previous=e->pos, target=base+offset;
+  e->pos=target;
   if(fx_long(e) && e->fx_thread_ok &&
      (e->pos<e->fx_lo || e->pos>e->fx_hi)) {
     /* A jump into the prefetched bytes: they serve it, the stream starts
@@ -1453,6 +1481,7 @@ static int64_t seek_fluxo(void *opaque,int64_t offset,int whence) {
   }
   pthread_cond_broadcast(&e->range_wake);
   pthread_mutex_unlock(&e->range_lock);
+  plain_mp4_log_seek(e,previous,target);
   return e->pos;
 }
 static void fx_close(DtsEngine *e) {
@@ -1499,11 +1528,43 @@ static void range_wait_priority(DtsEngine *e,DtsRangeJob *job) {
   (void)e;(void)job;
 #endif
 }
+/* Keep the block farther from the new read. Nearby reads replace the block
+ * in their own region, leaving the other track's data available. */
+static void plain_mp4_keep_range(DtsEngine *e, int64_t start) {
+  if(!e->mp4_side_reserved || !e->cache || e->cache_size<=0 ||
+     llabs(start-e->cache_start)<2*RANGE_BYTES_DV) return;
+  if(e->mp4_side_cache && llabs(start-e->mp4_side_start)>llabs(start-e->cache_start)) return;
+  free(e->mp4_side_cache);
+  e->mp4_side_cache=e->cache;
+  e->mp4_side_start=e->cache_start;
+  e->mp4_side_size=e->cache_size;
+  e->cache=NULL;
+}
+static int64_t plain_mp4_side_available(const DtsEngine *e) {
+  if(!e->mp4_side_cache || e->pos<e->mp4_side_start) return 0;
+  int64_t available=e->mp4_side_size-(e->pos-e->mp4_side_start);
+  return available>0?available:0;
+}
 static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
   DtsEngine *e=opaque;
   if (cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) return AVERROR_EXIT;
   if (e->total>=0 && e->pos>=e->total) return AVERROR_EOF;
   if (!e->cache || e->pos<e->cache_start || e->pos-e->cache_start>=e->cache_size) {
+    int64_t side=plain_mp4_side_available(e);
+    if(side) {
+      if(!e->opening && !e->mp4_split_active && e->cache &&
+         llabs(e->cache_start-e->mp4_side_start)>=2*RANGE_BYTES_DV) {
+        e->mp4_split_active=1;
+        printf("[mp4-cache] event=split-hit mainStart=%lld retainedStart=%lld position=%lld\n",
+          (long long)e->cache_start,(long long)e->mp4_side_start,(long long)e->pos);
+        fflush(stdout);
+      }
+      if(n>side) n=(int)side;
+      if(e->pos>INT64_MAX-n) return AVERROR(EOVERFLOW);
+      memcpy(dst,e->mp4_side_cache+(size_t)(e->pos-e->mp4_side_start),n);
+      e->pos+=n;
+      return n;
+    }
     uint64_t wait_started=clock_ns(CLOCK_MONOTONIC);
     if(!start_ranges(e)) return AVERROR(ENOMEM);
     pthread_mutex_lock(&e->range_lock);
@@ -1598,6 +1659,7 @@ static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
              (long long)e->pos,(unsigned long long)((ready_at-wait_started)/1000000),
              status,job->data!=NULL,(long long)ready,(long long)contiguous); fflush(stdout);
     }
+    if(job->data && count>0 && count<=RANGE_BYTES_DV && status==206) plain_mp4_keep_range(e,start);
     free(e->cache); e->cache=NULL; e->cache_size=0;
     e->cache=job->data; job->data=NULL; job->state=0;
     uint64_t elapsed=job->elapsed;
@@ -1641,7 +1703,9 @@ static int64_t seek_range(void *opaque,int64_t offset,int whence) {
   whence &= ~AVSEEK_FORCE;
   int64_t base=whence==SEEK_SET?0:whence==SEEK_CUR?e->pos:whence==SEEK_END?e->total:-1;
   if (base<0 || (offset>0 && base>INT64_MAX-offset) || (offset<0 && offset<-base)) return AVERROR(EINVAL);
+  int64_t previous=e->pos;
   e->pos=base+offset;
+  plain_mp4_log_seek(e,previous,e->pos);
   // Positioning alone is not a cache miss. FFmpeg probes end/index offsets
   // and can return without reading; evicting here threw away useful read-ahead.
   // read_range replaces the same bounded queue only if bytes are really needed.
@@ -1685,11 +1749,39 @@ static void copy_metadata(char *out,size_t size,AVDictionary *m,const char *key)
 #ifdef NV_MP4_BD_TEST
 #include "dts_mp4_dual.inc"
 #endif
+static void plain_mp4_log_packet(DtsEngine *e) {
+  AVPacket *p=e->in;
+  if(!e->plain_mp4 || !e->mp4_diag_started_ns || e->mp4_packet_logs>=64 || p->pos<0 ||
+     (p->stream_index!=e->info.audio_stream && p->stream_index!=e->info.video_stream)) return;
+  int audio=p->stream_index==e->info.audio_stream;
+  unsigned *samples=audio?&e->mp4_audio_samples:&e->mp4_video_samples;
+  int64_t previous=e->mp4_last_packet_pos;
+  e->mp4_last_packet_pos=p->pos;
+  if(*samples>=4 && previous>=0 && llabs(p->pos-previous)<1024*1024) return;
+  uint64_t now=plain_mp4_diag_time(e);
+  if(!now) return;
+  (*samples)++;
+  e->mp4_packet_logs++;
+  AVRational time_base=e->fmt->streams[p->stream_index]->time_base;
+  int64_t pts=ns(p->pts,time_base), dts=ns(p->dts,time_base);
+  printf("[mp4-io] event=packet monoMs=%llu track=%s stream=%d pos=%lld previous=%lld size=%d ptsMs=%.3f dtsMs=%.3f\n",
+    (unsigned long long)(now/1000000),audio?"audio":"video",p->stream_index,
+    (long long)p->pos,(long long)previous,p->size,
+    pts==INT64_MIN?-1.0:pts/1e6,dts==INT64_MIN?-1.0:dts/1e6);
+  fflush(stdout);
+}
 static int read_packet(DtsEngine *e) {
 #ifdef NV_MP4_BD_TEST
   if(e->mp4)return mp4_read_packet(e);
 #endif
-  return av_read_frame(e->fmt,e->in);
+  int r=av_read_frame(e->fmt,e->in);
+  if(r>=0) {
+    if(e->plain_mp4 && e->in->stream_index==e->info.video_stream &&
+       e->in->pos>=0 && e->in->pos<=INT64_MAX-e->in->size)
+      e->mp4_video_pos=e->in->pos+e->in->size;
+    plain_mp4_log_packet(e);
+  }
+  return r;
 }
 static int packet_read_error(DtsEngine *e,int code) {
 #ifdef NV_MP4_BD_TEST
@@ -1750,6 +1842,8 @@ static void close_media(DtsEngine *e) {
   avformat_close_input(&e->fmt);
   if (e->io) { av_freep(&e->io->buffer); avio_context_free(&e->io); }
   free(e->cache); e->cache=NULL; free(e->url); e->url=NULL;
+  free(e->mp4_side_cache); e->mp4_side_cache=NULL;
+  e->mp4_side_reserved=e->mp4_split_active=0;
   free(e->headers); e->headers=NULL;
   free(e->source_public_headers); e->source_public_headers=NULL;
 #ifdef NV_HTTP_BUFFER_DIAG
@@ -1766,6 +1860,26 @@ DtsEngine *dts_engine_create(void) {
     http_session_diag(e,"create",0); }
 #endif
   return e;
+}
+/* range_lock is held. A video packet can end in either retained block or in
+ * the middle of a range that the workers have already downloaded. */
+static int64_t plain_mp4_video_ahead(const DtsEngine *e) {
+  int64_t start=e->mp4_video_pos, next=start;
+  if(start<0)return 0;
+  if(e->cache && next>=e->cache_start && next-e->cache_start<e->cache_size)
+    next=e->cache_start+e->cache_size;
+  if(e->mp4_side_cache && next>=e->mp4_side_start && next-e->mp4_side_start<e->mp4_side_size)
+    next=e->mp4_side_start+e->mp4_side_size;
+  for(int n=0;n<e->range_slots;n++) {
+    const DtsRangeJob *found=NULL;
+    for(int i=0;i<e->range_slots;i++) {
+      const DtsRangeJob *j=&e->ranges[i];
+      if(j->state==3 && j->data && next>=j->start && next-j->start<j->count) { found=j;break; }
+    }
+    if(!found)break;
+    next=found->start+found->count;
+  }
+  return next-start;
 }
 void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
   if(!b)return;
@@ -1803,10 +1917,13 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
     // Called only by the conversion worker: it owns pos/cache. Completed
     // speculative ranges belong to the network workers and need range_lock.
     b->position=e->source_range?e->source_position:e->pos; b->total=e->total;
-    b->capacity_bytes=(int64_t)(e->range_slots+1)*e->range_bytes;
+    b->capacity_bytes=(int64_t)(e->range_slots+1+e->mp4_side_reserved)*e->range_bytes;
+    b->split_mp4=e->mp4_split_active;
+    if(b->split_mp4)b->video_contiguous_bytes=plain_mp4_video_ahead(e);
     if(e->source_range)b->ready_bytes=e->source_available;
     else if(e->cache && e->pos>=e->cache_start && e->pos-e->cache_start<e->cache_size)
       b->ready_bytes=e->cache_size-(e->pos-e->cache_start);
+    else b->ready_bytes=plain_mp4_side_available(e);
     b->contiguous_bytes=b->ready_bytes;
     for(int i=0;i<e->range_slots;i++) {
       DtsRangeJob *j=&e->ranges[i];
@@ -1885,6 +2002,7 @@ int64_t dts_engine_source_total(DtsEngine *e) {
   return total;
 }
 void dts_engine_dv(DtsEngine *e, int enabled) { if (e) e->dv = !!enabled; }
+void dts_engine_plain_mp4(DtsEngine *e,int enabled) { if (e) e->plain_mp4 = !!enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) {
 #ifdef NV_DV_FIXED_AUDIO_TEST
   if(e) e->dv_audio=mode==1 || mode==2 ? mode : 0;
@@ -2627,6 +2745,13 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if (!e || !url || !*url) return -1;
   __atomic_store_n(&e->range_live,0,__ATOMIC_RELAXED);
   close_media(e); memset(&e->info,0,sizeof(e->info)); e->error[0]=0;
+  if(e->plain_mp4) {
+    e->mp4_seek_logs=e->mp4_packet_logs=0;
+    e->mp4_audio_samples=e->mp4_video_samples=0;
+    e->mp4_last_packet_pos=-1;
+    e->mp4_video_pos=-1;
+    e->mp4_diag_started_ns=clock_ns(CLOCK_MONOTONIC);
+  }
   memset(&e->metrics,0,sizeof(e->metrics));
 #if defined(NV_DTS_DEBUG) || defined(NV_HTTP_BUFFER_DIAG)
   memset(&e->logged_metrics,0,sizeof(e->logged_metrics)); e->logged_at_ns=0;
@@ -2645,9 +2770,12 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   e->final_url[0]=0; e->final_cross=0; e->passthrough=0; e->remux=0; e->opening=1;
   e->xs_tries=e->xs_quiet=0; e->sg_first_ms=e->sg_win_ms=e->sg_blocked_ms=e->sg_wait_ms=0;
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
-  /* Test option: one continuous request; the ring takes the same RAM the
-   * range slots would (Settings > Buffer size, 64 MiB when automatic). */
-  e->conv_stream=__atomic_load_n(&g_conversion_stream,__ATOMIC_RELAXED);
+  /* The MP4 fallback needs two independently reusable byte ranges. Reserve
+   * the second block from the existing queue budget, even with one worker. */
+  e->mp4_side_reserved=e->plain_mp4 && e->range_slots>2;
+  if(e->mp4_side_reserved)e->range_slots-=2;
+  /* Other conversions can use the continuous-request ring. */
+  e->conv_stream=!e->plain_mp4 && __atomic_load_n(&g_conversion_stream,__ATOMIC_RELAXED);
   e->dts_off=__atomic_load_n(&g_dts_off,__ATOMIC_RELAXED);
   if(e->conv_stream) {
     int mib=g_ahead_mib>0?g_ahead_mib:64;
@@ -2727,7 +2855,8 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       e->info.video_stream=i;
     /* Dolby Vision path: AC-3/E-AC-3 normally pass through; the fixed-output
      * test still selects by SOURCE metadata before configuring its encoder. */
-    if(!external && nv_dts_audio_feeds_off(avcodec_get_name(p->codec_id),e->dv,e->dts_off)
+    if(!external && (nv_dts_audio_feeds_off(avcodec_get_name(p->codec_id),e->dv,e->dts_off) ||
+        (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(p->codec_id))))
        && e->info.audio_stream<0 && (audio<0 || audio==(int)i)) e->info.audio_stream=i;
     int kind=p->codec_type==AVMEDIA_TYPE_VIDEO?DTS_VIDEO:p->codec_type==AVMEDIA_TYPE_AUDIO?DTS_AUDIO:p->codec_type==AVMEDIA_TYPE_SUBTITLE?DTS_SUBTITLE:0;
     /* External audio: the main file's audio is never read or listed. */
@@ -2748,6 +2877,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(mp4_configure(e)<0)return -1;
 #endif
   AVStream *v=e->fmt->streams[e->info.video_stream]; AVCodecParameters *vp=v->codecpar;
+  if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
+                      !strstr(e->fmt->iformat->name,"mov")))
+    return fail(e,"MP4 retry takes H.264 MP4 only",0);
   const char *filter=vp->codec_id==AV_CODEC_ID_H264?"h264_mp4toannexb":vp->codec_id==AV_CODEC_ID_HEVC?"hevc_mp4toannexb":NULL;
   if(!filter && vp->codec_id!=AV_CODEC_ID_VP9 && vp->codec_id!=AV_CODEC_ID_AV1)
     return fail(e,external?"The picture of this source is an old codec (XviD/DivX): audio from another version needs H.264 or HEVC"
@@ -2841,7 +2973,8 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
      target>INT64_MAX/1000000000.0) return -1;
   AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
   if(ap->codec_type!=AVMEDIA_TYPE_AUDIO ||
-     !nv_dts_audio_feeds_off(avcodec_get_name(ap->codec_id),e->dv,e->dts_off)) return -1;
+     !(nv_dts_audio_feeds_off(avcodec_get_name(ap->codec_id),e->dv,e->dts_off) ||
+       (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(ap->codec_id))))) return -1;
   // Free the previous audio chain before allocating its replacement. The
   // demuxer, video filter, DV conversion state and bounded HTTP queue survive.
   av_packet_free(&e->in); av_packet_free(&e->out);
@@ -5315,6 +5448,7 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
 int dts_engine_seek(DtsEngine *e,double seconds) {
   if(!e || !e->fmt || !isfinite(seconds) || seconds<0 || seconds>INT64_MAX/1000000000.0) return -1;
   if(cancelled(e)) return fail(e,"Cancelled",0);
+  e->mp4_video_pos=-1;
 #ifdef NV_MP4_BD_TEST
   if(e->mp4)mp4_pair_reset(e);
 #endif

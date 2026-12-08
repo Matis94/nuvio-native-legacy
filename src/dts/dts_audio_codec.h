@@ -14,6 +14,11 @@ static inline int nv_dts_audio_feeds(const char *codec,int dv) {
   return !strcmp(codec,"dts") || (dv && (!strcmp(codec,"ac3") ||
          !strcmp(codec,"eac3") || nv_dts_truehd_codec(codec)));
 }
+/* Plain MP4 retry: the file's own audio goes to the TV as it is (the adapter
+ * takes AAC only as 48 kHz stereo and refuses anything else at Load). */
+static inline int nv_dts_audio_feeds_mp4(const char *codec) {
+  return !strcmp(codec,"aac") || !strcmp(codec,"ac3") || !strcmp(codec,"eac3");
+}
 /* Settings > DTS "Off" (LG): DTS is never converted, so a DTS track is not
  * fed on any path; AC-3/E-AC-3 still keep Dolby Vision. Owner 09/11: Off
  * stops the TrueHD conversion too (the Dolby Vision test path), so a remux

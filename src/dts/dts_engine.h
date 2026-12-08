@@ -47,6 +47,8 @@ typedef struct {
   int64_t contiguous_bytes; /* Ready bytes up to the first missing range. */
   int http_workers; /* Pinned session download limit, not live TCP connections. */
   uint64_t received_bytes; /* Input payload received since open (stream and audio-only readers). */
+  int split_mp4; /* The MP4 fallback has reused two distant byte ranges. */
+  int64_t video_contiguous_bytes; /* Split MP4 rail: bytes ahead of the video reader. */
 } DtsBufferInfo;
 void dts_engine_buffer_info(DtsEngine *, DtsBufferInfo *);
 DtsEngine *dts_engine_source_create(const char *url, const char *headers, int mib);
@@ -59,6 +61,9 @@ int dts_engine_available(void);
  * pass through undecoded; HTTP ranges are larger and reuse the final address.
  * NV_DV_TRUEHD_TEST also enables TrueHD conversion to AAC/AC3 on this path. */
 void dts_engine_dv(DtsEngine *, int enabled);
+/* Worker-owned, before open. Retry of an H.264 MP4 the TV player rejected:
+ * AAC/AC-3/E-AC-3 pass through outside the DV path; other pictures refused. */
+void dts_engine_plain_mp4(DtsEngine *, int enabled);
 /* Worker-owned, before open. Experimental fixed DV output: 0 = v12 routing,
  * 1 = AAC stereo, 2 = AC3 5.1 (stereo input does not gain surround content).
  * Ignored outside the DV packet path and without NV_DV_FIXED_AUDIO_TEST. */

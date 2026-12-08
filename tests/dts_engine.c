@@ -62,6 +62,47 @@ char *rede_baixar_trecho64_cab(const char *url,const char *headers,int64_t start
 }
 #endif
 static void check(DtsEngine *e,int result) { if(result<0) { fprintf(stderr,"%s\n",dts_engine_error(e)); exit(1); } }
+#ifndef DTS_ENGINE_HTTP
+static void check_plain_mp4(const char *path,int split) {
+  DtsEngine *e=dts_engine_create(); assert(e);
+  dts_engine_set_ahead_mib(16);
+  dts_engine_set_conversion_stream(1); /* Even the one-worker setting must use ranges. */
+  dts_engine_plain_mp4(e,1);
+  check(e,dts_engine_open(e,path,HEADERS,-1,0,0));
+  assert(!strcmp(dts_engine_info(e)->audio_codec,"aac"));
+  unsigned packets[2]={0};
+  uint64_t hash[2]={UINT64_C(0xcbf29ce484222325),UINT64_C(0xcbf29ce484222325)};
+  DtsFrame f;
+  DtsBufferInfo info;
+  int64_t video_ahead_during_audio=0;
+  int r;
+  while((r=dts_engine_next(e,&f))>0) {
+    assert(f.kind==DTS_AUDIO || f.kind==DTS_VIDEO);
+    int audio=f.kind==DTS_AUDIO;
+    packets[audio]++;
+    for(size_t i=0;i<f.size;i++) hash[audio]=(hash[audio]^f.data[i])*UINT64_C(1099511628211);
+    if(split && audio) {
+      dts_engine_buffer_info(e,&info);
+      if(info.position>1024*1048576LL && info.video_contiguous_bytes>video_ahead_during_audio)
+        video_ahead_during_audio=info.video_contiguous_bytes;
+    }
+  }
+  check(e,r);
+  assert(packets[0]>100 && packets[1]>100);
+  dts_engine_buffer_info(e,&info);
+  assert(info.split_mp4==split && info.capacity_bytes<=16*1024*1024);
+  if(split)assert(video_ahead_during_audio>0);
+  check(e,dts_engine_seek(e,1.5));
+  dts_engine_buffer_info(e,&info);
+  assert(info.video_contiguous_bytes==0);
+  assert(dts_engine_next(e,&f)>0);
+  dts_engine_destroy(e);
+  assert(requests<40);
+  fprintf(stderr,"Plain MP4 split=%d made %u range requests, including seek.\n",split,requests);
+  printf("video=%u:%016llx audio=%u:%016llx\n",packets[0],(unsigned long long)hash[0],
+    packets[1],(unsigned long long)hash[1]);
+}
+#endif
 static void aac_adts(FILE *out,const DtsFrame *f) {
   unsigned n=f->size+7; unsigned char h[7]={0xff,0xf1,0x4c,0x80,0,0x1f,0xfc};
   /* AAC-LC 48 kHz stereo, no CRC. */
@@ -71,6 +112,12 @@ static void aac_adts(FILE *out,const DtsFrame *f) {
 int main(int argc,char **argv) {
   const char *workers=getenv("NV_TEST_HTTP_WORKERS");
   if(workers)dts_engine_set_http_workers(atoi(workers));
+#ifndef DTS_ENGINE_HTTP
+  if(argc==4 && !strcmp(argv[1],"--plain-mp4")) {
+    check_plain_mp4(argv[2],atoi(argv[3]));
+    return 0;
+  }
+#endif
   assert(argc==3);
   DtsEngine *e=dts_engine_create(); assert(e && dts_engine_available());
   dts_engine_allow_p7(e,1);

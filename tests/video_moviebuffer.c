@@ -2,6 +2,8 @@
 #define main video_acb_fixture_main
 #include "video_acb_lg.c"
 #undef main
+void dts_engine_cancel(DtsEngine *engine) { (void)engine; }
+void capmkv_zerar(void) {}
 static int loads;
 static char loaded[NV_MEDIA_URL_MAX + 4096];
 static int native_opacity, opacity_calls;
@@ -77,6 +79,19 @@ int main(void) {
   assert(fabs(video_buffer_fim()-25)<.001); // Include frames already fed to LG.
   pump_status.buffer.contiguous_bytes=100*1048576LL;
   assert(video_buffer_fim()==100); // Never extend past the file duration.
+  pump_status.buffer.split_mp4=1;
+  assert(video_buffer_fim()==25); // Distant MP4 ranges use queued playback time.
+  bufferSeg=80;
+  pump_status.buffer.video_contiguous_bytes=30*1048576LL;
+  assert(video_buffer_fim()==40); // Count downloaded video beyond the TV queue.
+  pump_status.buffer.contiguous_bytes=1024;
+  assert(video_buffer_fim()==40); // Switching to the audio range does not move the bar.
+  pump_status.buffer.video_contiguous_bytes=0;
+  pump_status.buffered_until=5;
+  assert(video_buffer_fim()==10); // No cached progress ahead at the new position.
+  pump_status.buffered_until=110;
+  assert(video_buffer_fim()==100);
+  bufferSeg=0;
   pump_status.failed=1;
   assert(video_buffer_fim()==0);
   pump_status=(DtsPlaybackStatus){0};dtsSessao=NULL;
@@ -84,5 +99,26 @@ int main(void) {
   int stops=movie_stops;
   pararSessao();
   assert(movie_stops==stops+1 && !movie_active && movie_stop_session==42);
+  const char *mp4_error="{\"errorCode\":100,\"errorText\":\"Playing error\"}";
+  mp4TestEnabled=fonteMp4=1;
+  fonteTocou=modoLoad=dtsTentou=mp4PlainPlayed=mp4PlainPending=mp4Plain=0;
+  snprintf(urlAtual,sizeof urlAtual,"https://fixture.invalid/event.mp4");
+  eventoPayload(mp4_error,sessao);
+  eventoPayload(mp4_error,sessao);
+  eventoPayload(mp4_error,sessao);
+  assert(mp4PlainPending && mp4Plain && !reconErroPend);
+  eventoPayload("{\"playing\":{}}",sessao);
+  assert(mp4PlainPlayed && !mp4PlainPending && !mp4Plain);
+  eventoPayload(mp4_error,sessao);
+  assert(!mp4PlainPending && reconErroPend && !fonteTocou);
+  mp4PlainPlayed=0;
+  eventoPayload(mp4_error,sessao);
+  assert(mp4PlainPending);
+  dtsTentou=1;
+  int loads_before_failure=loads;
+  unsigned session_before_failure=sessao;
+  dtsVoltarNativo("fixture converter failure");
+  assert(falhou && !mp4Plain && !mp4PlainPending && sessao!=session_before_failure && loads==loads_before_failure);
+  assert(!strcmp(erroTexto,"fixture converter failure"));
   puts("video_moviebuffer: native/DTS rail, range gaps, duration clamp, fallback and shutdown passed");
 }
