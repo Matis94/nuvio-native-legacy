@@ -1919,7 +1919,10 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
     b->position=e->source_range?e->source_position:e->pos; b->total=e->total;
     b->capacity_bytes=(int64_t)(e->range_slots+1+e->mp4_side_reserved)*e->range_bytes;
     b->split_mp4=e->mp4_split_active;
-    if(b->split_mp4)b->video_contiguous_bytes=plain_mp4_video_ahead(e);
+    if(b->split_mp4) {
+      b->video_contiguous_bytes=plain_mp4_video_ahead(e);
+      b->split_mp4_cached_bytes=(e->cache?e->cache_size:0)+(e->mp4_side_cache?e->mp4_side_size:0);
+    }
     if(e->source_range)b->ready_bytes=e->source_available;
     else if(e->cache && e->pos>=e->cache_start && e->pos-e->cache_start<e->cache_size)
       b->ready_bytes=e->cache_size-(e->pos-e->cache_start);
@@ -1927,8 +1930,10 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
     b->contiguous_bytes=b->ready_bytes;
     for(int i=0;i<e->range_slots;i++) {
       DtsRangeJob *j=&e->ranges[i];
-      if(j->state==3 && j->data && j->count>0 && j->start>=b->position)
-        b->ready_bytes+=j->count;
+      if(j->state==3 && j->data && j->count>0) {
+        if(j->start>=b->position)b->ready_bytes+=j->count;
+        if(b->split_mp4)b->split_mp4_cached_bytes+=j->count;
+      }
     }
     int64_t next=b->position+b->contiguous_bytes;
     for(int k=0;k<e->range_slots;k++) {

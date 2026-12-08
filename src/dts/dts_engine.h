@@ -48,6 +48,7 @@ typedef struct {
   int http_workers; /* Pinned session download limit, not live TCP connections. */
   uint64_t received_bytes; /* Input payload received since open (stream and audio-only readers). */
   int split_mp4; /* The MP4 fallback has reused two distant byte ranges. */
+  int64_t split_mp4_cached_bytes; /* Payload retained across both MP4 ranges. */
   int64_t video_contiguous_bytes; /* Split MP4 rail: bytes ahead of the video reader. */
 } DtsBufferInfo;
 void dts_engine_buffer_info(DtsEngine *, DtsBufferInfo *);
