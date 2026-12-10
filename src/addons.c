@@ -2680,7 +2680,20 @@ static int aceitaStream(const AddonPedido *p, const char *tipo, const char *id) 
   if (p->streamTipos[0]) {
     char marca[40];
     snprintf(marca, sizeof marca, "|%s|", tipo);
-    if (!strstr(p->streamTipos, marca)) return 0;
+    int ok = strstr(p->streamTipos, marca) != NULL;
+    // The live type names are one family: an add-on declaring "tv" (or "live",
+    // "iptv") takes a "channel" request and the other way round, as in v2.0.8,
+    // where every add-on was asked. Without this, a "tv" add-on was filtered out
+    // before the second type name was ever tried (consultar) and the channel got
+    // "no source". Movies and series, and the idPrefixes test below, are unchanged.
+    if (!ok && tipo && tipoVivo(tipo)) {
+      static const char *const vivo[] = { "tv", "channel", "channels", "live", "iptv" };
+      for (size_t k = 0; k < sizeof vivo / sizeof *vivo && !ok; k++) {
+        snprintf(marca, sizeof marca, "|%s|", vivo[k]);
+        ok = strstr(p->streamTipos, marca) != NULL;
+      }
+    }
+    if (!ok) return 0;
   }
   if (!id || !p->nStreamPref) return 1;
   char longo[IDCANAL_LONGO_MAX + 1];
