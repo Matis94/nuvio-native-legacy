@@ -964,10 +964,17 @@ static void *fx_worker(void *opaque) {
     /* One line per connection (log 21, owner 24/11/2026: TorBox burn-in audio
      * came 2-4 s per 2 s segment after a seek): how fast this connection was. */
     if(got>=(1<<20) || r!=1) {
+      /* rede_fluxo64 returns an error for a cancel raised through its progress
+       * callback (close, seek, session change) too. That is a deliberate stop,
+       * not a network failure, so it is logged as a stop (the on-TV panel
+       * paints any line with "error" red). Same test as the continue below. */
+      pthread_mutex_lock(&e->range_lock);
+      int deliberate=e->fx_stop || cancelled(e) || (fx_abortable(e) && e->fx_req>=0);
+      pthread_mutex_unlock(&e->range_lock);
       printf("[dts-range] connection from %lld MiB ended: %lld KiB in %llu ms (%.1f Mbit/s), HTTP %d, %s\n",
              (long long)(at>>20),(long long)(got>>10),(unsigned long long)ms,
              ms?(double)got*8.0/1000.0/(double)ms:0.0,status,
-             r==1?"stopped (seek or close)":r==0?"body ended":"error");
+             r==1||(r!=0&&deliberate)?"stopped (seek or close)":r==0?"body ended":"error");
       fflush(stdout);
     }
     pthread_mutex_lock(&e->range_lock);
