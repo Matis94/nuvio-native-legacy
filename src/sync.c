@@ -1975,6 +1975,7 @@ void sync_passo(unsigned agoraMs) {
       manualPedido = manualRodando = 0;
       manualResultado = (estado == SYNC_FALHOU || foraHttp || addonsLidosCiclo != 1) ? 3
                       : 2;
+      if (manualResultado == 2) desc_meta_cache_limpar();
       printf("[sync] add-ons a mao: +%d -%d ~%d (resultado %d)\n",
              manualAdd, manualRem, manualMud, manualResultado);
     }

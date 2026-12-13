@@ -486,7 +486,7 @@ static void testarMetaTMDBOffline(void) {
   snprintf(it.elenco[0].nome, sizeof it.elenco[0].nome, "Tim Robbins");
   cat_definir_tudo(&it, 1, NULL, 0);
   desc_meta_chave(chave, sizeof chave, "movie", it.imdb);
-  metaCacheGuardar(chave, corpo);
+  metaCacheGuardar(chave, corpo, metaCacheGeracao());
   metaObservarCatalogo = 0;
   metaPublicadoAntesTMDB = 0;
   snprintf(tmdbChave, sizeof tmdbChave, "offline-test");

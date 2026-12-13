@@ -2217,6 +2217,21 @@ void cat_atualizar_item(int i, const CatItem *item) {
   pthread_mutex_unlock(&pubTrava);
 }
 
+void cat_invalidar_detalhes(void) {
+  int mudouItem = 0;
+  catTravar();
+  for (int i = 0; itens && i < n; i++) {
+    // The existing partial-detail flag makes the next open refetch metadata.
+    if ((!strcmp(itens[i].tipo, "series") || !strcmp(itens[i].tipo, "movie")) &&
+        (itens[i].nTemporadas || itens[i].nElenco)) {
+      itens[i].epsParciais = 1;
+      mudouItem = 1;
+    }
+  }
+  if (mudouItem) mudou();
+  pthread_mutex_unlock(&pubTrava);
+}
+
 void cat_atualizar_item_sem_abas(int i, const CatItem *item) {
   CatItem copia;
   if (!item) return;

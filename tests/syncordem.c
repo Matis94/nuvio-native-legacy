@@ -238,6 +238,7 @@ void desc_repetir_addons(void) { repeticoes++; }
 void desc_refazer_continuar(void) {}
 void desc_loc_apagar(void) {}
 void desc_esquecer(void) {}
+void desc_meta_cache_limpar(void) {}
 void desc_tmdb_definir(const char *c) { (void)c; }
 
 // ------------------------------------------------------------ o resto, mudo

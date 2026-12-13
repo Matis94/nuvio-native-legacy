@@ -201,10 +201,10 @@ static int addonMeta;
 //   nega  : 1 = o manifesto declara que este tipo/prefixo NAO e dele (-> 0)
 typedef struct { const char *nome, *base, *id, *pref; int nega; } FakeAddon;
 static FakeAddon fake[4];
-static int nFake;
+static int nFake, fakeStreamMask;
 int   addons_n(void)                       { return nFake ? nFake : (addonMeta ? 1 : 0); }
 int   addons_sondado(int i)                { (void)i; return 1; }
-int   addons_fornece(int i, int oque)      { (void)i; return oque == ADD_META; }
+int   addons_fornece(int i, int oque)      { return oque == ADD_META || (oque == ADD_STREAM && (fakeStreamMask & (1 << i))); }
 const char *addons_base(int i)             { return nFake ? fake[i].base : (addonMeta ? "https://addon.test/SEGREDO" : ""); }
 const char *addons_id_manifesto(int i)     { return nFake ? fake[i].id : ""; }
 const char *addons_nome(int i)            { return nFake ? fake[i].nome : "addon"; }
@@ -404,7 +404,118 @@ static void cloudEpisodeNames(void) {
   puts("ok  cloud filenames become localized episode labels, canonical names recover them, source IDs and season pairs stay unchanged");
 }
 
+// A source response can inflate old seasons without duplicate numeric pairs,
+// so the file-list heuristic alone is not enough. Real metadata may still
+// provide more episodes or a different structure.
+static void testSourceSeasonProtection(void) {
+  const char *id = "tt21975436";
+  char base[4096], files[4096], meta[4096];
+  char *bodies[] = { base, files, meta };
+  int seasons[] = { 2, 1, 3 }, counts[] = { 2, 8, 2 };
+  for (int i = 0; i < 3; i++) {
+    int k = snprintf(bodies[i], 4096, "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"Example\",\"videos\":[", id);
+    int n = 0;
+    for (int t = 1; t <= seasons[i]; t++)
+      for (int e = 1; e <= counts[i]; e++)
+        k += snprintf(bodies[i] + k, 4096 - k,
+          "%s{\"id\":\"%s:%d:%d\",\"season\":%d,\"episode\":%d,\"title\":\"Episode %d\"}",
+          n++ ? "," : "", id, t, e, t, e, e);
+    snprintf(bodies[i] + k, 4096 - k, "]}}");
+  }
+  assert(!metaListaDeArquivos(8, 8));
+  assert(!metaArquivosCompativeis(files, base));
+  assert(metaArquivosCompativeis(meta, base));
+  // Both paths, and both addon orders: a proper metadata list wins.
+  for (int via = 0; via < 2; via++) {
+    for (int order = 0; order < 2; order++) {
+      addonMeta = 0; addonResp = NULL; nFake = 2; nRotas = 0;
+      fake[order] = (FakeAddon){ "Source", "https://source.test", "org.source", "tt", 0 };
+      fake[1-order] = (FakeAddon){ "Metadata", "https://metadata.test", "org.metadata", "tt", 0 };
+      fakeStreamMask = 1 << order; cineSerie = base;
+      rota("source.test/meta/series/tt21975436.json", files);
+      rota("metadata.test/meta/series/tt21975436.json", meta);
+      limparCacheMeta();
+      if (via) catalogoDe(id, "series", "Example", "org.source");
+      else catalogoCom(id, "series", "Example");
+      abrir();
+      assert(cat_n_episodios(0) == 6 && cat_item(0)->nTemporadas == 3);
+      assert(cat_episodio(0, 5)->temporada == 3);
+    }
+  }
+  // The baseline can be older than the dedicated metadata provider. A source
+  // that passes the baseline check must not hide a new season in that provider.
+  char oldBase[4096];
+  snprintf(oldBase, sizeof oldBase, "{\"meta\":{\"id\":\"%s\",\"type\":\"series\",\"name\":\"Example\",\"videos\":[{\"id\":\"%s:1:1\",\"season\":1,\"episode\":1}]}}", id, id);
+  assert(metaArquivosCompativeis(files, oldBase));
+  for (int order = 0; order < 2; order++) {
+    nFake = 2; nRotas = 0; cineSerie = oldBase;
+    fake[order] = (FakeAddon){ "Source", "https://source.test", "org.source", "tt", 0 };
+    fake[1-order] = (FakeAddon){ "Metadata", "https://metadata.test", "org.metadata", "tt", 0 };
+    fakeStreamMask = 1 << order;
+    rota("source.test/meta/series/tt21975436.json", files);
+    rota("metadata.test/meta/series/tt21975436.json", meta);
+    limparCacheMeta(); catalogoCom(id, "series", "Example"); abrir();
+    assert(cat_n_episodios(0) == 6 && cat_item(0)->nTemporadas == 3);
+  }
+  // Compatible extra episodes from a source are still useful.
+  nFake = 1; nRotas = 0; fakeStreamMask = 1;
+  fake[0] = (FakeAddon){ "Source", "https://source.test", "org.source", "tt", 0 };
+  rota("source.test/meta/series/tt21975436.json", files);
+  limparCacheMeta(); catalogoCom(id, "series", "Example"); abrir();
+  assert(cat_n_episodios(0) == 8 && cat_item(0)->nTemporadas == 1);
+  cineSerie = base;
+  // A dedicated metadata provider may intentionally use a different season order.
+  nFake = 1; nRotas = 0; fakeStreamMask = 0;
+  fake[0] = (FakeAddon){ "Metadata", "https://metadata.test", "org.metadata", "tt", 0 };
+  rota("metadata.test/meta/series/tt21975436.json", files);
+  limparCacheMeta(); catalogoCom(id, "series", "Example"); abrir();
+  assert(cat_n_episodios(0) == 8 && cat_item(0)->nTemporadas == 1);
+  nFake = nRotas = fakeStreamMask = 0; addonMeta = 0; addonResp = cineSerie = NULL;
+  limparCacheMeta();
+  puts("ok  source lists cannot hide seasons; dedicated metadata may still change numbering");
+}
+
+static void testManualMetaRefresh(void) {
+  char tmp[] = "/tmp/nuvio-meta-refresh-XXXXXX", path[700], key[96], ctx[256];
+  assert(mkdtemp(tmp));
+  fakeDados = tmp;
+  addonMeta = 1; nFake = nRotas = 0;
+  unsigned generation = metaCacheGeracao();
+  snprintf(key, sizeof key, "%08x/series/tt21975436", hashBaseAddon(addons_base(0)));
+  metaCacheGuardar(key, "old metadata", generation);
+  metaNegGuardar("failed metadata", generation);
+  metaChaveContexto(key, ctx, sizeof ctx);
+  assert(metaDiscoNome(ctx, path, sizeof path) && access(path, F_OK) == 0);
+  char unrelated[700];
+  snprintf(unrelated, sizeof unrelated, "%s/history.txt", tmp);
+  FILE *file = fopen(unrelated, "wb"); assert(file); fputs("history", file); fclose(file);
+  catalogoCom("tt21975436", "series", "Example");
+  CatItem item = *cat_item(0); item.nTemporadas = 1; item.temporadas[0] = 1;
+  cat_atualizar_item(0, &item);
+  CatEp ep = {.temporada = 1, .episodio = 1};
+  cat_definir_episodios(0, &ep, 1);
+  desc_meta_cache_limpar();
+  assert(!metaCacheObter(key) && !metaNegAtiva("failed metadata"));
+  assert(access(path, F_OK) != 0 && access(unrelated, F_OK) == 0);
+  assert(cat_item(0)->epsParciais && cat_n_episodios(0) == 1);
+  // Responses belonging to the old generation cannot dirty RAM or disk again.
+  metaCacheGuardar(key, "stale in-flight response", generation);
+  metaNegGuardar("old failure", generation);
+  assert(!metaCacheObter(key) && !metaNegAtiva("old failure"));
+  addonResp = "{\"meta\":{\"id\":\"tt21975436\",\"name\":\"Updated metadata\"}}";
+  int before = nPedidos;
+  char *fresh = metaDoAddon(0, "series", "tt21975436");
+  assert(fresh && !strcmp(fresh, addonResp) && nPedidos == before + 1); free(fresh);
+  fresh = metaDoAddon(0, "series", "tt21975436");
+  assert(fresh && !strcmp(fresh, addonResp) && nPedidos == before + 1); free(fresh);
+  desc_meta_cache_limpar(); unlink(unrelated); assert(rmdir(tmp) == 0);
+  fakeDados = ""; addonMeta = 0; addonResp = NULL; limparCacheMeta(); cat_definir_tudo(NULL, 0, NULL, 0);
+  puts("ok  manual refresh clears memory, disk and failures; keeps existing details and user files");
+}
+
 int main(void) {
+  testSourceSeasonProtection();
+  testManualMetaRefresh();
   cloudEpisodeNames();
   const char *js =
     "{\"videos\":["

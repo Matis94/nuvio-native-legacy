@@ -529,6 +529,8 @@ int cat_elenco_tmdb(int indice, const char *imdb, const char *tipo,
 // Substitui UM item, preservando o resto. Usado quando o detalhe abre e traz
 // elenco, direcao e temporadas que o catalogo da fileira nao tinha.
 void cat_atualizar_item(int indice, const CatItem *novo);
+// Mark previously loaded details for refetch, keeping the visible data.
+void cat_invalidar_detalhes(void);
 // O mesmo, mas as abas de temporada (temporadas/nTemporadas) ficam as que o item
 // JA tem, lidas sob a trava. Para a cauda de enriquecimento (elenco, arte) do
 // detalhe, que roda depois de soltar o fio de episodios: um fio mais novo do
