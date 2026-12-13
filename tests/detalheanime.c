@@ -75,6 +75,7 @@ const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nom
 static const char *fakeDados = "";
 const char *dados_dir(void)             { return fakeDados; }
 char *dados_caminho(char *dst, unsigned size, const char *name) {
+  if (!fakeDados[0]) return NULL;
   snprintf(dst, size, "%s/%s", fakeDados, name); return dst;
 }
 int ajustes_nota_episodio(int source) { (void)source; return 1; }

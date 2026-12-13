@@ -6163,6 +6163,11 @@ static struct { char id[256]; char *corpo; unsigned uso; time_t quando; } metaCa
 static unsigned metaRelogio;
 static pthread_mutex_t metaTrava = PTHREAD_MUTEX_INITIALIZER;
 #define META_TTL_S (6 * 60 * 60)
+#define META_DISCO_SLOTS 64
+static unsigned metaGeracao;
+static unsigned metaCacheGeracao(void) {
+  return __atomic_load_n(&metaGeracao, __ATOMIC_ACQUIRE);
+}
 #ifdef __EMSCRIPTEN__
 #include "dados.h"
 #define META_FS_TRAVAR() dados_fs_travar()
@@ -6178,7 +6183,7 @@ static void metaChaveContexto(const char *id, char *dst, size_t n) {
 }
 static int metaDiscoNome(const char *chave, char *dst, size_t n) {
   char nome[32];
-  snprintf(nome, sizeof nome, "meta-%02u.txt", hashBaseAddon(chave) % 64);
+  snprintf(nome, sizeof nome, "meta-%02u.txt", hashBaseAddon(chave) % META_DISCO_SLOTS);
   if (!dados_caminho(dst, (unsigned)n, nome)) return 0;
   return 1;
 }
@@ -6249,13 +6254,18 @@ static char *metaCacheObter(const char *id) {
   return r;
 }
 
-static void metaCacheGuardar(const char *id, const char *corpo) {
+static void metaCacheGuardar(const char *id, const char *corpo, unsigned geracao) {
   char chave[256];
   metaChaveContexto(id, chave, sizeof chave);
   int vaga = 0;
   char *copia = strdup(corpo);
   if (!copia) return;
   pthread_mutex_lock(&metaTrava);
+  if (geracao != metaCacheGeracao()) {
+    pthread_mutex_unlock(&metaTrava);
+    free(copia);
+    return;
+  }
   for (int i = 0; i < META_CACHE_N; i++) {
     if (metaCache[i].corpo && !strcmp(metaCache[i].id, chave)) { vaga = i; break; }
     if (!metaCache[i].corpo || metaCache[i].uso < metaCache[vaga].uso) vaga = i;
@@ -6303,8 +6313,12 @@ static int metaNegAtiva(const char *chave) {
   pthread_mutex_unlock(&metaTrava);
   return r;
 }
-static void metaNegGuardar(const char *chave) {
+static void metaNegGuardar(const char *chave, unsigned geracao) {
   pthread_mutex_lock(&metaTrava);
+  if (geracao != metaCacheGeracao()) {
+    pthread_mutex_unlock(&metaTrava);
+    return;
+  }
   snprintf(metaNeg[metaNegProx].chave, sizeof metaNeg[0].chave, "%s", chave);
   metaNeg[metaNegProx].quando = (long)time(NULL);
   metaNegProx = (metaNegProx + 1) % META_NEG_N;
@@ -6332,14 +6346,15 @@ static char *metaDoAddonT(int i, const char *tipo, const char *id, int prazo) {
   if (!base || !base[0] || strstr(base, "cinemeta")) return NULL;
   h = hashBaseAddon(base);
   snprintf(chave, sizeof chave, "%08x/%s/%s", h, tipo, id);
+  unsigned geracao = metaCacheGeracao();
   c = metaCacheObter(chave);
   if (c) return c;
   if (metaNegAtiva(chave)) return NULL;
   if (!descPedidoCoube(base, nv_addon_url(url, sizeof url, base, "/meta/%s/%s.json", tipo, idUrl),
                        sizeof url)) return NULL;
   c = metaprov_get_rede(url, prazo, NULL, NULL);
-  if (c) metaCacheGuardar(chave, c);
-  else metaNegGuardar(chave);
+  if (c) metaCacheGuardar(chave, c, geracao);
+  else metaNegGuardar(chave, geracao);
   return c;
 }
 static char *metaDoAddon(int i, const char *tipo, const char *id) {
@@ -6920,11 +6935,12 @@ int desc_sinopse_completar_item(CatItem *c, MetaprovGet get, void *ctx) {
   int tinhaSinopse = c->sinopse[0] != 0;
   char chave[96];
   desc_meta_chave(chave, sizeof chave, tipo, id);
+  unsigned geracao = metaCacheGeracao();
   corpo = metaCacheObter(chave);
   if (!corpo) {
     corpo = get ? metaprov_meta_com(tipo, id, 10, get, ctx, &prov)
                 : metaprov_meta(tipo, id, 10, &prov);
-    if (corpo) metaCacheGuardar(chave, corpo);
+    if (corpo) metaCacheGuardar(chave, corpo, geracao);
   }
   tit[0] = sin[0] = 0;
   if (!corpo || !metaTextos(corpo, tit, sizeof tit, sin, sizeof sin)) {
@@ -7625,7 +7641,11 @@ static int metaArquivosCompativeis(const char *arquivos, const char *catalogo) {
   }
   // Full-body coverage is meaningless if publication will truncate the list.
   if (pares[0].n > VIDEOS_MAX) ok = 0;
-  if (temps[1].n > 1 && temps[0].n < temps[1].n) ok = 0;
+  // Compare season identities, not just counts (an unrelated season is not a replacement).
+  for (j = 0; j < temps[1].cap && temps[1].v; j++) {
+    unsigned long long k = temps[1].v[j];
+    if (k && (!temps[0].v || !temps[0].v[epSetCasa(&temps[0], k)])) ok = 0;
+  }
   for (j = 0; j < pares[1].cap && pares[1].v; j++) {
     unsigned long long k = pares[1].v[j];
     if (k && pares[0].v && pares[0].v[epSetCasa(&pares[0], k)]) contidos++;
@@ -8036,14 +8056,18 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
   char *melhorCorpo = NULL;
   const char *melhorNome = "";
   int melhor = 0, melhorArq = 0, i, n = addons_n(), usouTexto = 0;
+  char *melhorFonte = NULL;
+  const char *nomeFonte = "";
+  int nFonte = 0, arqFonte = 0;
   for (i = 0; i < n; i++) {
     char *c2 = metaDoAddon(i, "series", serie);
-    int n2, brutos = 0, arq;
+    int n2, brutos = 0, arq, fonte;
     if (!c2) continue;
     // Episodios DISTINTOS: pela contagem bruta, a lista de arquivos de um addon
     // de fontes (18529 "episodios" contra 62) ganhava de qualquer lista real.
     n2 = metaContarEpisodios(c2, &brutos);
     arq = metaListaDeArquivos(n2, brutos);
+    fonte = arq || addons_fornece(i, ADD_STREAM);
     // LISTA DE ARQUIVOS SO ENTRA SE SOUBER MAIS EPISODIOS que o Cinemeta (20 em
     // 4 variantes contra 12: os 8 a mais nao se perdem). No empate ou com menos
     // ela nao serve nem de lista nem de texto: o "nome" dela e nome de arquivo.
@@ -8055,11 +8079,21 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
       free(c2);
       continue;
     }
-    if (arq && !metaArquivosCompativeis(c2, corpoCine)) {
+    if (fonte && !metaArquivosCompativeis(c2, corpoCine)) {
       printf("[desc] %s: %s respondeu lista de arquivos com menos temporadas ou "
              "cobertura inferior a 90%%; mantendo a lista do Cinemeta\n", titulo, addons_nome(i));
       fflush(stdout);
       free(c2);
+      continue;
+    }
+    // A source addon may have one entry per release with misleading episode
+    // numbers, even below the file-list heuristic. Compare it to the best
+    // dedicated metadata list too, independent of addon order.
+    if (fonte) {
+      if (n2 > nFonte || (n2 == nFonte && arqFonte && !arq)) {
+        free(melhorFonte);
+        melhorFonte = c2; nFonte = n2; arqFonte = arq; nomeFonte = addons_nome(i);
+      } else free(c2);
       continue;
     }
     // Entre addons, mais episodios ganha; no empate, a lista de verdade tira a
@@ -8069,6 +8103,18 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
       melhorCorpo = c2; melhor = n2; melhorArq = arq; melhorNome = addons_nome(i);
     } else free(c2);
   }
+  if (melhorFonte && nFonte > melhor) {
+    if (!melhorCorpo || metaArquivosCompativeis(melhorFonte, melhorCorpo)) {
+      free(melhorCorpo);
+      melhorCorpo = melhorFonte; melhor = nFonte; melhorArq = arqFonte; melhorNome = nomeFonte;
+      melhorFonte = NULL;
+    } else {
+      printf("[desc] %s: %s would replace seasons or episode coverage from %s; keeping metadata\n",
+             titulo, nomeFonte, melhorNome);
+      fflush(stdout);
+    }
+  }
+  free(melhorFonte);
   if (!melhorCorpo) return 0;
   if (melhorArq) {
     // So chegou aqui por saber MAIS episodios. A lista e dela; o texto nao:
@@ -8244,6 +8290,7 @@ typedef struct {
   char *corpo[META_FONTES_MAX];    // cada /meta, na ordem de prioridade
   char  nome[META_FONTES_MAX][64];
   int   cine[META_FONTES_MAX];     // 1 = veio do Cinemeta
+  int   stream[META_FONTES_MAX];   // addon also provides playback sources
   int   n;
   int   ehFilme;
   char  tt[24];                    // IMDb conhecido do titulo ("" = nenhum)
@@ -8336,11 +8383,12 @@ static char *cinemetaMeta(const char *tipoItem, const char *tt, int *ehFilme) {
     free(corpo);
     corpo = NULL;
     desc_meta_chave(chave, sizeof chave, tipos[ti], tt);
+    unsigned geracao = metaCacheGeracao();
     corpo = metaCacheObter(chave);
     if (!corpo) {
       corpo = metaprov_meta(tipos[ti], tt, 10, NULL);   // Nuvio, depois Cinemeta
       if (!corpo) { if (ultimo) break; continue; }
-      metaCacheGuardar(chave, corpo);
+      metaCacheGuardar(chave, corpo, geracao);
     }
     if (ehFilme) *ehFilme = strcmp(tipos[ti], "series") != 0;
     if (ultimo || desc_meta_tem_temporadas(corpo)) break;
@@ -8431,7 +8479,9 @@ static int tentarFichaDoAddon(MetaFontes *mf, int i, const char *tipoItem, const
   if (!metaValida(c)) { free(c); return 0; }
   printf("[desc] ficha do addon %s\n", addons_nome(i));
   fflush(stdout);
+  int pos = mf->n;
   metaFontesAdd(mf, c, addons_nome(i), 0);
+  if (mf->n > pos) mf->stream[pos] = addons_fornece(i, ADD_STREAM);
   return 1;
 }
 
@@ -8642,10 +8692,10 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   // episodios distintos e preserva temporadas/cobertura. Senao vale a maior lista de
   // verdade. So entre listas do mesmo espaco de ids (item do IMDb): "kitsu:1"
   // e uma temporada, e a serie inteira do Cinemeta nao a substitui.
-  if (arq[fonte] && mesmoId) {
+  if ((arq[fonte] || mf->stream[fonte]) && mesmoId) {
     int melhor = -1;
     for (i = 0; i < mf->n; i++)
-      if (i != fonte && !arq[i] && nEp[i] > 0 &&
+      if (i != fonte && !arq[i] && !mf->stream[i] && nEp[i] > 0 &&
           (nEp[i] >= nEp[fonte] || !metaArquivosCompativeis(mf->corpo[fonte], mf->corpo[i])) &&
           (melhor < 0 || nEp[i] > nEp[melhor]))
         melhor = i;
@@ -8785,12 +8835,13 @@ static void *buscarEps(void *u) {
     // ja como serie, lia "meta do cache" com 0 episodios (log 2043).
     desc_meta_chave(chave, sizeof chave, tipos[ti], serie);
     free(corpo);
+    unsigned geracao = metaCacheGeracao();
     corpo = metaCacheObter(chave);
     marco(corpo ? "episodios: meta do cache" : "episodios: baixando meta");
     if (!corpo) {
       corpo = metaprov_meta(tipos[ti], serie, 25, NULL);   // Nuvio, depois Cinemeta
       if (!corpo) { if (ultimo) break; continue; }
-      metaCacheGuardar(chave, corpo);
+      metaCacheGuardar(chave, corpo, geracao);
     }
     ehFilme = strcmp(tipos[ti], "series") != 0;
     if (ultimo || desc_meta_tem_temporadas(corpo)) break;
@@ -9892,7 +9943,7 @@ void desc_episodios_garantir(int indiceItem) {
   const CatItem *ci = cat_item(indiceItem);
   if (!ci || !ci->imdb[0]) return;
   if (!(!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
-        ci->nElenco == 0 || descElencoPrecisaPessoas(ci))) return;
+        ci->epsParciais || ci->nElenco == 0 || descElencoPrecisaPessoas(ci))) return;
   if (desc_episodios_carregando(indiceItem)) return;
   desc_episodios(indiceItem, 0);
 }
@@ -9904,7 +9955,7 @@ int desc_episodios_precarregar(int indiceItem) {
   const CatItem *ci = cat_item(indiceItem);
   if (!ci || !ci->imdb[0]) return 0;
   if (!(!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
-        ci->nElenco == 0 || descElencoPrecisaPessoas(ci))) return 0;
+        ci->epsParciais || ci->nElenco == 0 || descElencoPrecisaPessoas(ci))) return 0;
   if (cat_n_episodios(indiceItem) > 0 && !ci->epsParciais && ci->nTemporadas > 0) return 0;
   if (fioEpVivo || pendItem >= 0) return -1;
   desc_episodios(indiceItem, 0);
@@ -9928,6 +9979,38 @@ void desc_episodios_pendente(void) {
   i = pendItem; t = pendTemp;
   pendItem = -1;
   desc_episodios(i, t);
+}
+
+// Manual addon sync may leave URLs unchanged although their configuration changed.
+// Keep visible details, but force their next opening to fetch fresh metadata.
+void desc_meta_cache_limpar(void) {
+  int removidos = 0;
+  pthread_mutex_lock(&epPedidoTrava);
+  epGeracao++;
+  fioEpVivo = 0;
+  pendItem = -1;
+  pthread_mutex_lock(&metaTrava);
+  __atomic_add_fetch(&metaGeracao, 1, __ATOMIC_RELEASE);
+  for (int i = 0; i < META_CACHE_N; i++) free(metaCache[i].corpo);
+  memset(metaCache, 0, sizeof metaCache);
+  metaRelogio = 0;
+  memset(metaNeg, 0, sizeof metaNeg);
+  metaNegProx = 0;
+  META_FS_TRAVAR();
+  for (unsigned i = 0; i < META_DISCO_SLOTS; i++) {
+    char nome[32], caminho[700];
+    snprintf(nome, sizeof nome, "meta-%02u.txt", i);
+    if (dados_caminho(caminho, sizeof caminho, nome) && remove(caminho) == 0) removidos++;
+  }
+  META_FS_LIBERAR();
+  pthread_mutex_unlock(&metaTrava);
+  cat_invalidar_detalhes();
+  pthread_mutex_unlock(&epPedidoTrava);
+#ifdef __EMSCRIPTEN__
+  if (removidos) dados_marcar_sujo(1);
+#endif
+  printf("[meta] cache invalidated by manual addon sync (%d disk entries)\n", removidos);
+  fflush(stdout);
 }
 
 // --- TITULO SOB DEMANDA -------------------------------------------------------

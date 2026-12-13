@@ -107,7 +107,7 @@ int  perfis_puxar(void) { return 1; }
 // servidor.txt para sobreviver ao "reinicio". Minuscula = desligado.
 
 static char conta[32];
-static int pushModo = 200, pushes;
+static int pushModo = 200, pushes, addonsReadFailure;
 static char ultimoPush[4096];
 // Cenario "cheio": a conta tem ate 130 addons numerados (https://nNN.exemplo/...),
 // fora do mapa de letras. contaN[] guarda os numeros; pushN[] o que o ultimo push levou.
@@ -134,6 +134,7 @@ char *sessao_tabela(const char *t, const char *q, int *st) {
   (void)q;
   *st = 200;
   if (strcmp(t, "addons")) return strdup("[]");
+  if (addonsReadFailure) { *st = 503; return NULL; }
   if (cheio) {
     static char g[130 * 90];
     size_t kk = 0;
@@ -283,6 +284,14 @@ void desc_repetir_addons(void) {}
 void desc_refazer_continuar(void) {}
 void desc_loc_apagar(void) {}
 void desc_esquecer(void) {}
+// Current account settings and parental/profile helpers are outside this addon fixture.
+int ajustes_edicao_perfil(void) { return 0; }
+void ajustes_edicao_encerrar(void) {}
+int ajustes_migrar_escopo(void) { return 0; }
+void segfontes_animeskip_id_conta(const char *id) { (void)id; }
+void perfil_infantil_esquecer(void) {}
+static int metaRefreshes;
+void desc_meta_cache_limpar(void) { metaRefreshes++; }
 void desc_tmdb_definir(const char *c) { (void)c; }
 
 // ------------------------------------------------------------ o resto, mudo
@@ -389,16 +398,26 @@ int main(int argc, char **argv) {
     confere("manual result is consumed once", sync_manual_addons_estado(NULL, NULL, NULL) == 0);
     tvLetras(l, sizeof l);
     confere("manual request applied account addons", !strcmp(l, "AB"));
+    confere("manual sync clears metadata exactly once", metaRefreshes == 1);
+    sync_manual_addons(); ateTerminar();
+    confere("identical addon list still clears metadata", metaRefreshes == 2);
+    addonsReadFailure = 1;
+    sync_manual_addons(); ateTerminar();
+    confere("failed manual sync preserves metadata", metaRefreshes == 2);
+    confere("failed manual sync reports failure", sync_manual_addons_estado(NULL, NULL, NULL) == 3);
+    addonsReadFailure = 0;
     sync_manual_addons();
     sync_esquecer_usuario();
     confere("logout clears pending manual request", !sync_manual_addons_rodando());
     confere("logout clears manual result", sync_manual_addons_estado(NULL, NULL, NULL) == 0);
+    confere("cancelled manual sync does not clear metadata", metaRefreshes == 2);
   } else if (!strcmp(cen, "periodico")) {
     unsigned fim;
     snprintf(conta, sizeof conta, "AB");
     sync_iniciar(); ateTerminar();
     fim = sync_ultimo_ok();
     confere("primeiro ciclo terminou bem", fim != 0);
+    confere("automatic sync preserves metadata cache", metaRefreshes == 0);
     confere("antes de 5 min o periodico nao parte", sync_periodico(fim + SYNC_INTERVALO_MS - 1) == 0);
     // O player ficou aberto 2 h: app.c nao chamou sync_periodico nesse tempo.
     // Na PRIMEIRA chamada depois de fechar, o ciclo atrasado parte na hora.

@@ -48,7 +48,7 @@ int main(void) {
   // Simula reinicio: esvazia somente LRU; a ficha tem de voltar do disco.
   char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-logorapido-meta-XXXXXX");
   assert(mkdtemp(dir)); fakeDados = dir;
-  metaCacheGuardar(chave, META_COMPLETO);
+  metaCacheGuardar(chave, META_COMPLETO, metaCacheGeracao());
   for (int i = 0; i < META_CACHE_N; i++) {
     free(metaCache[i].corpo); memset(&metaCache[i], 0, sizeof metaCache[i]);
   }
