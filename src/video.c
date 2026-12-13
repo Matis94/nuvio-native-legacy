@@ -301,7 +301,7 @@ int video_dts_legenda_desenhar(double seconds, int delay, float x, float y,
 // Light gray has no proven uMS name: subtitles the TV draws itself get white.
 const char *const VIDEO_LEG_CORES[VIDEO_LEG_NCORES] = {
   "white", "yellow", "green", "blue", "red", "black", "white",
-  "yellow", "white", "green", "white", "red", "yellow", "green"
+  "white", "white", "yellow"
 };
 const char *const VIDEO_LEG_CORES_PT[VIDEO_LEG_NCORES] = { VIDEO_LEG_ROTULOS };
 

@@ -339,18 +339,106 @@ static void conferirOrdem(void) {
 #define I18N_CACHE 1024
 static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 
-/* New subtitle labels have English and Polish translations. They live
- * outside the generated positional tables, whose indexes stay intact. */
-static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
-  { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
-  { "Ciano", "Cyan", "Cyjan" },
-  { "Laranja", "Orange", "Pomarańczowy" },
-  { "Magenta", "Magenta", "Magenta" },
-  { "Verde claro", "Light green", "Jasnozielony" },
-  { "Verde vivo", "Bright green", "Jaskrawozielony" },
-  { "Vermelho claro", "Light red", "Jasnoczerwony" },
-
+/* Subtitle colour labels live outside the generated positional tables. */
+static const struct { const char *pt; const char *text[IDIOMA_N]; } TAB_LEG[] = {
+  { "Ciano", {
+    [IDIOMA_EN] = "Cyan",
+    [IDIOMA_RO] = "Cyan",
+    [IDIOMA_UK] = "Блакитний",
+    [IDIOMA_RU] = "Голубой",
+    [IDIOMA_FR] = "Cyan",
+    [IDIOMA_DE] = "Cyan",
+    [IDIOMA_ES] = "Cian",
+    [IDIOMA_IT] = "Ciano",
+    [IDIOMA_NL] = "Cyaan",
+    [IDIOMA_PL] = "Cyjan",
+    [IDIOMA_TR] = "Camgöbeği",
+    [IDIOMA_PTPT] = "Ciano",
+    [IDIOMA_SV] = "Cyan",
+    [IDIOMA_DA] = "Cyan",
+    [IDIOMA_NO] = "Cyan",
+    [IDIOMA_CS] = "Azurová",
+    [IDIOMA_SK] = "Azúrová",
+    [IDIOMA_SL] = "Cian",
+    [IDIOMA_HU] = "Cián",
+    [IDIOMA_LT] = "Žydra",
+    [IDIOMA_BS] = "Cijan",
+    [IDIOMA_SR] = "Cijan",
+    [IDIOMA_BG] = "Циан",
+    [IDIOMA_EL] = "Κυανό",
+    [IDIOMA_ID] = "Sian",
+    [IDIOMA_VI] = "Xanh lơ",
+    [IDIOMA_JA] = "シアン",
+    [IDIOMA_ZHCN] = "青色",
+    [IDIOMA_ZHTW] = "青色",
+    [IDIOMA_AR] = "سماوي",
+  } },
+  { "Laranja", {
+    [IDIOMA_EN] = "Orange",
+    [IDIOMA_RO] = "Portocaliu",
+    [IDIOMA_UK] = "Помаранчевий",
+    [IDIOMA_RU] = "Оранжевый",
+    [IDIOMA_FR] = "Orange",
+    [IDIOMA_DE] = "Orange",
+    [IDIOMA_ES] = "Naranja",
+    [IDIOMA_IT] = "Arancione",
+    [IDIOMA_NL] = "Oranje",
+    [IDIOMA_PL] = "Pomarańczowy",
+    [IDIOMA_TR] = "Turuncu",
+    [IDIOMA_PTPT] = "Laranja",
+    [IDIOMA_SV] = "Orange",
+    [IDIOMA_DA] = "Orange",
+    [IDIOMA_NO] = "Oransje",
+    [IDIOMA_CS] = "Oranžová",
+    [IDIOMA_SK] = "Oranžová",
+    [IDIOMA_SL] = "Oranžna",
+    [IDIOMA_HU] = "Narancssárga",
+    [IDIOMA_LT] = "Oranžinė",
+    [IDIOMA_BS] = "Narandžasta",
+    [IDIOMA_SR] = "Narandžasta",
+    [IDIOMA_BG] = "Оранжев",
+    [IDIOMA_EL] = "Πορτοκαλί",
+    [IDIOMA_ID] = "Jingga",
+    [IDIOMA_VI] = "Cam",
+    [IDIOMA_JA] = "オレンジ",
+    [IDIOMA_ZHCN] = "橙色",
+    [IDIOMA_ZHTW] = "橙色",
+    [IDIOMA_AR] = "برتقالي",
+  } },
+  { "Magenta", {
+    [IDIOMA_EN] = "Magenta",
+    [IDIOMA_RO] = "Magenta",
+    [IDIOMA_UK] = "Маджента",
+    [IDIOMA_RU] = "Маджента",
+    [IDIOMA_FR] = "Magenta",
+    [IDIOMA_DE] = "Magenta",
+    [IDIOMA_ES] = "Magenta",
+    [IDIOMA_IT] = "Magenta",
+    [IDIOMA_NL] = "Magenta",
+    [IDIOMA_PL] = "Magenta",
+    [IDIOMA_TR] = "Macenta",
+    [IDIOMA_PTPT] = "Magenta",
+    [IDIOMA_SV] = "Magenta",
+    [IDIOMA_DA] = "Magenta",
+    [IDIOMA_NO] = "Magenta",
+    [IDIOMA_CS] = "Purpurová",
+    [IDIOMA_SK] = "Purpurová",
+    [IDIOMA_SL] = "Magenta",
+    [IDIOMA_HU] = "Magenta",
+    [IDIOMA_LT] = "Purpurinė",
+    [IDIOMA_BS] = "Magenta",
+    [IDIOMA_SR] = "Magenta",
+    [IDIOMA_BG] = "Магента",
+    [IDIOMA_EL] = "Ματζέντα",
+    [IDIOMA_ID] = "Magenta",
+    [IDIOMA_VI] = "Đỏ tía",
+    [IDIOMA_JA] = "マゼンタ",
+    [IDIOMA_ZHCN] = "品红色",
+    [IDIOMA_ZHTW] = "洋紅色",
+    [IDIOMA_AR] = "أرجواني",
+  } },
 };
+
 static int i18nLegBusca(const char *s) {
   int lo = 0, hi = (int)(sizeof TAB_LEG / sizeof *TAB_LEG) - 1;
   while (lo <= hi) {
@@ -366,7 +454,8 @@ static const char *i18nCacheChave(int idx) {
 }
 static const char *i18nCacheTraducao(int idx, int lg) {
   if (idx < TAB_N) return traduzida(idx, lg);
-  return lg == IDIOMA_PL ? TAB_LEG[idx - TAB_N].pl : TAB_LEG[idx - TAB_N].en;
+  const char *const *t = TAB_LEG[idx - TAB_N].text;
+  return lg >= 0 && lg < IDIOMA_N && t[lg] ? t[lg] : t[IDIOMA_EN];
 }
 
 static int i18nPausado;
