@@ -39,6 +39,7 @@ typedef struct {
   char imdb[32];
   unsigned long id[ARM_COLS];   // colunas de arm_coluna()
   int temporada;                // 0 = o ARM nao diz, ou diz temporadas diferentes
+  unsigned long tvdb;          // series ID, not an episode ID
 } ArmIds;
 
 // Coluna -> prefixo do id ("kitsu:") e campo da resposta ("kitsu").
@@ -105,7 +106,7 @@ static inline void arm_cache_limpar(void) {
 
 // Corpo da resposta (malloc, o chamador libera) ou NULL (falha, HTTP >= 400, ou
 // falha recente lembrada). BLOQUEIA ate 8 s na primeira vez.
-static inline char *armBaixar(const char *chave, const char *url) {
+static inline char *armBaixarPrazo(const char *chave, const char *url, int prazo) {
   int i, vaga = 0, st = 0;
   time_t agora = time(NULL);
   char *c;
@@ -120,7 +121,7 @@ static inline char *armBaixar(const char *chave, const char *url) {
     break;
   }
   pthread_mutex_unlock(&armCacheTrava);
-  c = rede_baixar_st(url, 8, NULL, &st);
+  c = rede_baixar_st(url, prazo, NULL, &st);
   if (c && st >= 400) { free(c); c = NULL; }
   pthread_mutex_lock(&armCacheTrava);
   for (i = 0; i < ARM_CACHE_N; i++) {
@@ -138,7 +139,7 @@ static inline char *armBaixar(const char *chave, const char *url) {
 
 // Corpo do ARM para `id` ("kitsu:41370:5" usa so "kitsu:41370"). `*via` diz a
 // rota. NULL se o ARM nao aceita o id ou nao respondeu.
-static inline char *armCorpo(const char *id, int *via) {
+static inline char *armCorpoPrazo(const char *id, int *via, int prazo) {
   static const char *const ROTA[] = { "ids", "imdb", "themoviedb", "thetvdb" };
   const char *fonte = NULL;
   char num[64], chave[96], url[256];
@@ -157,13 +158,19 @@ static inline char *armCorpo(const char *id, int *via) {
   }
   num[k] = 0;
   if (!k) return NULL;
-  snprintf(chave, sizeof chave, "arm/%s:%s", fonte, num);
+  // Optional short probes have an isolated failure cache: they must not
+  // suppress a later normal identity/stream lookup with its longer timeout.
+  snprintf(chave, sizeof chave, "%s/%s:%s", prazo < 8 ? "arm-ep" : "arm", fonte, num);
   if (v == ARM_IDS)
     snprintf(url, sizeof url, "https://arm.haglund.dev/api/v2/ids?source=%s&id=%s", fonte, num);
   else
     snprintf(url, sizeof url, "https://arm.haglund.dev/api/v2/%s?id=%s", ROTA[v], num);
   if (via) *via = v;
-  return armBaixar(chave, url);
+  return armBaixarPrazo(chave, url, prazo);
+}
+
+static inline char *armCorpo(const char *id, int *via) {
+  return armCorpoPrazo(id, via, 8);
 }
 
 // Temporada de uma entrada: thetvdb-season, ou themoviedb-season; as duas
@@ -184,6 +191,8 @@ static inline void armLerEntrada(const char *p, const char *f, ArmIds *fora) {
     if (v >= 1.0 && v < 4e9) fora->id[i] = (unsigned long)v;
   }
   fora->temporada = armTemporada(p, f);
+  double tv = js_num(p, f, "thetvdb", 0.0);
+  if (tv >= 1.0 && tv < 4e9 && tv == (double)(unsigned long)tv) fora->tvdb = (unsigned long)tv;
 }
 
 // Entradas de uma lista ([{...},{...}]) que passam no filtro: `filme` 1 =
@@ -238,6 +247,41 @@ static inline int arm_consultar(const char *id, const char *tipo, ArmIds *fora) 
   if (!ok) memset(fora, 0, sizeof *fora);
   free(c);
   return ok;
+}
+
+// Exact anime-entry lookup for the optional episode correction. Unlike the
+// generic title mapper, a season-specific entry can relate to IMDb season 2
+// or later. Never resolve an ambiguous list or infer an offset by count.
+static inline int arm_episode_ref(const char *id, ArmIds *fora) {
+  const char *num = id, *fonte = NULL;
+  memset(fora, 0, sizeof *fora);
+  if (armEntrada(&num, &fonte) != ARM_IDS) return 0;
+  int col = -1;
+  for (int i = 0; i < ARM_COLS; i++)
+    if (!strcmp(fonte, armCampo(i))) { col = i; break; }
+  char *end = NULL;
+  unsigned long requested = strtoul(num, &end, 10);
+  if (col < 0 || !requested || requested >= 4000000000UL || !end || *end) return 0;
+  char *body = armCorpoPrazo(id, NULL, 2);
+  if (!body) return 0;
+  const char *p = body;
+  while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') p++;
+  int ok = 0;
+  if (*p == '{') {
+    char media[16] = "";
+    js_texto_raiz_em(p, NULL, "media", media, sizeof media);
+    if (strcmp(media, "MOVIE")) { armLerEntrada(p, js_fim(p), fora); ok = 1; }
+  } else if (*p == '[') ok = armDaLista(p, 0, 0, fora) == 1;
+  free(body);
+  // The returned identity must really be the requested entry.
+  if (!ok || fora->id[col] != requested || !idbase_e_imdb(fora->imdb) ||
+      fora->imdb[2]<'0' || fora->imdb[2]>'9' ||
+      strspn(fora->imdb+2,"0123456789") != strlen(fora->imdb+2) ||
+      fora->temporada < 0 || fora->temporada > 9999) {
+    memset(fora,0,sizeof *fora);
+    return 0;
+  }
+  return 1;
 }
 
 // Quantas entradas de anime (nao filme) a temporada `t` do IMDb `tt` tem.

@@ -203,6 +203,7 @@ typedef struct {
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
   // Optional presentation only. Canonical T/E and vid never change.
   int  displayT, displayE; // displayE > 0 means a verified alias
+  int  displayAnime; // alias belongs to the independent anime setting
 } CatEp;
 
 // Le <dir>/catalogo.txt. Devolve quantos itens carregou (0 = nenhum, e quem

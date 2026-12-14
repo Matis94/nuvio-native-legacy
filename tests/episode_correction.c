@@ -13,8 +13,9 @@ static CatItem item;
 static CatEp view[25];
 static int view_n;
 static unsigned view_rev;
-static int view_enabled=1;
+static int view_enabled=1, anime_view_enabled;
 int ajustes_ep_correction(void) { return view_enabled; }
+int ajustes_ep_correction_anime(void) { return anime_view_enabled; }
 const CatItem *cat_item(int idx) { return idx==0 ? &item : NULL; }
 int cat_n_episodios(int idx) { return idx==0 ? view_n : 0; }
 const CatEp *cat_episodio(int idx,int i) { return idx==0 && i>=0 && i<view_n ? view+i : NULL; }
@@ -52,6 +53,15 @@ static void split_numbering(void) {
   t=3;e=2;assert(!epview_pair(0,&t,&e) && t==3 && e==2);
   view_enabled=1;
   assert(epview_nt(0)==4 && epview_t(view+18)==4);
+  // Anime aliases are controlled by the anime switch, never by the TV switch.
+  for(int i=0;i<25;i++) view[i].displayAnime=1;
+  assert(!epview_mapped(0) && epview_t(view+18)==3);
+  view_enabled=0; anime_view_enabled=1;
+  assert(epview_nt(0)==4 && epview_t(view+18)==4);
+  anime_view_enabled=0;
+  assert(!epview_mapped(0) && epview_nt(0)==3);
+  view_enabled=1;
+  for(int i=0;i<25;i++) view[i].displayAnime=0;
   // Never trust contradictory IDs, swapped chapters or only the date of a batch.
   view[5].tvdbEp=100; alt[5].tvdbEp=101;
   assert(!epcorr_ordered_batches(view,alt,25,map,&moved));

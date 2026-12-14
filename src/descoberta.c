@@ -41,6 +41,7 @@
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <time.h>
@@ -49,6 +50,7 @@
 extern int contapend_reenviar(void) NV_PERFIL_OPCIONAL;
 // The isolated metadata fixtures do not link tracking or Settings.
 extern int ajustes_ep_correction(void) NV_PERFIL_OPCIONAL;
+extern int ajustes_ep_correction_anime(void) NV_PERFIL_OPCIONAL;
 extern int vistoep_estado(const char *, int, int) NV_PERFIL_OPCIONAL;
 extern int vistoep_total(const char *) NV_PERFIL_OPCIONAL;
 extern unsigned vistoep_revisao(void) NV_PERFIL_OPCIONAL;
@@ -8051,50 +8053,236 @@ static int publicarEpisodiosPendentes(const char *corpo, int alvoItem,
                                      0, 0, 1);
 }
 
-// Independent Cinemeta metadata: the ordinary provider path can be satisfied
-// by Nuvio and never contact Cinemeta. Cache this response under its own key.
+// Independent Cinemeta metadata, with an optional identity-only ARM lookup.
+// ARM is not a TVDB/MAL episode API: its IDs and season are corroboration,
+// never an alternative episode list. Never send the addon URL or credentials.
 typedef struct {
   pthread_t thread;
   NvPerfilSessao sessao;
-  char id[64];
+  char id[64], cineId[64], mapId[64], declaredImdb[32];
+  unsigned long declaredTvdb, declaredMal;
+  int anime, scopeSeason;
   char *corpo;
   int running, attempted;
 } EpCorrectionProbe;
 
-static void *epCorrectionWorker(void *arg) {
-  EpCorrectionProbe *p = arg;
-  if (!descSessaoVincular(p->sessao)) return NULL;
-  char key[96];
-  snprintf(key, sizeof key, "episode-cine/series/%s", p->id);
-  unsigned g = metaCacheGeracao();
-  p->corpo = metaCacheObter(key);
-  if (p->corpo) { printf("[desc] episode correction: cached comparison for %s\n", p->id); return NULL; }
-  if (metaNegAtiva(key)) { printf("[desc] episode correction: comparison temporarily unavailable\n"); return NULL; }
-  MetaprovCineResult result;
-  char *body = metaprov_meta_cinemeta_com("series", p->id, 2, NULL, NULL, &result);
-  if (!descSessaoAtual()) { free(body); return NULL; }
-  if (body) {
-    const char *meta = strstr(body, "\"meta\"");
-    char id[64] = "", type[16] = "";
-    if (meta) meta = strchr(meta, '{');
-    if (meta) {
-      js_texto_raiz_em(meta, js_fim(meta), "id", id, sizeof id);
-      js_texto_raiz_em(meta, js_fim(meta), "type", type, sizeof type);
+static int epCorrectionEnabled(const EpCorrectionProbe *p) {
+  if (p && p->anime)
+    return ajustes_ep_correction_anime && ajustes_ep_correction_anime();
+  return ajustes_ep_correction && ajustes_ep_correction();
+}
+
+static const char *epCorrectionMeta(const char *body) {
+  const char *m=body ? js_valor_raiz_em(body,NULL,"meta") : NULL;
+  return m && *m=='{' ? m : NULL;
+}
+
+// Numeric series-level IDs must not accidentally read a nested episode ID.
+static unsigned long epCorrectionNumeric(const char *m, const char *key) {
+  const char *v=m ? js_valor_raiz_em(m,js_fim(m),key) : NULL;
+  if (!v) return 0;
+  int quoted=*v=='"';
+  if (quoted) v++;
+  if (*v<'0' || *v>'9') return 0;
+  char *end=NULL;
+  unsigned long n=strtoul(v,&end,10);
+  if (!n || n>=4000000000UL ||
+      (quoted ? *end!='"' : !strchr(",} \t\r\n",*end))) return 0;
+  return n;
+}
+static int epCorrectionImdb(const char *id) {
+  return idbase_e_imdb(id) && id[2]>='0' && id[2]<='9' &&
+         strspn(id+2,"0123456789")==strlen(id+2);
+}
+
+static int epCorrectionJapan(const char *v) {
+  return v && (*v) && (!strcasecmp(v,"JP") || !strcasecmp(v,"JPN") ||
+         !strncasecmp(v,"Jap",3) || !strcmp(v,"日本") || !strcmp(v,"日本国"));
+}
+static int epCorrectionAnimation(const char *v) {
+  return v && (strstr(v,"Anima") || strstr(v,"anima") || strstr(v,"Animation") ||
+        !strcmp(v,"动画") || !strcmp(v,"動畫") || !strcmp(v,"アニメーション"));
+}
+
+// js_fim only accepts objects/arrays; advance a bounded string element.
+static const char *epCorrectionNextString(const char *v,const char *end) {
+  if (!v || *v!='"') return NULL;
+  for (v++;v<end && *v;v++) {
+    if (*v=='\\' && v+1<end) { v++; continue; }
+    if (*v=='"') {
+      v++;
+      while (v<end && (unsigned char)*v<=' ') v++;
+      return v<end && *v==',' ? v+1 : NULL;
     }
-    if (strcmp(id,p->id) || strcmp(type,"series")) { printf("[desc] episode correction: unexpected metadata identity\n"); free(body); return NULL; }
-    metaCacheGuardar(key, body, g);
-    p->corpo = body;
-  } else { printf("[desc] episode correction: Cinemeta unavailable (%d)\n", result); metaNegGuardar(key, g); }
+  }
   return NULL;
 }
 
-static void epCorrectionStart(EpCorrectionProbe *p, const char *id) {
-  if (p->attempted || !ajustes_ep_correction || !ajustes_ep_correction() ||
-      !idbase_e_imdb(id) || !id[0]) return;
-  p->attempted = 1;
-  snprintf(p->id, sizeof p->id, "%s", id);
-  p->sessao = descSessao();
-  p->running = pthread_create(&p->thread, NULL, epCorrectionWorker, p) == 0;
+// Use the selected provider's actual metadata, not the user's UI language or
+// the streaming addon's name. A locally animated US series is not anime.
+// Return -1 for animation without enough origin evidence (abstain).
+static int epCorrectionClass(const CatItem *item,const char *series,
+                             const char *selected,const char *reference) {
+  if (arm_id_anime(series) || (item && (!strcmp(item->tipo,"anime") ||
+      strstr(item->genero,"Anime")))) return 1;
+  int anim=item && epCorrectionAnimation(item->genero);
+  int japan=item && epCorrectionJapan(item->pais);
+  int country=item && item->pais[0];
+  const char *bodies[]={selected,reference};
+  for (int k=0;k<2;k++) {
+    const char *m=epCorrectionMeta(bodies[k]);
+    if (!m) continue;
+    const char *f=js_fim(m);
+    char s[128]="";
+    if (js_texto_raiz_em(m,f,"id",s,sizeof s) && arm_id_anime(s)) return 1;
+    if (js_texto_raiz_em(m,f,"type",s,sizeof s) && !strcasecmp(s,"anime")) return 1;
+    const char *g=js_valor_raiz_em(m,f,"genres");
+    if (g && *g=='[') for (g++;g && g<f;) {
+      while (*g==' ' || *g=='\r' || *g=='\n' || *g=='\t') g++;
+      if (*g!='"') break;
+      if (js_cadeia(g,s,sizeof s)) {
+        if (!strcasecmp(s,"anime") || !strcmp(s,"アニメ")) return 1;
+        anim |= epCorrectionAnimation(s);
+      }
+      g=epCorrectionNextString(g,f);
+    }
+    if (js_texto_raiz_em(m,f,"country",s,sizeof s)) {
+      country=1; japan |= epCorrectionJapan(s);
+    }
+    const char *countries=js_valor_raiz_em(m,f,"origin_country");
+    if (!countries) countries=js_valor_raiz_em(m,f,"country");
+    if (countries && *countries=='[') for (countries++;countries && countries<f;) {
+      while (*countries==' ' || *countries=='\r' || *countries=='\n' || *countries=='\t') countries++;
+      if (*countries!='"') break;
+      if (js_cadeia(countries,s,sizeof s)) { country=1; japan |= epCorrectionJapan(s); }
+      countries=epCorrectionNextString(countries,f);
+    }
+    if (js_texto_raiz_em(m,f,"original_language",s,sizeof s) && !strcmp(s,"ja")) japan=1;
+    // AIO can return an IMDb title with anime-specific video IDs.
+    for (const char *v=js_array(m,f,"videos");v;v=js_prox(js_fim(v))) {
+      if (js_texto_raiz_em(v,js_fim(v),"id",s,sizeof s) && arm_id_anime(s)) return 1;
+    }
+  }
+  return anim ? (japan ? 1 : country ? 0 : -1) : 0;
+}
+
+// Only a single exact anime entry can be mapped to an entire IMDb title or
+// season. A merged season containing different Kitsu IDs is not that entry.
+static void epCorrectionMapId(const char *base,const char *body,char *out,size_t n) {
+  *out=0;
+  if (arm_id_anime(base)) { snprintf(out,n,"%s",base); return; }
+  const char *m=epCorrectionMeta(body);
+  if (!m) return;
+  char raw[64], id[64];
+  if (js_texto_raiz_em(m,js_fim(m),"id",raw,sizeof raw) && arm_id_anime(raw)) {
+    idbase_copiar(raw,out,n); return;
+  }
+  for (const char *v=js_array(m,js_fim(m),"videos");v;v=js_prox(js_fim(v))) {
+    if (!js_texto_raiz_em(v,js_fim(v),"id",raw,sizeof raw) || !arm_id_anime(raw)) {
+      *out=0; return;
+    }
+    idbase_copiar(raw,id,sizeof id);
+    if (*out && strcmp(out,id)) { *out=0; return; }
+    snprintf(out,n,"%s",id);
+  }
+}
+
+static int epCorrectionIdentityAgrees(const EpCorrectionProbe *p,const ArmIds *a) {
+  return (!p->declaredImdb[0] || !strcmp(p->declaredImdb,a->imdb)) &&
+         (!p->cineId[0] || !strcmp(p->cineId,a->imdb)) &&
+         (!p->declaredTvdb || !a->tvdb || p->declaredTvdb==a->tvdb) &&
+         (!p->declaredMal || !a->id[1] || p->declaredMal==a->id[1]);
+}
+
+static void *epCorrectionWorker(void *arg) {
+  EpCorrectionProbe *p = arg;
+  if (!descSessaoVincular(p->sessao) || !epCorrectionEnabled(p)) return NULL;
+  if (p->anime && p->mapId[0]) {
+    ArmIds a;
+    if (arm_episode_ref(p->mapId,&a)) {
+      if (!epCorrectionIdentityAgrees(p,&a)) {
+        printf("[desc] anime episode correction: conflicting ARM identity; keeping selected list\n");
+        return NULL;
+      }
+      printf("[desc] anime episode correction: ARM identity mapped (TVDB=%d MAL=%d season=%d)\n",
+             a.tvdb>0,a.id[1]>0,a.temporada);
+      if (!p->cineId[0]) {
+        snprintf(p->cineId,sizeof p->cineId,"%s",a.imdb);
+        p->scopeSeason=a.temporada;
+      }
+      if (!p->declaredTvdb) p->declaredTvdb=a.tvdb;
+    } else if (!p->cineId[0]) {
+      printf("[desc] anime episode correction: no verified IMDb mapping; keeping selected list\n");
+      return NULL;
+    }
+  }
+  if (!epCorrectionImdb(p->cineId) || !epCorrectionEnabled(p) || !descSessaoAtual()) return NULL;
+  char key[112];
+  snprintf(key, sizeof key, "episode-cine/series/%s", p->cineId);
+  unsigned g = metaCacheGeracao();
+  char *body = metaCacheObter(key);
+  int cached=body!=NULL;
+  if (body) printf("[desc] episode correction: cached comparison for %s\n",p->cineId);
+  else {
+    if (metaNegAtiva(key)) { printf("[desc] episode correction: comparison temporarily unavailable\n"); return NULL; }
+    MetaprovCineResult result;
+    body = metaprov_meta_cinemeta_com("series",p->cineId,2,NULL,NULL,&result);
+    if (!body) {
+      printf("[desc] episode correction: Cinemeta unavailable (%d)\n",result);
+      metaNegGuardar(key,g);
+      return NULL;
+    }
+  }
+  if (!descSessaoAtual() || !epCorrectionEnabled(p)) { free(body); return NULL; }
+  const char *m=epCorrectionMeta(body);
+  char id[64]="",type[16]="";
+  if (m) {
+    js_texto_raiz_em(m,js_fim(m),"id",id,sizeof id);
+    js_texto_raiz_em(m,js_fim(m),"type",type,sizeof type);
+  }
+  unsigned long tv=epCorrectionNumeric(m,"tvdb_id");
+  if (strcmp(id,p->cineId) || strcmp(type,"series") ||
+      (p->anime && tv && p->declaredTvdb && tv!=p->declaredTvdb)) {
+    printf("[desc] episode correction: unexpected metadata identity\n");
+    free(body); return NULL;
+  }
+  if (!cached) metaCacheGuardar(key,body,g);
+  p->corpo=body;
+  return NULL;
+}
+
+static void epCorrectionPrepare(EpCorrectionProbe *p,const char *id,
+                                const char *selected,const char *reference,int item) {
+  if (!p || p->attempted || !id || !id[0] ||
+      ((!ajustes_ep_correction || !ajustes_ep_correction()) &&
+       (!ajustes_ep_correction_anime || !ajustes_ep_correction_anime()))) return;
+  CatItem ci={0};
+  EpPedido *pedido=epPedidoAtual();
+  if (pedido) ci=pedido->base; else cat_copiar_item(item,&ci);
+  int anime=epCorrectionClass(&ci,id,selected,reference);
+  if (anime<0) return;
+  p->anime=anime;
+  if (!epCorrectionEnabled(p)) return;
+  if (!anime && !epCorrectionImdb(id)) return;
+  p->attempted=1;
+  snprintf(p->id,sizeof p->id,"%s",id);
+  if (epCorrectionImdb(id)) snprintf(p->cineId,sizeof p->cineId,"%s",id);
+  if (anime) {
+    epCorrectionMapId(id,selected,p->mapId,sizeof p->mapId);
+    const char *m=epCorrectionMeta(selected);
+    if (m) {
+      const char *f=js_fim(m);
+      js_texto_raiz_em(m,f,"imdb_id",p->declaredImdb,sizeof p->declaredImdb);
+      if (!p->declaredImdb[0]) js_texto_raiz_em(m,f,"imdbId",p->declaredImdb,sizeof p->declaredImdb);
+      if (!epCorrectionImdb(p->declaredImdb)) p->declaredImdb[0]=0;
+      p->declaredTvdb=epCorrectionNumeric(m,"tvdb_id");
+      p->declaredMal=epCorrectionNumeric(m,"mal_id");
+      if (p->cineId[0] && p->declaredImdb[0] && strcmp(p->cineId,p->declaredImdb)) return;
+    }
+    if (!p->cineId[0] && !p->mapId[0]) return;
+  }
+  p->sessao=descSessao();
+  p->running=pthread_create(&p->thread,NULL,epCorrectionWorker,p)==0;
 }
 
 static void epCorrectionJoin(EpCorrectionProbe *p) {
@@ -8157,18 +8345,19 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
                                const char *flat, const char *reference,
                                int item, const char *title, TempsPub *tp,
                                int preferText) {
-  if (!ajustes_ep_correction || !ajustes_ep_correction() ||
-      !idbase_e_imdb(series) || epCorrectionSeasonShape(flat) != 1) return 0;
+  if (!p || !p->attempted || !epCorrectionEnabled(p) || !idbase_e_imdb(series) ||
+      epCorrectionSeasonShape(flat) != 1) return 0;
   int nfRaw=0, nrRaw=0, nf=metaContarEpisodios(flat,&nfRaw), nr=0;
   if (nf < 2 || nf > VIDEOS_MAX || nfRaw != nf) return 0;
   if (epCorrectionSeasonShape(reference) != 2) {
+    if (p->anime) return 0;
     if (!p || (!p->running && !p->corpo)) return 0;
     epCorrectionJoin(p);
     reference=p->corpo;
     if (epCorrectionSeasonShape(reference) != 2 ||
         metaContarEpisodios(reference,NULL) >= nf) return 0;
   }
-  if (epPedidoSaiu() || !descSessaoAtual() || !ajustes_ep_correction()) return 0;
+  if (epPedidoSaiu() || !descSessaoAtual() || !epCorrectionEnabled(p)) return 0;
   nr=metaContarEpisodios(reference,&nrRaw);
   if (nr < 2 || nr > VIDEOS_MAX || nrRaw != nr) return 0;
   CatEp *a=malloc((size_t)nr*sizeof *a), *b=malloc((size_t)nf*sizeof *b);
@@ -8176,6 +8365,35 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
   if (!a || !b) goto done;
   if (parsearEpisodios(reference,a,nr)!=nr || parsearEpisodios(flat,b,nf)!=nf ||
       !epcorr_protects_seasons(a,nr,b,nf)) goto done;
+  if (p->anime) {
+    // Absolute anime numbering is valid. Replace an inflated candidate only
+    // when the pre-existing multi-season baseline independently agrees with
+    // Cinemeta on the complete regular topology (not count alone).
+    epCorrectionJoin(p);
+    if (epPedidoSaiu() || !descSessaoAtual() || !epCorrectionEnabled(p) || !p->corpo ||
+        epCorrectionSeasonShape(p->corpo)!=2) goto done;
+    int rreg=0,freg=0;
+    for(int i=0;i<nr;i++) rreg+=a[i].temporada>0;
+    for(int i=0;i<nf;i++) freg+=b[i].temporada>0;
+    // Equal regular counts can be a perfectly legitimate absolute order:
+    // only a verified alias may change that presentation.
+    if(freg<=rreg) goto done;
+    int raw=0,nc=metaContarEpisodios(p->corpo,&raw);
+    if (nc<2 || nc>VIDEOS_MAX || raw!=nc) goto done;
+    CatEp *verify=malloc((size_t)nc*sizeof *verify);
+    if (!verify) goto done;
+    int agrees=parsearEpisodios(p->corpo,verify,nc)==nc;
+    int i=0,j=0;
+    // Specials have provider-specific cataloguing; compare regular topology.
+    while(i<nr && a[i].temporada==0) i++;
+    while(j<nc && verify[j].temporada==0) j++;
+    for(;agrees && i<nr && j<nc;i++,j++)
+      if (!epcorr_pair(a+i,verify+j) ||
+          (a[i].tvdbEp>0 && verify[j].tvdbEp>0 && a[i].tvdbEp!=verify[j].tvdbEp)) agrees=0;
+    agrees &= i==nr && j==nc;
+    free(verify);
+    if (!agrees) goto done;
+  }
   // Do not merge by the numeric pair: e.g. S1E151 need not be the same
   // episode in both lists. Enrich only uniquely identified episodes and
   // preserve every ID, season and episode from the selected reference.
@@ -8203,13 +8421,60 @@ done:
   return ok;
 }
 
+// Anime correction can change the display partition only on a complete,
+// ordered, verified match. A Kitsu season entry is never replaced with the
+// entire IMDb series or with another provider's playback/tracking IDs.
+static int epCorrectionAnimePublish(EpCorrectionProbe *p,const char *base,
+                                    int item,const char *title,TempsPub *tp) {
+  int rawB=0,rawC=0;
+  int nb=metaContarEpisodios(base,&rawB),nc=metaContarEpisodios(p->corpo,&rawC);
+  if (nb<2 || nc<2 || nb>VIDEOS_MAX || nc>VIDEOS_MAX || rawB!=nb || rawC!=nc) return 0;
+  CatEp *a=malloc((size_t)nb*sizeof *a),*b=malloc((size_t)nc*sizeof *b);
+  int *map=malloc((size_t)nb*sizeof *map);
+  int ok=0,moved=0;
+  if (!a || !b || !map || parsearEpisodios(base,a,nb)!=nb ||
+      parsearEpisodios(p->corpo,b,nc)!=nc) goto done;
+  if (p->scopeSeason>0) {
+    // ARM maps a standalone anime entry to a season, not an arbitrary
+    // episode offset. Do not infer which part/cour it means by length.
+    int w=0;
+    for(int i=0;i<nc;i++) if(b[i].temporada==p->scopeSeason) b[w++]=b[i];
+    nc=w;
+  }
+  if (nc!=nb) goto done;
+  // Never use generated titles as episode-identity evidence.
+  int verified=1;
+  for(int i=0;i<nb;i++) {
+    if (nomeEpisodioReserva(a[i].nome,a[i].episodio) ||
+        nomeEpisodioReserva(b[i].nome,b[i].episodio)) {
+      // A positive equal provider episode ID is the only exception.
+      if (a[i].tvdbEp<=0 || a[i].tvdbEp!=b[i].tvdbEp) { verified=0; break; }
+    }
+  }
+  if (!verified) goto done;
+  if (!epcorr_plan(a,nb,b,nc,map,&moved) &&
+      !epcorr_ordered_batches(a,b,nb,map,&moved)) goto done;
+  if (!moved || !epcorr_alias(a,b,nb,map) ||
+      !epCorrectionEnabled(p) || epPedidoSaiu() || !descSessaoAtual()) goto done;
+  for(int i=0;i<nb;i++) a[i].displayAnime=1;
+  printf("[desc] anime episode correction: %d verified display aliases; provider IDs preserved\n",nb);
+  publicarEpisodiosArray(a,nb,item,title,tp,0,1,0);
+  a=NULL; ok=1;
+  arte_reserva_episodios(p->id,base);
+done:
+  if(!ok) printf("[desc] anime episode correction: keeping selected list (no complete verified alternate numbering)\n");
+  free(a);free(b);free(map);
+  return ok;
+}
+
 static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
                                int item, const char *title, TempsPub *tp,
                                int fileList) {
   if (!p || (!p->running && !p->corpo) || fileList) return 0;
   epCorrectionJoin(p);
   if (!p->corpo || epPedidoSaiu() || !descSessaoAtual() ||
-      !ajustes_ep_correction || !ajustes_ep_correction()) return 0;
+      !epCorrectionEnabled(p)) return 0;
+  if (p->anime) return epCorrectionAnimePublish(p,base,item,title,tp);
   int brutos=0, nc=metaContarEpisodios(p->corpo,&brutos);
   int nb=metaContarEpisodios(base,NULL), moved=0, ok=0;
   if (nc <= 0 || nc < nb || nc > VIDEOS_MAX || nb > VIDEOS_MAX ||
@@ -8344,6 +8609,10 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     }
   }
   free(melhorFonte);
+  if (!melhorArq && !melhorDaFonte) {
+    const char *chosen=melhorCorpo && (melhor>nCine || (aplicar && melhor>=nCine)) ? melhorCorpo : corpoCine;
+    epCorrectionPrepare(probe,serie,chosen,melhorCorpo==chosen ? corpoCine : melhorCorpo,alvoItem);
+  }
   if (!melhorCorpo) {
     epCorrectionPublish(probe, corpoCine, alvoItem, titulo, tp, 0);
     return 0;
@@ -8963,6 +9232,8 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   }
   // Lista de arquivos que ficou (sabe mais episodios): o nome dela e nome de
   // arquivo, entao o do Cinemeta entra por cima nos episodios que os dois tem.
+  if (!arq[fonte] && !mf->stream[fonte])
+    epCorrectionPrepare(probe,serie,mf->corpo[fonte],outro>=0 ? mf->corpo[outro] : NULL,alvoItem);
   if (!mf->cine[fonte] && !arq[fonte] && !mf->stream[fonte] &&
       epCorrectionProtect(probe, serie, mf->corpo[fonte],
                           outro >= 0 && mf->cine[outro] ? mf->corpo[outro] : NULL,
@@ -9051,11 +9322,6 @@ static void *buscarEps(void *u) {
   // item, e o Cinemeta so como complemento. Devolve 0 quando nao ha nada
   // util — ai o caminho de sempre: Cinemeta para "tt", nada para o resto.
   EpCorrectionProbe probe = {0};
-  if (!strcmp(orig->tipo, "series")) {
-    char probeId[64];
-    idbase_copiar(orig->imdb, probeId, sizeof probeId);
-    epCorrectionStart(&probe, probeId);
-  }
   if (catalogoPrimeiro(orig)) viaCatalogo = metaCatalogoResolver(orig, &mf, alvoItem);
   if (epPedidoSaiu()) { epCorrectionFree(&probe); metaFontesLiberar(&mf); epConcluir(); return NULL; }
   if (!viaCatalogo && strncmp(orig->imdb, "tt", 2) && strncmp(orig->imdb, "tmdb:", 5)) {
@@ -9123,7 +9389,6 @@ static void *buscarEps(void *u) {
   int epsDoAddon = 0;
   TempsPub tp = {0};
   if (!ehFilme && viaCatalogo) {
-    epCorrectionStart(&probe, serie);
     epsDoAddon = episodiosDoCatalogo(alvoItem, it->titulo, serie, &mf, &tp, &probe);
   }
   else if (!ehFilme) {
@@ -9136,7 +9401,6 @@ static void *buscarEps(void *u) {
     // nCine publicado para em VIDEOS_MAX, e contra ele uma lista com os mesmos
     // episodios acima do teto "sabia mais" so por nao estar cortada.
     if (nCine >= VIDEOS_MAX) nCine = desc_meta_n_episodios(corpo);
-    epCorrectionStart(&probe, serie);
     epsDoAddon = episodiosDoAddon(alvoItem, serie, it->titulo, corpo, nCine, aplicar, &tp, &probe);
   }
   epCorrectionFree(&probe);

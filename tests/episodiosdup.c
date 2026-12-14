@@ -109,8 +109,9 @@ void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
 int   ajustes_cw_fonte(void)               { return 0; }
 int   ajustes_tmdb_ligado(void)            { return 1; }
 static int fakeMetaExterno, fakeTmdbBasico;
-static int fakeCorrection, fakeTrackedOrder, fakeSimkl;
+static int fakeCorrection, fakeAnimeCorrection, fakeTrackedOrder, fakeSimkl;
 int ajustes_ep_correction(void) { return fakeCorrection; }
+int ajustes_ep_correction_anime(void) { return fakeAnimeCorrection; }
 int vistoep_total(const char *id) { (void)id; return fakeTrackedOrder ? 2 : 0; }
 int vistoep_estado(const char *id, int t, int e) {
   (void)id;
@@ -1386,6 +1387,132 @@ int main(void) {
     cineSerie=addonResp=NULL; limparCacheMeta();
     free(split); free(flat);
     puts("ok  opt-in metadata season protection in both detail resolvers");
+  }
+  // The two switches are independent. Classification must work even if
+  // Animation is not the first genre; non-Japanese animation remains TV.
+  {
+    CatItem ci={0};
+    assert(epCorrectionClass(&ci,"tt9900012",
+      "{\"meta\":{\"genres\":[\"Action\",\"Animation\"],\"country\":\"Japan\"}}",NULL)==1);
+    assert(epCorrectionClass(&ci,"tt9900012",
+      "{\"meta\":{\"genres\":[\"Action\",\"Animation\"],\"country\":\"USA\"}}",NULL)==0);
+    assert(epCorrectionClass(&ci,"tt9900012",
+      "{\"meta\":{\"genres\":[\"Animation\"],\"origin_country\":[\"US\",\"JP\"]}}",NULL)==1);
+    assert(epCorrectionClass(&ci,"tt9900012",
+      "{\"meta\":{\"genres\":[\"Animation\"]}}",NULL)==-1);
+    assert(epCorrectionClass(&ci,"kitsu:990001",NULL,NULL)==1);
+    const char *kitsu="{\"meta\":{\"id\":\"kitsu:990001\",\"type\":\"series\",\"name\":\"Anime fixture\","
+      "\"description\":\"Example\",\"tvdb_id\":202,\"mal_id\":303,\"videos\":["
+      "{\"id\":\"kitsu:990001:1\",\"season\":1,\"episode\":1,\"tvdb_id\":1002,\"name\":\"First chapter\"},"
+      "{\"id\":\"kitsu:990001:2\",\"season\":1,\"episode\":2,\"tvdb_id\":1003,\"name\":\"Second chapter\"}]}}";
+    const char *independent="{\"meta\":{\"id\":\"tt9900012\",\"type\":\"series\",\"name\":\"Anime fixture\","
+      "\"tvdb_id\":202,\"videos\":["
+      "{\"id\":\"tt9900012:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":1001,\"name\":\"Earlier season\"},"
+      "{\"id\":\"tt9900012:2:1\",\"season\":2,\"episode\":1,\"tvdb_id\":1002,\"name\":\"First chapter\"},"
+      "{\"id\":\"tt9900012:2:2\",\"season\":2,\"episode\":2,\"tvdb_id\":1003,\"name\":\"Second chapter\"}]}}";
+    const char *mapping="{\"kitsu\":990001,\"myanimelist\":303,\"thetvdb\":202,\"thetvdb-season\":2,"
+      "\"imdb\":\"tt9900012\",\"media\":\"TV\"}";
+    nFake=1; addonMeta=0; fakeSoCinemeta=0;
+    fake[0]=(FakeAddon){"Anime","https://anime.test/SEGREDO","org.anime","kitsu:",0};
+    nRotas=0;
+    rota("anime.test/SEGREDO/meta/series/kitsu:990001.json",kitsu);
+    rota("arm.haglund.dev/api/v2/ids?source=kitsu&id=990001",mapping);
+    rota("cinemeta",independent);
+    for(int tv=0;tv<2;tv++) for(int anime=0;anime<2;anime++) {
+      fakeCorrection=tv; fakeAnimeCorrection=anime; limparCacheMeta(); arm_cache_limpar();
+      catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
+      assert(cat_n_episodios(0)==2);
+      const CatEp *ep=cat_episodio(0,1);
+      assert(ep && ep->temporada==1 && ep->episodio==2 && !strcmp(ep->vid,"kitsu:990001:2"));
+      assert(pediu("arm.haglund.dev")==anime);
+      assert(pediu("cinemeta")==anime);
+      assert(ep->displayT==(anime?2:0) && ep->displayE==(anime?2:0) && ep->displayAnime==anime);
+    }
+    // A cached association cannot change the original canonical entry.
+    catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
+    assert(!pediu("arm.haglund.dev") && !pediu("cinemeta") && cat_episodio(0,1)->displayT==2);
+    // Conflict with root TVDB or MAL identity: no comparison, no aliases.
+    nRotas=0;
+    rota("anime.test/SEGREDO/meta/series/kitsu:990001.json",kitsu);
+    rota("arm.haglund.dev/api/v2/ids?source=kitsu&id=990001",
+         "{\"kitsu\":990001,\"myanimelist\":999,\"thetvdb\":202,\"thetvdb-season\":2,\"imdb\":\"tt9900012\"}");
+    rota("cinemeta",independent);
+    limparCacheMeta(); arm_cache_limpar();
+    catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
+    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE);
+    // Never borrow another Kitsu entry's mapping even if IMDb is present.
+    nRotas=0;
+    rota("anime.test/SEGREDO/meta/series/kitsu:990001.json",kitsu);
+    rota("arm.haglund.dev/api/v2/ids?source=kitsu&id=990001",
+         "{\"kitsu\":990002,\"myanimelist\":303,\"thetvdb\":202,\"imdb\":\"tt9900012\"}");
+    rota("cinemeta",independent);
+    limparCacheMeta(); arm_cache_limpar();
+    catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
+    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE);
+    fakeCorrection=fakeAnimeCorrection=0; nFake=nRotas=0; limparCacheMeta(); arm_cache_limpar();
+    puts("ok  independent anime switch, verified ARM TVDB/MAL/IMDb mapping and canonical Kitsu IDs");
+  }
+  // Explicit anime genre: the TV series switch must not make a query and the
+  // anime switch must not activate a normal title. Exercise the IMDb path as well.
+  {
+    const char *anime="{\"meta\":{\"id\":\"tt9900013\",\"type\":\"series\",\"name\":\"Anime fixture\","
+      "\"genres\":[\"Action\",\"Anime\"],\"videos\":["
+      "{\"id\":\"tt9900013:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":1,\"name\":\"A\"},"
+      "{\"id\":\"tt9900013:1:2\",\"season\":1,\"episode\":2,\"tvdb_id\":2,\"name\":\"B\"}]}}";
+    const char *cine="{\"meta\":{\"id\":\"tt9900013\",\"type\":\"series\",\"name\":\"Anime fixture\","
+      "\"videos\":["
+      "{\"id\":\"tt9900013:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":1,\"name\":\"A\"},"
+      "{\"id\":\"tt9900013:2:1\",\"season\":2,\"episode\":1,\"tvdb_id\":2,\"name\":\"B\"}]}}";
+    nFake=addonMeta=0; fakeSoCinemeta=1; nRotas=0;
+    rota("catalog.nuvio.tv",anime); rota("cinemeta",cine);
+    for(int tv=0;tv<2;tv++) for(int an=0;an<2;an++) {
+      fakeCorrection=tv;fakeAnimeCorrection=an;
+      limparCacheMeta();catalogoCom("tt9900013","series","Anime fixture");abrir();
+      assert(pediu("cinemeta")==an && cat_n_episodios(0)==2);
+      assert(cat_episodio(0,1)->displayT==(an?2:0) && cat_episodio(0,1)->displayAnime==an);
+    }
+    fakeCorrection=fakeAnimeCorrection=fakeSoCinemeta=0; nRotas=0;limparCacheMeta();
+    puts("ok  IMDb anime correction is independent of the TV switch");
+  }
+  // Inflated regular list: retain the existing known IMDb topology only
+  // when the independently fetched regular topology corroborates it.
+  {
+    const char *base="{\"meta\":{\"id\":\"tt9900014\",\"type\":\"series\",\"name\":\"Anime fixture\",\"genres\":[\"Anime\"],\"videos\":["
+      "{\"id\":\"tt9900014:1:1\",\"season\":1,\"episode\":1,\"name\":\"A\"},"
+      "{\"id\":\"tt9900014:1:2\",\"season\":1,\"episode\":2,\"name\":\"B\"},"
+      "{\"id\":\"tt9900014:2:1\",\"season\":2,\"episode\":1,\"name\":\"C\"},"
+      "{\"id\":\"tt9900014:2:2\",\"season\":2,\"episode\":2,\"name\":\"D\"}]}}";
+    const char *flat="{\"meta\":{\"id\":\"tt9900014\",\"type\":\"series\",\"name\":\"Anime fixture\","
+      "\"videos\":["
+      "{\"id\":\"tt9900014:1:1\",\"season\":1,\"episode\":1,\"name\":\"E\"},"
+      "{\"id\":\"tt9900014:1:2\",\"season\":1,\"episode\":2,\"name\":\"F\"},"
+      "{\"id\":\"tt9900014:1:3\",\"episode\":3,\"season\":1,\"name\":\"G\"},"
+      "{\"id\":\"tt9900014:1:4\",\"episode\":4,\"season\":1,\"name\":\"H\"},"
+      "{\"id\":\"tt9900014:1:5\",\"episode\":5,\"season\":1,\"name\":\"I\"}]}}";
+    const char *equal="{\"meta\":{\"id\":\"tt9900014\",\"type\":\"series\",\"name\":\"Anime fixture\",\"videos\":["
+      "{\"id\":\"tt9900014:1:1\",\"season\":1,\"episode\":1,\"name\":\"E\"},"
+      "{\"id\":\"tt9900014:1:2\",\"season\":1,\"episode\":2,\"name\":\"F\"},"
+      "{\"id\":\"tt9900014:1:3\",\"season\":1,\"episode\":3,\"name\":\"G\"},"
+      "{\"id\":\"tt9900014:1:4\",\"season\":1,\"episode\":4,\"name\":\"H\"}]}}";
+    // An empty/incompatible Cinemeta comparison must never authorize a drop.
+    nFake=0;addonMeta=1;fakeSoCinemeta=0;fakeMetaExterno=1;fakeIdioma="en-US";
+    addonTipo="/series/";addonResp=flat;
+    for(int anime=0;anime<2;anime++) {
+      fakeCorrection=1;fakeAnimeCorrection=anime;
+      nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",base);
+      limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
+      assert(cat_n_episodios(0)==(anime?4:5) && cat_item(0)->nTemporadas==(anime?2:1));
+    }
+    fakeAnimeCorrection=1;nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",equal);
+    limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
+    assert(cat_n_episodios(0)==5 && cat_item(0)->nTemporadas==1);
+    // Equal-size absolute numbering without proven identity is legitimate.
+    addonResp=equal;nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",base);
+    limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
+    assert(cat_n_episodios(0)==4 && cat_item(0)->nTemporadas==1);
+    fakeCorrection=fakeAnimeCorrection=fakeMetaExterno=0;
+    addonMeta=0;addonResp=NULL;nRotas=0;limparCacheMeta();
+    puts("ok  anime topology protected only with independent corroboration; ordinary absolute order retained");
   }
   puts("episodiosdup: ok");
   return 0;
