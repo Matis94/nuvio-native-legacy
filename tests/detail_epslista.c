@@ -72,19 +72,20 @@ int main(void) {
   aberto = 1; saindo = 0; nivel = 1;
   foco.fileira = SEC_EPISODIOS; foco.coluna = 1;
   for (i = 0; i < N_SECOES; i++) memset(animFoco[i], 0, sizeof animFoco[i]);
+  detail_ep_focus_reset(&epFocus);
   detail_atualizar(1.0f / 60.0f, 1000);
-  { float f1 = animFoco[SEC_EPISODIOS][1];
+  { float f1 = epFocus.value[1];
     assert(f1 > 0.0f && f1 < 1.0f && "a mola atravessa valores intermediarios");
-    assert(animFoco[SEC_EPISODIOS][0] == 0.0f && "unfocused neighbor stays at zero");
+    assert(epFocus.value[0] == 0.0f && "unfocused neighbor stays at zero");
     for (i = 0; i < 120; i++) detail_atualizar(1.0f / 60.0f, 1000 + (i + 1) * 16);
-    assert(animFoco[SEC_EPISODIOS][1] > 0.99f); }
+    assert(epFocus.value[1] > 0.99f); }
 
   // Reduced motion snaps focus directly to its target.
   anim_politica_reduzida = 1;
   foco.coluna = 2;
   detail_atualizar(1.0f / 60.0f, 5000);
-  assert(animFoco[SEC_EPISODIOS][2] == 1.0f);
-  assert(animFoco[SEC_EPISODIOS][1] == 0.0f);
+  assert(epFocus.value[2] == 1.0f);
+  assert(epFocus.value[1] == 0.0f);
   anim_politica_reduzida = 0;
 
   // 4. FOCAR NAO MOVE OS VIZINHOS: as posicoes das colunas sao as mesmas com
