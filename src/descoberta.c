@@ -8331,26 +8331,22 @@ static int epCorrectionSeasonShape(const char *body) {
 
 static int epCorrectionIdentityMatch(const CatEp *a, const CatEp *b) {
   if (a->tvdbEp>0 && b->tvdbEp>0) return a->tvdbEp==b->tvdbEp;
-  if (nomeEpisodioReserva(a->nome,a->episodio) ||
-      nomeEpisodioReserva(b->nome,b->episodio)) return 0;
-  return epcorr_match(a,b);
+  if (!epcorr_match(a,b)) return 0;
+  return !nomeEpisodioReserva(a->nome,a->episodio) &&
+         !nomeEpisodioReserva(b->nome,b->episodio);
 }
 
-// A metadata addon can return more entries by using absolute numbering in
-// one season. Keep the trusted, substantially complete multi-season list
-// instead of replacing its canonical pairs. Only use the independent probe
-// as a fallback for this incomplete comparison; complete equal-size alternate
-// numbering is still handled by the existing presentation-alias logic.
+// TV series only: protect a verified regular multi-season list. Anime
+// numbering belongs to the selected metadata provider and is never replaced.
 static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
                                const char *flat, const char *reference,
                                int item, const char *title, TempsPub *tp,
                                int preferText) {
-  if (!p || !p->attempted || !epCorrectionEnabled(p) || !idbase_e_imdb(series) ||
+  if (!p || p->anime || !p->attempted || !epCorrectionEnabled(p) || !idbase_e_imdb(series) ||
       epCorrectionSeasonShape(flat) != 1) return 0;
   int nfRaw=0, nrRaw=0, nf=metaContarEpisodios(flat,&nfRaw), nr=0;
   if (nf < 2 || nf > VIDEOS_MAX || nfRaw != nf) return 0;
   if (epCorrectionSeasonShape(reference) != 2) {
-    if (p->anime) return 0;
     if (!p || (!p->running && !p->corpo)) return 0;
     epCorrectionJoin(p);
     reference=p->corpo;
@@ -8365,55 +8361,6 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
   if (!a || !b) goto done;
   if (parsearEpisodios(reference,a,nr)!=nr || parsearEpisodios(flat,b,nf)!=nf ||
       !epcorr_protects_seasons(a,nr,b,nf)) goto done;
-  if (p->anime) {
-    // Absolute anime numbering is valid. Replace an inflated candidate only
-    // when the pre-existing multi-season baseline corroborates the
-    // independent Cinemeta partition, including a slightly shorter baseline.
-    epCorrectionJoin(p);
-    if (epPedidoSaiu() || !descSessaoAtual() || !epCorrectionEnabled(p) || !p->corpo ||
-        epCorrectionSeasonShape(p->corpo)!=2) goto done;
-    int rreg=0,freg=0;
-    for(int i=0;i<nr;i++) rreg+=a[i].temporada>0;
-    for(int i=0;i<nf;i++) freg+=b[i].temporada>0;
-    // Equal regular counts can be a perfectly legitimate absolute order:
-    // only a verified alias may change that presentation.
-    if(freg<=rreg) goto done;
-    int raw=0,nc=metaContarEpisodios(p->corpo,&raw);
-    if (nc<2 || nc>VIDEOS_MAX || raw!=nc) goto done;
-    CatEp *verify=malloc((size_t)nc*sizeof *verify);
-    if (!verify) goto done;
-    if(parsearEpisodios(p->corpo,verify,nc)!=nc ||
-       !epcorr_protects_seasons(verify,nc,b,nf)) { free(verify); goto done; }
-    int i=0,j=0;
-    // Specials have provider-specific cataloguing; compare regular topology.
-    while(i<nr && a[i].temporada==0) i++;
-    while(j<nc && verify[j].temporada==0) j++;
-    int creg=nc-j;
-    // A legitimate absolute order with equal/greater reference coverage
-    // is presentation-only, not a reason to discard the chosen list.
-    if(freg<=creg) { free(verify); goto done; }
-    int agrees=1;
-    for(;agrees && i<nr && j<nc;i++,j++)
-      if (!epcorr_pair(a+i,verify+j) ||
-          (a[i].tvdbEp>0 && verify[j].tvdbEp>0 && a[i].tvdbEp!=verify[j].tvdbEp)) agrees=0;
-    agrees &= i==nr && j==nc;
-    if (!agrees && epcorr_anime_corroborates(a,nr,verify,nc)) {
-      // The independently fetched IMDb/Cinemeta list is more complete and
-      // both references corroborate a multi-season presentation. Publish its
-      // own original identities/pairs, never infer episode offsets or merge
-      // by numeric S/E. This is NOT a reason to expand a standalone Kitsu ID.
-      printf("[desc] anime episode correction: fuller Cinemeta topology (%d vs %d regular episodes; inflated candidate=%d)\n",
-             creg,rreg,freg);
-      free(a); a=verify; nr=nc; reference=p->corpo; verify=NULL;
-      agrees=1;
-    }
-    free(verify);
-    if (!agrees) {
-      printf("[desc] anime episode correction: no corroborated multi-season topology (%d baseline, %d Cinemeta, %d candidate)\n",
-             rreg,creg,freg);
-      goto done;
-    }
-  }
   // Do not merge by the numeric pair: e.g. S1E151 need not be the same
   // episode in both lists. Enrich only uniquely identified episodes and
   // preserve every ID, season and episode from the selected reference.
@@ -8441,48 +8388,61 @@ done:
   return ok;
 }
 
-// Anime correction can change the display partition only on a complete,
-// ordered, verified match. A Kitsu season entry is never replaced with the
-// entire IMDb series or with another provider's playback/tracking IDs.
+// Anime keeps the selected provider's complete list, season partition,
+// episode numbers, and video IDs. Only uniquely proven episode identities
+// may augment it; Cinemeta/ARM title mappings do not prove an episode offset.
 static int epCorrectionAnimePublish(EpCorrectionProbe *p,const char *base,
                                     int item,const char *title,TempsPub *tp) {
   int rawB=0,rawC=0;
   int nb=metaContarEpisodios(base,&rawB),nc=metaContarEpisodios(p->corpo,&rawC);
-  if (nb<2 || nc<2 || nb>VIDEOS_MAX || nc>VIDEOS_MAX || rawB!=nb || rawC!=nc) return 0;
+  if (nb<1 || nc<1 || nb>VIDEOS_MAX || nc>VIDEOS_MAX || rawB!=nb || rawC!=nc) return 0;
   CatEp *a=malloc((size_t)nb*sizeof *a),*b=malloc((size_t)nc*sizeof *b);
   int *map=malloc((size_t)nb*sizeof *map);
-  int ok=0,moved=0;
+  int ok=0,verified=0;
   if (!a || !b || !map || parsearEpisodios(base,a,nb)!=nb ||
       parsearEpisodios(p->corpo,b,nc)!=nc) goto done;
   if (p->scopeSeason>0) {
-    // ARM maps a standalone anime entry to a season, not an arbitrary
-    // episode offset. Do not infer which part/cour it means by length.
     int w=0;
     for(int i=0;i<nc;i++) if(b[i].temporada==p->scopeSeason) b[w++]=b[i];
     nc=w;
   }
-  if (nc!=nb) goto done;
-  // Never use generated titles as episode-identity evidence.
-  int verified=1;
   for(int i=0;i<nb;i++) {
-    if (nomeEpisodioReserva(a[i].nome,a[i].episodio) ||
-        nomeEpisodioReserva(b[i].nome,b[i].episodio)) {
-      // A positive equal provider episode ID is the only exception.
-      if (a[i].tvdbEp<=0 || a[i].tvdbEp!=b[i].tvdbEp) { verified=0; break; }
-    }
+    if (epPedidoSaiu() || !descSessaoAtual() || !epCorrectionEnabled(p)) goto done;
+    map[i]=epcorr_unique_match(a,nb,b,nc,i,epCorrectionIdentityMatch);
   }
-  if (!verified) goto done;
-  if (!epcorr_plan(a,nb,b,nc,map,&moved) &&
-      !epcorr_ordered_batches(a,b,nb,map,&moved)) goto done;
-  if (!moved || !epcorr_alias(a,b,nb,map) ||
-      !epCorrectionEnabled(p) || epPedidoSaiu() || !descSessaoAtual()) goto done;
-  for(int i=0;i<nb;i++) a[i].displayAnime=1;
-  printf("[desc] anime episode correction: %d verified display aliases; provider IDs preserved\n",nb);
+  for(int i=0;i<nb;i++) {
+    int j=map[i];
+    if(j<0) continue;
+    // Copy only missing fields. In particular an episode's title, art,
+    // canonical numbering and original ID still come from the selected provider.
+    if (!a[i].tvdbEp && b[j].tvdbEp>0) {
+      int conflict=0;
+      for(int k=0;k<nb;k++) if(k!=i && a[k].tvdbEp==b[j].tvdbEp) { conflict=1; break; }
+      if(!conflict) a[i].tvdbEp=b[j].tvdbEp;
+    }
+    if (!a[i].sinopse[0]) snprintf(a[i].sinopse,sizeof a[i].sinopse,"%s",b[j].sinopse);
+    if (!a[i].thumb[0]) snprintf(a[i].thumb,sizeof a[i].thumb,"%s",b[j].thumb);
+    if (!a[i].duracao[0]) snprintf(a[i].duracao,sizeof a[i].duracao,"%s",b[j].duracao);
+    if (!a[i].data[0]) snprintf(a[i].data,sizeof a[i].data,"%s",b[j].data);
+    if (!a[i].dataIso[0]) snprintf(a[i].dataIso,sizeof a[i].dataIso,"%s",b[j].dataIso);
+    if (!a[i].notaImdb) a[i].notaImdb=b[j].notaImdb;
+    // Require the exact published IMDb video ID for the independently
+    // confirmed title and pair. Never synthesize it from absolute numbering.
+    int t=0,e=0; char ref[64]; idbase_copiar(b[j].vid,ref,sizeof ref);
+    idbase_episodio(b[j].vid,&t,&e);
+    if (a[i].vid[0] && strcmp(a[i].vid,b[j].vid) &&
+        !strcmp(ref,p->cineId) && t==b[j].temporada && e==b[j].episodio && e>0)
+      snprintf(a[i].verifiedCineVid,sizeof a[i].verifiedCineVid,"%s",b[j].vid);
+    verified++;
+  }
+  if (!descSessaoAtual() || epPedidoSaiu() || !epCorrectionEnabled(p)) goto done;
+  printf("[desc] anime episode correction: preserved selected list (%d episodes; %d verified identities)\n",nb,verified);
+  // Even if no match was established, publish the original provider list
+  // without the unverified numeric S/E merge performed by the generic path.
   publicarEpisodiosArray(a,nb,item,title,tp,0,1,0);
   a=NULL; ok=1;
   arte_reserva_episodios(p->id,base);
 done:
-  if(!ok) printf("[desc] anime episode correction: keeping selected list (no complete verified alternate numbering)\n");
   free(a);free(b);free(map);
   return ok;
 }
@@ -8629,8 +8589,13 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     }
   }
   free(melhorFonte);
+  CatItem selectedItem = {0};
+  cat_copiar_item(alvoItem,&selectedItem);
+  int keepAnime = melhorCorpo && melhor > 0 && aplicar && !melhorArq && !melhorDaFonte &&
+                  ajustes_ep_correction_anime && ajustes_ep_correction_anime() &&
+                  epCorrectionClass(&selectedItem,serie,melhorCorpo,corpoCine)==1;
   if (!melhorArq && !melhorDaFonte) {
-    const char *chosen=melhorCorpo && (melhor>nCine || (aplicar && melhor>=nCine)) ? melhorCorpo : corpoCine;
+    const char *chosen=melhorCorpo && (keepAnime || melhor>nCine || (aplicar && melhor>=nCine)) ? melhorCorpo : corpoCine;
     epCorrectionPrepare(probe,serie,chosen,melhorCorpo==chosen ? corpoCine : melhorCorpo,alvoItem);
   }
   if (!melhorCorpo) {
@@ -8648,7 +8613,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     publicarEpisodiosSubstituir(melhorCorpo, alvoItem, titulo, corpoCine,
                                 DESC_MESCLA_ARQUIVOS, tp);
     arte_reserva_episodios(serie, melhorCorpo);
-  } else if (melhor > nCine || (aplicar && melhor >= nCine)) {
+  } else if (keepAnime || melhor > nCine || (aplicar && melhor >= nCine)) {
     if (!melhorDaFonte && epCorrectionProtect(probe, serie, melhorCorpo, corpoCine,
                                              alvoItem, titulo, tp, aplicar)) {
       free(melhorCorpo); return aplicar;
@@ -8660,7 +8625,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
            titulo, melhorNome, melhor, nCine);
     fflush(stdout);
     publicarEpisodiosSubstituir(melhorCorpo, alvoItem, titulo,
-                                corpoCine,
+                                (keepAnime || (probe && probe->anime && epCorrectionEnabled(probe))) ? NULL : corpoCine,
                                 DESC_MESCLA_VAZIOS, tp);
     arte_reserva_episodios(serie, melhorCorpo);
     usouTexto = aplicar;
@@ -9243,10 +9208,16 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   // complemento quando havia outro addon no meio.
   for (i = 0; mesmoId && i < mf->n && outro < 0; i++)
     if (i != fonte && nEp[i] > 0 && mf->cine[i]) outro = i;
+  CatItem selectedItem = {0};
+  cat_copiar_item(alvoItem,&selectedItem);
+  int keepAnime = ajustes_ep_correction_anime && ajustes_ep_correction_anime() &&
+                  !arq[fonte] && !mf->stream[fonte] &&
+                  epCorrectionClass(&selectedItem,serie,mf->corpo[fonte],
+                                    outro>=0 ? mf->corpo[outro] : NULL)==1;
   // Uma lista real menor do addon conserva os pares do Cinemeta e aplica
   // o texto localizado, como episodiosDoAddon.
   int modo = arq[fonte] ? DESC_MESCLA_ARQUIVOS : DESC_MESCLA_VAZIOS;
-  if (outro >= 0 && !arq[fonte] && nEp[outro] > nEp[fonte]) {
+  if (!keepAnime && outro >= 0 && !arq[fonte] && nEp[outro] > nEp[fonte]) {
     int addon = fonte; fonte = outro; outro = addon;
     modo = DESC_MESCLA_TEXTO;
   }
@@ -9261,7 +9232,7 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   if (!epCorrectionPublish(probe, mf->corpo[fonte], alvoItem, titulo, tp,
                            arq[fonte] || mf->stream[fonte])) {
     publicarEpisodiosSubstituir(mf->corpo[fonte], alvoItem, titulo,
-                                outro >= 0 ? mf->corpo[outro] : NULL,
+                                keepAnime ? NULL : (outro >= 0 ? mf->corpo[outro] : NULL),
                                 modo, tp);
     arte_reserva_episodios(serie, mf->corpo[fonte]);
   }

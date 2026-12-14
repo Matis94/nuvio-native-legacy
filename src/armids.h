@@ -10,14 +10,10 @@
 // SO ANIME: o ARM nao conhece outra coisa. Um "tt" que nao e anime volta [] e
 // nada muda.
 //
-// TEMPORADA E EPISODIO. Uma entrada de anime e UMA temporada, ou parte dela. O
-// episodio so atravessa entre "kitsu:X:E" e "tt:T:E" quando a temporada T tem
-// UMA entrada so no ARM (entao o desfase e zero). Medido em 22/10/2026:
-//   Attack on Titan tt2560140: T1, T2 uma entrada cada -> traduz; T3 e T4 tem
-//     parte I e parte II (e um especial na T4) -> nao traduz;
-//   Mushoku Tensei tt13293588: T1 em duas partes -> nao traduz;
-//   One Piece / Naruto: entrada sem temporada -> nao traduz.
-// Nunca se pede um episodio errado; no pior caso nao se pede nada a mais.
+// For series, ARM proves an anime entry, not a cross-provider episode
+// offset. Its entry-local number may be reused for other IDs of that exact
+// anime entry. Crossing between IMDb S/E and native anime episode numbers
+// requires a verified individual metadata pair (catalogo.c/addons.c).
 //
 // So funcoes estaticas no cabecalho, como idbase.h: quem precisa nao linka mais
 // um modulo (os testes compilam pedacos do app). Cada arquivo que inclui tem o
@@ -95,6 +91,13 @@ static inline int arm_id_conhecido(const char *id) {
 #define ARM_CACHE_N 32
 static struct { char chave[96]; char *corpo; time_t quando; int falha; } armCache[ARM_CACHE_N];
 static pthread_mutex_t armCacheTrava = PTHREAD_MUTEX_INITIALIZER;
+// A cancelled foreground lookup is not a failed mapping: do not cache
+// the transport abort as a ten-minute negative entry.
+static _Thread_local const int *armStop;
+static inline void arm_cancelamento_fio(const int *stop) { armStop=stop; }
+static inline int arm_cancelado(void) {
+  return armStop && __atomic_load_n(armStop,__ATOMIC_ACQUIRE);
+}
 
 // Testes: esquece tudo.
 static inline void arm_cache_limpar(void) {
@@ -110,6 +113,7 @@ static inline char *armBaixarPrazo(const char *chave, const char *url, int prazo
   int i, vaga = 0, st = 0;
   time_t agora = time(NULL);
   char *c;
+  if (arm_cancelado()) return NULL;
   pthread_mutex_lock(&armCacheTrava);
   for (i = 0; i < ARM_CACHE_N; i++) {
     if (!armCache[i].chave[0] || strcmp(armCache[i].chave, chave)) continue;
@@ -122,6 +126,7 @@ static inline char *armBaixarPrazo(const char *chave, const char *url, int prazo
   }
   pthread_mutex_unlock(&armCacheTrava);
   c = rede_baixar_st(url, prazo, NULL, &st);
+  if (arm_cancelado()) { free(c); return NULL; }
   if (c && st >= 400) { free(c); c = NULL; }
   pthread_mutex_lock(&armCacheTrava);
   for (i = 0; i < ARM_CACHE_N; i++) {
@@ -284,15 +289,6 @@ static inline int arm_episode_ref(const char *id, ArmIds *fora) {
   return 1;
 }
 
-// Quantas entradas de anime (nao filme) a temporada `t` do IMDb `tt` tem.
-static inline int armEntradasNaTemporada(const char *tt, int t) {
-  ArmIds lixo;
-  char *c = armCorpo(tt, NULL);
-  int n = c ? armDaLista(c, 0, t, &lixo) : 0;
-  free(c);
-  return n;
-}
-
 // IDS PARA AS FONTES: o mesmo filme/episodio de `id` em outros espacos de ids,
 // ja no formato do /stream ("tt9335498:1:5", "kitsu:41370:5", "mal:38000:5",
 // "kitsu:44388" para filme). `tipo` "movie"/"series". Ate `max` em `alt`;
@@ -314,6 +310,13 @@ static inline int arm_ids_stream(const char *id, const char *tipo, char (*alt)[A
     // ninguem; nao se traduz.
     if (!filme && t >= 0) return 0;
     if (!arm_consultar(base, tipo, &a)) return 0;
+    const char *num=base, *source=NULL;
+    if (armEntrada(&num,&source)==ARM_IDS && source) {
+      int col=-1; char *end=NULL;
+      for(int i=0;i<ARM_COLS;i++) if(!strcmp(source,armCampo(i))) { col=i; break; }
+      unsigned long requested=strtoul(num,&end,10);
+      if(col<0 || !requested || !end || *end || a.id[col]!=requested) return 0;
+    }
     for (k = 0; k < ARM_COLS && n < max; k++) {
       char s[ARM_ALT_TAM];
       if (!a.id[k]) continue;
@@ -322,14 +325,11 @@ static inline int arm_ids_stream(const char *id, const char *tipo, char (*alt)[A
       if (!strncmp(s, base, strlen(base)) && (s[strlen(base)] == 0 || s[strlen(base)] == ':')) continue;
       snprintf(alt[n++], ARM_ALT_TAM, "%s", s);
     }
-    if (a.imdb[0] && n < max) {
-      if (filme) snprintf(alt[n++], ARM_ALT_TAM, "%s", a.imdb);
-      else if (a.temporada > 0 && armEntradasNaTemporada(a.imdb, a.temporada) == 1)
-        snprintf(alt[n++], ARM_ALT_TAM, "%s:%d:%d", a.imdb, a.temporada, e);
-    }
+    if (filme && a.imdb[0] && n < max)
+      snprintf(alt[n++], ARM_ALT_TAM, "%s", a.imdb);
     return n;
   }
-  if (idbase_e_imdb(base)) {
+  if (filme && idbase_e_imdb(base)) {
     char *c = armCorpo(base, NULL);
     int achadas;
     if (!c) return 0;
