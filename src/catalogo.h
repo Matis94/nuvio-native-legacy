@@ -206,6 +206,9 @@ typedef struct {
   // Optional presentation only. Canonical T/E and vid never change.
   int  displayT, displayE; // displayE > 0 means a verified alias
   int  displayAnime; // alias belongs to the independent anime setting
+  // Exact independent IMDb video ID proved for this native anime episode.
+  // Never used as the display, tracking or primary playback identity.
+  char verifiedCineVid[64];
 } CatEp;
 
 // Le <dir>/catalogo.txt. Devolve quantos itens carregou (0 = nenhum, e quem
@@ -593,6 +596,8 @@ int           cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned ta
 // Exact-identity lookups are accepted only after the final episode list has
 // replaced any provisional early list. Conflicting assignments return 0.
 int           cat_episodios_finais(int indiceItem, const char *id);
+// Alternate source-search identity, only from verified current catalog pairs.
+int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam);
 int           cat_episodio_tvdb(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_tvdb_qualquer(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_existe_final(int indiceItem, const char *id, int t, int e);

@@ -28,6 +28,17 @@ void ondever_pedir(const char *id, int series, long tmdb) {
 int dados_gravar_leve(const char *nome, const char *conteudo) { (void)nome; (void)conteudo; return 1; }
 void sync_sujar_addons(const char *url) { (void)url; }
 
+// Independent episode evidence for the fixture's exact pair, not ARM's
+// title-only season mapping. Other episode numbers remain unverified.
+static int verifiedAnimeFixture = 1;
+int ajustes_ep_correction_anime(void) { return verifiedAnimeFixture; }
+int cat_episodio_alias_fonte(const char *id, char *out, unsigned tam) {
+  if (!verifiedAnimeFixture) return 0;
+  const char *other = !strcmp(id,"kitsu:7442:5") ? "tt2560140:1:5" :
+                      !strcmp(id,"tt2560140:1:5") ? "kitsu:7442:5" : NULL;
+  if (!other || strlen(other)>=tam) return 0;
+  snprintf(out,tam,"%s",other); return 1;
+}
 // ---------------------------------------------------------------- duble
 //
 // A BUSCA DE FONTES DE VERDADE (addons_buscar -> fio -> addons_estado), com a

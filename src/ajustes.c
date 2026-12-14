@@ -39,6 +39,7 @@
 #include "memlog.h"
 #include "descoberta.h"
 extern void desc_episodios_invalidar(void) NV_PERFIL_OPCIONAL;
+extern void fontecache_vod_limpar(void) NV_PERFIL_OPCIONAL;
 #include "extras.h"
 #include "notasfontes.h"
 #include "fileiras.h"
@@ -8459,7 +8460,7 @@ static const char *ajudaOpcaoBase(int op) {
       return "Mostra o botão de trailer na tela do título, quando existe um trailer conhecido.";
 #endif
     case AJ_EP_CORRECTION: return "Compara metadados de séries de TV de add-ons como o AIOMetadata (TVDB, TMDB ou TVMaze) com o Cinemeta. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando listas de episódios mais completas e o progresso de reprodução.";
-    case AJ_EP_CORRECTION_ANIME: return "Compara metadados de anime do AIOMetadata (por exemplo, Kitsu) com o Cinemeta usando os mapeamentos de identidade do ARM, incluindo IDs do TVDB, MyAnimeList e AniList. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando o progresso de reprodução.";
+    case AJ_EP_CORRECTION_ANIME: return "Compara metadados de anime do AIOMetadata (por exemplo, Kitsu) com o Cinemeta usando os mapeamentos de identidade do ARM, incluindo IDs do TVDB, MyAnimeList e AniList. Mantém a numeração de temporadas e episódios do provedor escolhido e o progresso de reprodução, usando apenas correspondências verificadas para buscar fontes.";
     case AJ_DET_SO_CINEMETA: return "Desligado (padrão): a ficha do título vem primeiro do add-on em cujo catálogo ele apareceu, com episódios e ids próprios (Kitsu, Xperience, AIOMetadata…), e o catálogo do Nuvio completa o que faltar (o Cinemeta só entra se o catálogo do Nuvio falhar). Ligado: só o catálogo do Nuvio, sem os add-ons.";
     case AJ_DET_META_EXT: return "Prefere a ficha do addon de metadados à do Cinemeta. Útil quando o seu addon tem sinopse e elenco melhores.";
     case AJ_DET_DATA_CHEIA: return "Escreve a data de estreia por extenso em vez de só o ano.";
@@ -10326,6 +10327,7 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) aplicarIdioma(op);
   if (op == AJ_IDIOMA) { idiomaEscolhido(); desc_repetir(); }
   if ((op == AJ_EP_CORRECTION || op == AJ_EP_CORRECTION_ANIME) && desc_episodios_invalidar) desc_episodios_invalidar();
+  if (op == AJ_EP_CORRECTION_ANIME && fontecache_vod_limpar) fontecache_vod_limpar();
   if (op == AJ_TAMANHO_UI) gfx_escala_ui_definir(ajustes_tamanho_ui());
   if (op == AJ_ESCALA_TEXTO) gfx_escala_txt_definir(ajustes_escala_texto());
   if (op == AJ_INTERFACE_MODO) {

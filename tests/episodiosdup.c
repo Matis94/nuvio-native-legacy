@@ -1426,11 +1426,19 @@ int main(void) {
       assert(ep && ep->temporada==1 && ep->episodio==2 && !strcmp(ep->vid,"kitsu:990001:2"));
       assert(pediu("arm.haglund.dev")==anime);
       assert(pediu("cinemeta")==anime);
-      assert(ep->displayT==(anime?2:0) && ep->displayE==(anime?2:0) && ep->displayAnime==anime);
+      assert(!ep->displayT && !ep->displayE && !ep->displayAnime);
+      assert(anime ? !strcmp(ep->verifiedCineVid,"tt9900012:2:2") : !ep->verifiedCineVid[0]);
+      char alias[64];
+      assert(cat_episodio_alias_fonte(ep->vid,alias,sizeof alias)==anime);
+      if(anime) {
+        assert(!strcmp(alias,"tt9900012:2:2"));
+        assert(cat_episodio_alias_fonte("tt9900012:2:2",alias,sizeof alias));
+        assert(!strcmp(alias,"kitsu:990001:2"));
+      }
     }
     // A cached association cannot change the original canonical entry.
     catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
-    assert(!pediu("arm.haglund.dev") && !pediu("cinemeta") && cat_episodio(0,1)->displayT==2);
+    assert(!pediu("arm.haglund.dev") && !pediu("cinemeta") && !cat_episodio(0,1)->displayT && !strcmp(cat_episodio(0,1)->verifiedCineVid,"tt9900012:2:2"));
     // Conflict with root TVDB or MAL identity: no comparison, no aliases.
     nRotas=0;
     rota("anime.test/SEGREDO/meta/series/kitsu:990001.json",kitsu);
@@ -1439,7 +1447,7 @@ int main(void) {
     rota("cinemeta",independent);
     limparCacheMeta(); arm_cache_limpar();
     catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
-    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE);
+    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE && !cat_episodio(0,1)->verifiedCineVid[0]);
     // Never borrow another Kitsu entry's mapping even if IMDb is present.
     nRotas=0;
     rota("anime.test/SEGREDO/meta/series/kitsu:990001.json",kitsu);
@@ -1448,7 +1456,7 @@ int main(void) {
     rota("cinemeta",independent);
     limparCacheMeta(); arm_cache_limpar();
     catalogoDe("kitsu:990001","series","Anime fixture","org.anime"); abrir();
-    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE);
+    assert(!pediu("cinemeta") && cat_n_episodios(0)==2 && !cat_episodio(0,1)->displayE && !cat_episodio(0,1)->verifiedCineVid[0]);
     fakeCorrection=fakeAnimeCorrection=0; nFake=nRotas=0; limparCacheMeta(); arm_cache_limpar();
     puts("ok  independent anime switch, verified ARM TVDB/MAL/IMDb mapping and canonical Kitsu IDs");
   }
@@ -1469,13 +1477,14 @@ int main(void) {
       fakeCorrection=tv;fakeAnimeCorrection=an;
       limparCacheMeta();catalogoCom("tt9900013","series","Anime fixture");abrir();
       assert(pediu("cinemeta")==an && cat_n_episodios(0)==2);
-      assert(cat_episodio(0,1)->displayT==(an?2:0) && cat_episodio(0,1)->displayAnime==an);
+      assert(!cat_episodio(0,1)->displayT && cat_episodio(0,1)->temporada==1 && !cat_episodio(0,1)->displayAnime);
+      assert(an ? !strcmp(cat_episodio(0,1)->verifiedCineVid,"tt9900013:2:1") : !cat_episodio(0,1)->verifiedCineVid[0]);
     }
     fakeCorrection=fakeAnimeCorrection=fakeSoCinemeta=0; nRotas=0;limparCacheMeta();
     puts("ok  IMDb anime correction is independent of the TV switch");
   }
-  // Inflated regular list: retain the existing known IMDb topology only
-  // when the independently fetched regular topology corroborates it.
+  // An anime provider's own topology stays intact even when independent
+  // multi-season references have fewer episodes.
   {
     const char *base="{\"meta\":{\"id\":\"tt9900014\",\"type\":\"series\",\"name\":\"Anime fixture\",\"genres\":[\"Anime\"],\"videos\":["
       "{\"id\":\"tt9900014:1:1\",\"season\":1,\"episode\":1,\"name\":\"A\"},"
@@ -1501,8 +1510,15 @@ int main(void) {
       fakeCorrection=1;fakeAnimeCorrection=anime;
       nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",base);
       limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
-      assert(cat_n_episodios(0)==(anime?4:5) && cat_item(0)->nTemporadas==(anime?2:1));
+      assert(cat_n_episodios(0)==5 && cat_item(0)->nTemporadas==1);
     }
+    const char *shorter="{\"meta\":{\"id\":\"tt9900014\",\"type\":\"series\",\"name\":\"Anime fixture\",\"genres\":[\"Anime\"],\"videos\":["
+      "{\"id\":\"tt9900014:1:1\",\"season\":1,\"episode\":1,\"name\":\"A\"},"
+      "{\"id\":\"tt9900014:1:2\",\"season\":1,\"episode\":2,\"name\":\"B\"}]}}";
+    fakeAnimeCorrection=1;addonResp=shorter;nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",base);
+    limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
+    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1);
+    addonResp=flat;
     fakeAnimeCorrection=1;nRotas=0;rota("catalog.nuvio.tv",base);rota("cinemeta",equal);
     limparCacheMeta();catalogoCom("tt9900014","series","Anime fixture");abrir();
     assert(cat_n_episodios(0)==5 && cat_item(0)->nTemporadas==1);
@@ -1512,13 +1528,13 @@ int main(void) {
     assert(cat_n_episodios(0)==4 && cat_item(0)->nTemporadas==1);
     fakeCorrection=fakeAnimeCorrection=fakeMetaExterno=0;
     addonMeta=0;addonResp=NULL;nRotas=0;limparCacheMeta();
-    puts("ok  anime topology protected only with independent corroboration; ordinary absolute order retained");
+    puts("ok  anime preserves preferred provider topology with correction on and off");
   }
   // Reproduce the large-list failure: the ordinary Nuvio baseline is 58
   // episodes short, independent IMDb metadata has 23 seasons / 1180, and
   // the competing anime addon returns 1421 entries in one season. The
-  // correction must use the fuller, corroborated reference, not either cap
-  // the title at 240 UI cards or replace it with the incomplete baseline.
+  // correction must retain the selected list and not replace it with either
+  // differently partitioned reference.
   {
     const size_t cap=1u<<20;
     char *baseline=malloc(cap),*full=malloc(cap),*flat=malloc(cap);
@@ -1555,16 +1571,15 @@ int main(void) {
       if(via) catalogoDe("tt9900015","series","Anime fixture","org.meta");
       else catalogoCom("tt9900015","series","Anime fixture");
       abrir();
-      assert(cat_n_episodios(0)==(enabled?1180:1421));
-      assert(cat_item(0)->nTemporadas==(enabled?23:1));
+      assert(cat_n_episodios(0)==1421);
+      assert(cat_item(0)->nTemporadas==1);
       const CatEp *last=cat_episodio(0,cat_n_episodios(0)-1);
-      assert(last && (enabled?last->temporada==23 && last->episodio==58 && !strcmp(last->vid,"tt9900015:23:58"):
-                                 last->temporada==1 && last->episodio==1421 && !strcmp(last->vid,"kitsu:990004:1421")));
+      assert(last && last->temporada==1 && last->episodio==1421 && !strcmp(last->vid,"kitsu:990004:1421") && !last->verifiedCineVid[0]);
     }
     fakeCorrection=fakeAnimeCorrection=fakeMetaExterno=0;nFake=addonMeta=nRotas=0;addonResp=NULL;
     limparCacheMeta();arm_cache_limpar();
     free(baseline);free(full);free(flat);
-    puts("ok  partial baseline 1122, fuller independent 1180 / 23 seasons, flattened 1421 in both resolvers");
+    puts("ok  1421 canonical anime episodes preserved in both resolvers, regardless of reference size");
   }
   puts("episodiosdup: ok");
   return 0;

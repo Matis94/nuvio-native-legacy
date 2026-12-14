@@ -19,9 +19,11 @@ int main(int argc, char **argv) {
     char alt[ARM_COLS + 1][ARM_ALT_TAM];
     assert(streamIdsExtras(&c, &a, 1, alt) == 1);
     assert(!strcmp(alt[0], "mal:16498:5"));
-    c.id = "tt2560140:1:5"; arm.feito = 0;
-    assert(streamIdsExtras(&c, &a, 0, alt) == 2);
-    assert(strcmp(alt[0], alt[1]));
+    c.id = "tt2560140:1:5"; arm.feito = arm.n = 0;
+    assert(streamIdsExtras(&c, &a, 0, alt) == 1);
+    assert(!strcmp(alt[0],"kitsu:7442:5"));
+    verifiedAnimeFixture=0; arm.feito=arm.n=0;
+    assert(streamIdsExtras(&c,&a,0,alt)==0);
     pthread_mutex_destroy(&arm.trava);
   } else {
     assert(!strcmp(argv[1], "merge"));
@@ -33,6 +35,9 @@ int main(int argc, char **argv) {
     assert(strstr(pedidosAnime, "series/tt2560140:1:5"));
     assert(!strstr(pedidosAnime, "series/kitsu"));
     free(out); out = NULL;
+    verifiedAnimeFixture=0; pedidosAnime[0]=0;
+    assert(addons_consultar("kitsu:7442:5","series","https://anime.test",1,NULL,NULL,&out)==0);
+    assert(!strstr(pedidosAnime,"series/tt2560140:1:5")); free(out); out=NULL;
     pedidosAnime[0] = 0;
     assert(addons_consultar("kitsu:7442:5", "movie", "https://anime.test", 1, NULL, NULL, &out) == 0);
     assert(!pedidosAnime[0]);

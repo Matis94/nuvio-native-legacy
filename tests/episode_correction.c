@@ -94,20 +94,6 @@ static void protect_flat_numbering(void) {
   CatEp sparse[]={ref[1],ref[3]};
   assert(!epcorr_protects_seasons(sparse,2,flat,5));
 }
-static void corroborate_incomplete_anime(void) {
-  CatEp base[8],ref[10],alternate[10];
-  int w=0;
-  for(int t=1;t<=2;t++) for(int e=1;e<=5;e++) {
-    ref[(t-1)*5+e-1]=ep(t,e,0,"2024-01-01","Title");
-    if(e!=3) base[w++]=ref[(t-1)*5+e-1];
-    alternate[(t-1)*5+e-1]=ep(t+3,e,0,"2024-01-01","Title");
-  }
-  assert(w==8 && epcorr_anime_corroborates(base,8,ref,10));
-  assert(!epcorr_anime_corroborates(base,7,ref,10));
-  assert(!epcorr_anime_corroborates(base,8,alternate,10));
-  assert(!epcorr_anime_corroborates(ref,10,base,8));
-  assert(!epcorr_anime_corroborates(base,8,base,8));
-}
 int main(void) {
   int map[4], moved;
   CatEp a[]={ep(1,1,11,"2024-01-01","First"),ep(1,2,12,"2024-01-01","Second")};
@@ -127,7 +113,6 @@ int main(void) {
   assert(!epcorr_plan(a,2,b,3,map,&moved));
   split_numbering();
   protect_flat_numbering();
-  corroborate_incomplete_anime();
   puts("episode_correction: PASS");
   return 0;
 }

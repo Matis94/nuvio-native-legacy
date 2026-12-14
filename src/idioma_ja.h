@@ -1450,7 +1450,7 @@
   T("Como você aparece", "表示名"),
   T("Compacto", "コンパクト"),
   T("Compacto, Normal ou Confortável na página do título.", "作品ページの間隔をコンパクト、標準、ゆったりから選べます。"),
-  T("Compara metadados de anime do AIOMetadata (por exemplo, Kitsu) com o Cinemeta usando os mapeamentos de identidade do ARM, incluindo IDs do TVDB, MyAnimeList e AniList. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando o progresso de reprodução.", "AIOMetadata（Kitsu など）のアニメメタデータを、TVDB、MyAnimeList、AniList などの ID に対応する ARM のマッピングを使って Cinemeta と比較します。確認されたシーズン・エピソード番号の差異を修正し、視聴の進捗を維持します。"),
+  T("Compara metadados de anime do AIOMetadata (por exemplo, Kitsu) com o Cinemeta usando os mapeamentos de identidade do ARM, incluindo IDs do TVDB, MyAnimeList e AniList. Mantém a numeração de temporadas e episódios do provedor escolhido e o progresso de reprodução, usando apenas correspondências verificadas para buscar fontes.", "AIOMetadata（Kitsu など）のアニメメタデータを、TVDB、MyAnimeList、AniList などの ID に対応する ARM のマッピングを使って Cinemeta と比較します。確認済みのエピソード対応をソース検索に使用し、選択したプロバイダーのシーズン・エピソード番号と視聴の進捗を維持します。"),
   T("Compara metadados de séries de TV de add-ons como o AIOMetadata (TVDB, TMDB ou TVMaze) com o Cinemeta. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando listas de episódios mais completas e o progresso de reprodução.", "AIOMetadata（TVDB、TMDB、TVMaze など）といったアドオンのテレビシリーズのメタデータを Cinemeta と比較します。確認されたシーズン・エピソード番号の差異を修正し、より完全なエピソード一覧と視聴の進捗を維持します。"),
   T("Compara uma regex com o nome, a descrição e o add-on de cada fonte, sem diferenciar maiúsculas. Exigir: só toca o que casa. Preferir: o que casa vem primeiro.", "各ソースの名前・説明・アドオンを大文字小文字を区別せず正規表現と照合します。必須: 一致したものだけ再生。優先: 一致したものが先。"),
   T("Comparação", "比較"),

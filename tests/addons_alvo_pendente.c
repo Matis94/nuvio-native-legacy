@@ -31,21 +31,19 @@ int main(void) {
   addons_buscar("tt90000414", "movie");
   assert(stream_n() == 0);
 
-  // Same-target recovery still republishes sources already received.
-  pendId[0] = 0; stream_definir_alvo(alvoId);
-  addons_buscar(alvoId, "movie");
-  assert(stream_n() == 1 && stream_lista_do_alvo(alvoId));
-  assert(!strcmp(stream_item(0)->url, old.url));
-
-  // Asked for Film B, then back to the running Film A: B must not start afterwards under A's stamp.
-  stream_definir_alvo("tt90000414");
-  addons_buscar("tt90000414", "movie");
-  assert(!strcmp(pendId, "tt90000414") && stream_n() == 0);
+  // Returning to the original target cannot revive a cancelled worker:
+  // the latest request starts afresh after the old one is joined.
   stream_definir_alvo(alvoId);
   addons_buscar(alvoId, "movie");
-  assert(!pendId[0] && !pendRenovar && !pendBase[0]);
-  assert(stream_n() == 1 && stream_lista_do_alvo(alvoId));
-  assert(!strcmp(stream_item(0)->url, old.url));
+  assert(buscaRetirada() && !strcmp(pendId, alvoId));
+  assert(stream_n() == 0);
+  // If a worker has never been cancelled, re-entering the same target
+  // can still recover its already published results.
+  __atomic_store_n(&fioCancelado,0,__ATOMIC_RELEASE);
+  pendId[0]=0; pendRenovar=0; pendBase[0]=0;
+  addons_buscar(alvoId,"movie");
+  assert(stream_n()==1 && stream_lista_do_alvo(alvoId));
+  assert(!strcmp(stream_item(0)->url,old.url));
 
   // The personal-server path also queues behind an addon worker.
   stream_definir_alvo("jf:fixture:item");

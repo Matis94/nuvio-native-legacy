@@ -1912,6 +1912,35 @@ int cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam) {
   return 1;
 }
 
+int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam) {
+  char match[64] = "";
+  int ambiguous = 0;
+  if (!out || !tam) return 0;
+  out[0] = 0;
+  if (!vid || !*vid) return 0;
+  catTravar();
+  pthread_mutex_lock(&epTrava);
+  // Inspect only live ranges, not the abandoned blocks in the ring store.
+  for (int i = 0; epIni && epQtd && i < nFaixas && i < n && !ambiguous; i++) {
+    if (epIni[i] < 0 || epQtd[i] <= 0 || epIni[i] > CAT_EP_MAX - epQtd[i]) continue;
+    const CatEp *v = eps + epIni[i];
+    for (int j = 0; j < epQtd[i]; j++) {
+      const char *other = NULL;
+      if (!v[j].vid[0] || !v[j].verifiedCineVid[0]) continue;
+      if (!strcmp(v[j].vid, vid)) other = v[j].verifiedCineVid;
+      else if (!strcmp(v[j].verifiedCineVid, vid)) other = v[j].vid;
+      if (!other || !strcmp(other, vid)) continue;
+      if (match[0] && strcmp(match, other)) { ambiguous = 1; break; }
+      snprintf(match, sizeof match, "%s", other);
+    }
+  }
+  pthread_mutex_unlock(&epTrava);
+  pthread_mutex_unlock(&pubTrava);
+  if (ambiguous || !match[0] || strlen(match) >= tam) return 0;
+  snprintf(out, tam, "%s", match);
+  return 1;
+}
+
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
   size_t a, b;
   if (!id || indice < 0 || indice >= n || !itens || !epIni || !epQtd ||
