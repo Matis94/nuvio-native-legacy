@@ -1554,12 +1554,103 @@ static int64_t plain_mp4_side_available(const DtsEngine *e) {
   int64_t available=e->mp4_side_size-(e->pos-e->mp4_side_start);
   return available>0?available:0;
 }
+/* The extra reserved slot is part of the existing MP4 payload budget. It
+ * shares the normal HTTP workers and never advances the main range cursor.
+ * In split MP4 playback the side block usually holds audio. Renew it in
+ * place rather than switching the main queue to audio and back to video.
+ * Only the adjacent side interval is eligible; arbitrary seeks still use
+ * the existing reset/reposition path. Called with range_lock held. */
+static DtsRangeJob *plain_mp4_queue_side(DtsEngine *e,int demand) {
+  if(e->mp4_side_reserved!=2 || !e->mp4_split_active || e->opening ||
+     !e->mp4_side_cache || e->mp4_side_size<=0 ||
+     e->mp4_side_start>INT64_MAX-e->mp4_side_size ||
+     cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))return NULL;
+  int64_t start=e->mp4_side_start+e->mp4_side_size;
+  if(e->total>=0 && start>=e->total)return NULL;
+  DtsRangeJob *job=&e->ranges[e->range_slots];
+  if(job->state && job->start!=start) {
+    if(job->state==2) {
+      __atomic_store_n(&job->cancel,1,__ATOMIC_RELAXED);
+      if(!demand)return NULL;
+      while(job->state==2 && !cancelled(e) &&
+            !__atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))
+        pthread_cond_wait(&e->range_wake,&e->range_lock);
+      if(job->state==2 || cancelled(e) ||
+         __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))return NULL;
+    }
+    free(job->data);job->data=NULL;job->state=0;
+  }
+  if(!job->state) {
+    job->start=start;
+    job->end=start>INT64_MAX-e->range_bytes?INT64_MAX-1:start+e->range_bytes-1;
+    if(e->total>=0 && job->end>=e->total)job->end=e->total-1;
+    job->count=0;job->total=-1;job->status=0;job->wanted=1;
+    __atomic_store_n(&job->cancel,0,__ATOMIC_RELAXED);
+    __atomic_store_n(&job->urgent,0,__ATOMIC_RELAXED);
+    job->state=1;
+    pthread_cond_broadcast(&e->range_wake);
+  }
+  return job;
+}
+/* Only called by the converter reader (no pending source socket). Return 1
+ * after replacing the side block, 0 for a normal seek/miss, or an AVERROR.
+ * Keep the current main block AND all its queued/ready intervals intact. */
+static int plain_mp4_refill_side(DtsEngine *e) {
+  if(e->mp4_side_reserved!=2 || !e->mp4_split_active || !e->mp4_side_cache ||
+     e->mp4_side_size<=0 || e->mp4_side_start>INT64_MAX-e->mp4_side_size)return 0;
+  int64_t next=e->mp4_side_start+e->mp4_side_size;
+  if(e->pos<next || e->pos-next>=e->range_bytes ||
+     !e->cache || llabs(e->pos-e->cache_start)<2*RANGE_BYTES_DV)return 0;
+  uint64_t begun=clock_ns(CLOCK_MONOTONIC);
+  pthread_mutex_lock(&e->range_lock);
+  DtsRangeJob *job=plain_mp4_queue_side(e,1);
+  if(!job) { pthread_mutex_unlock(&e->range_lock); return 0; }
+  __atomic_store_n(&job->urgent,1,__ATOMIC_RELAXED);
+  while(job->state!=3 && !cancelled(e) && !__atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))
+    pthread_cond_wait(&e->range_wake,&e->range_lock);
+  if(cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) {
+    pthread_mutex_unlock(&e->range_lock);return AVERROR_EXIT;
+  }
+  long count=job->count;
+  int valid=job->data && job->status==206 && count>0 &&
+            count<=RANGE_BYTES_DV && e->pos-job->start<count;
+  if(!valid) {
+    /* A speculative request may have failed or returned a short prefix
+     * which does not cover a seek. Let the normal reader retry at pos. */
+    free(job->data);job->data=NULL;job->state=0;
+    pthread_mutex_unlock(&e->range_lock);return 0;
+  }
+  uint64_t elapsed=clock_ns(CLOCK_MONOTONIC)-begun;
+  e->metrics.range_requests++;
+  e->metrics.range_bytes+=(uint64_t)count;
+  e->metrics.range_blocked_ns+=elapsed;
+  e->metrics.range_wait_ns+=job->elapsed;
+  if(job->elapsed>e->metrics.range_max_wait_ns)e->metrics.range_max_wait_ns=job->elapsed;
+  if(count<job->end-job->start+1 && !(job->total>=0 && count>=job->total-job->start))
+    e->metrics.range_short_reads++;
+  if(job->total>=0)e->total=job->total;
+  free(e->mp4_side_cache);
+  e->mp4_side_cache=job->data;e->mp4_side_start=job->start;e->mp4_side_size=count;
+  job->data=NULL;job->state=0;
+  int64_t ready=0;
+  for(int i=0;i<e->range_slots;i++)if(e->ranges[i].state==3 && e->ranges[i].data)
+    ready+=e->ranges[i].count;
+  printf("[mp4-cache] event=side-refill start=%lld bytes=%ld waitMs=%llu mainReadyBytes=%lld\n",
+    (long long)e->mp4_side_start,count,(unsigned long long)(elapsed/1000000),(long long)ready);
+  fflush(stdout);
+  pthread_mutex_unlock(&e->range_lock);return 1;
+}
 static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
   DtsEngine *e=opaque;
   if (cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) return AVERROR_EXIT;
   if (e->total>=0 && e->pos>=e->total) return AVERROR_EOF;
   if (!e->cache || e->pos<e->cache_start || e->pos-e->cache_start>=e->cache_size) {
     int64_t side=plain_mp4_side_available(e);
+    if(!side && pending_fd<0) {
+      int refreshed=plain_mp4_refill_side(e);
+      if(refreshed<0)return refreshed;
+      if(refreshed)side=plain_mp4_side_available(e);
+    }
     if(side) {
       if(!e->opening && !e->mp4_split_active && e->cache &&
          llabs(e->cache_start-e->mp4_side_start)>=2*RANGE_BYTES_DV) {
@@ -1572,13 +1663,21 @@ static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
       if(e->pos>INT64_MAX-n) return AVERROR(EOVERFLOW);
       memcpy(dst,e->mp4_side_cache+(size_t)(e->pos-e->mp4_side_start),n);
       e->pos+=n;
+      /* Start the next side request before the last quarter is consumed.
+       * The existing lane finishes any active request, then prioritizes it. */
+      if(pending_fd<0 && side-n<=e->mp4_side_size/4 && e->mp4_side_reserved==2) {
+        pthread_mutex_lock(&e->range_lock);
+        plain_mp4_queue_side(e,0);
+        pthread_mutex_unlock(&e->range_lock);
+      }
       return n;
     }
     uint64_t wait_started=clock_ns(CLOCK_MONOTONIC);
     if(!start_ranges(e)) return AVERROR(ENOMEM);
     pthread_mutex_lock(&e->range_lock);
     DtsRangeJob *job=NULL;
-    for(int i=0;i<RANGE_SLOTS_MAX;i++)
+    int slots=e->mp4_side_reserved==2?e->range_slots:RANGE_SLOTS_MAX;
+    for(int i=0;i<slots;i++)
       if(e->ranges[i].state && e->pos>=e->ranges[i].start &&
          e->pos-e->ranges[i].start<(e->ranges[i].state==3?e->ranges[i].count:e->ranges[i].end-e->ranges[i].start+1)) job=&e->ranges[i];
     if(!job) {
@@ -1594,7 +1693,7 @@ static int read_range_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
        * at the exact next byte. Never jump over a short response's tail. */
       clear_ranges(e,"missing");
       pthread_mutex_lock(&e->range_lock); queue_ranges(e);
-      for(int i=0;i<RANGE_SLOTS_MAX;i++)
+      for(int i=0;i<slots;i++)
         if(e->ranges[i].state && e->pos>=e->ranges[i].start &&
          e->pos-e->ranges[i].start<(e->ranges[i].state==3?e->ranges[i].count:e->ranges[i].end-e->ranges[i].start+1)) job=&e->ranges[i];
 #ifdef NV_NATIVE_SEEK_TEST
@@ -1946,6 +2045,11 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
         if(j->start>=b->position)b->ready_bytes+=j->count;
         if(b->split_mp4)b->split_mp4_cached_bytes+=j->count;
       }
+    }
+    if(b->split_mp4 && e->mp4_side_reserved==2) {
+      DtsRangeJob *side=&e->ranges[e->range_slots];
+      if(side->state==3 && side->data && side->count>0)
+        b->split_mp4_cached_bytes+=side->count;
     }
     int64_t next=b->position+b->contiguous_bytes;
     for(int k=0;k<e->range_slots;k++) {
@@ -2787,10 +2891,12 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   e->final_url[0]=0; e->final_cross=0; e->passthrough=0; e->remux=0; e->opening=1;
   e->xs_tries=e->xs_quiet=0; e->sg_first_ms=e->sg_win_ms=e->sg_blocked_ms=e->sg_wait_ms=0;
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
-  /* The MP4 fallback needs two independently reusable byte ranges. Reserve
-   * the second block from the existing queue budget, even with one worker. */
-  e->mp4_side_reserved=e->plain_mp4 && e->range_slots>2;
-  if(e->mp4_side_reserved)e->range_slots-=2;
+  /* MP4 fallback: reserve the side block plus one side refill from the
+   * same payload budget (main cache + main slots + side + refill).
+   * Small nonstandard budgets keep the original two-block behavior. */
+  e->mp4_side_reserved=e->plain_mp4 && e->range_slots>3?2:
+                       e->plain_mp4 && e->range_slots>2?1:0;
+  if(e->mp4_side_reserved)e->range_slots-=1+e->mp4_side_reserved;
   /* Other conversions can use the continuous-request ring. */
   e->conv_stream=!e->plain_mp4 && __atomic_load_n(&g_conversion_stream,__ATOMIC_RELAXED);
   e->dts_off=__atomic_load_n(&g_dts_off,__ATOMIC_RELAXED);
