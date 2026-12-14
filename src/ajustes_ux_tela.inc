@@ -235,7 +235,7 @@ static const Item TELA[] = {
       OPC(AJ_TMDB_FICHA), OPC(AJ_TMDB_DATAS), OPC(AJ_TMDB_ELENCO),
       OPC(AJ_TMDB_PROD), OPC(AJ_TMDB_REDES), OPC(AJ_TMDB_EPS),
       OPC(AJ_TMDB_TRAILERS), OPC(AJ_TMDB_MAIS), OPC(AJ_TMDB_COL), OPC(AJ_TMDB_CW),
-      OPC(AJ_DET_META_EXT), OPC(AJ_DET_SO_CINEMETA),
+      OPC(AJ_EP_CORRECTION), OPC(AJ_DET_META_EXT), OPC(AJ_DET_SO_CINEMETA),
 
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
