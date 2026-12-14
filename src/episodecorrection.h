@@ -55,6 +55,36 @@ static inline int epcorr_protects_seasons(const CatEp *reference, int nr,
          regular*3>=flatRegular*2;
 }
 
+// A partial multi-season baseline may omit released episodes, or even one
+// season. Corroborate its *partition* (not episode identity) against fuller
+// independent metadata for the SAME already-verified IMDb title. Count common
+// season coverage without pairing different provider episode numbers. A
+// completely unrelated/alternate partition must not authorize a replacement.
+static inline int epcorr_anime_corroborates(const CatEp *base,int nb,
+                                          const CatEp *ref,int nr) {
+  int i=0,j=0,common=0,shared=0,regularBase=0,regularRef=0;
+  while(i<nb && base[i].temporada==0) i++;
+  while(j<nr && ref[j].temporada==0) j++;
+  regularBase=nb-i; regularRef=nr-j;
+  // Only the missing-reference-episodes case is relaxed. Equal or shorter
+  // independent lists are handled by the existing exact-agreement rule.
+  if(regularBase<2 || regularRef<=regularBase ||
+     regularBase*5<regularRef*4) return 0;
+  while(i<nb && j<nr) {
+    int bt=base[i].temporada,rt=ref[j].temporada;
+    if(bt<=0 || rt<=0) return 0;
+    if(bt<rt) { while(i<nb && base[i].temporada==bt) i++; continue; }
+    if(rt<bt) { while(j<nr && ref[j].temporada==rt) j++; continue; }
+    int ib=i,jb=j;
+    while(i<nb && base[i].temporada==bt) i++;
+    while(j<nr && ref[j].temporada==rt) j++;
+    int a=i-ib,b=j-jb;
+    common+=a<b?a:b;
+    shared++;
+  }
+  return shared>=2 && common*5>=regularBase*4;
+}
+
 // Match only unique identities in both directions. Numeric pairs and
 // generic placeholders alone must never move metadata between episodes.
 static inline int epcorr_unique_match(const CatEp *a, int na, const CatEp *b, int nb, int i,

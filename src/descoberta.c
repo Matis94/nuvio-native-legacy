@@ -8367,8 +8367,8 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
       !epcorr_protects_seasons(a,nr,b,nf)) goto done;
   if (p->anime) {
     // Absolute anime numbering is valid. Replace an inflated candidate only
-    // when the pre-existing multi-season baseline independently agrees with
-    // Cinemeta on the complete regular topology (not count alone).
+    // when the pre-existing multi-season baseline corroborates the
+    // independent Cinemeta partition, including a slightly shorter baseline.
     epCorrectionJoin(p);
     if (epPedidoSaiu() || !descSessaoAtual() || !epCorrectionEnabled(p) || !p->corpo ||
         epCorrectionSeasonShape(p->corpo)!=2) goto done;
@@ -8382,17 +8382,37 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
     if (nc<2 || nc>VIDEOS_MAX || raw!=nc) goto done;
     CatEp *verify=malloc((size_t)nc*sizeof *verify);
     if (!verify) goto done;
-    int agrees=parsearEpisodios(p->corpo,verify,nc)==nc;
+    if(parsearEpisodios(p->corpo,verify,nc)!=nc ||
+       !epcorr_protects_seasons(verify,nc,b,nf)) { free(verify); goto done; }
     int i=0,j=0;
     // Specials have provider-specific cataloguing; compare regular topology.
     while(i<nr && a[i].temporada==0) i++;
     while(j<nc && verify[j].temporada==0) j++;
+    int creg=nc-j;
+    // A legitimate absolute order with equal/greater reference coverage
+    // is presentation-only, not a reason to discard the chosen list.
+    if(freg<=creg) { free(verify); goto done; }
+    int agrees=1;
     for(;agrees && i<nr && j<nc;i++,j++)
       if (!epcorr_pair(a+i,verify+j) ||
           (a[i].tvdbEp>0 && verify[j].tvdbEp>0 && a[i].tvdbEp!=verify[j].tvdbEp)) agrees=0;
     agrees &= i==nr && j==nc;
+    if (!agrees && epcorr_anime_corroborates(a,nr,verify,nc)) {
+      // The independently fetched IMDb/Cinemeta list is more complete and
+      // both references corroborate a multi-season presentation. Publish its
+      // own original identities/pairs, never infer episode offsets or merge
+      // by numeric S/E. This is NOT a reason to expand a standalone Kitsu ID.
+      printf("[desc] anime episode correction: fuller Cinemeta topology (%d vs %d regular episodes; inflated candidate=%d)\n",
+             creg,rreg,freg);
+      free(a); a=verify; nr=nc; reference=p->corpo; verify=NULL;
+      agrees=1;
+    }
     free(verify);
-    if (!agrees) goto done;
+    if (!agrees) {
+      printf("[desc] anime episode correction: no corroborated multi-season topology (%d baseline, %d Cinemeta, %d candidate)\n",
+             rreg,creg,freg);
+      goto done;
+    }
   }
   // Do not merge by the numeric pair: e.g. S1E151 need not be the same
   // episode in both lists. Enrich only uniquely identified episodes and
