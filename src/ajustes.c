@@ -787,7 +787,8 @@ typedef enum {
   // 0 Always (default), 1 Only if seamless (Media3's own vote), 2 Off. LOCAL, append-only.
   AJ_QUADROS_TAXA,
   AJ_LEG_HDR_DIM,
-  AJ_EP_CORRECTION, // local, opt-in; append-only
+  AJ_EP_CORRECTION, // existing local key, now TV series only
+  AJ_EP_CORRECTION_ANIME, // independent, local, opt-in; append-only
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1998,7 +1999,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Áudio original com a queima", V_TB_AUDIO, 2),     // local: torboxAudioModoLocal
   ESC("Igualar taxa de quadros", V_QUADROS_TAXA, 3),   // local: frameRateMatchLocal (Android)
   ESC("Escurecer legendas em HDR", V_LIGA, 2),
-  ESC("Correção automática de temporadas e episódios", V_LIGA, 2),
+  ESC("Correção de temporadas e episódios (séries)", V_LIGA, 2),
+  ESC("Correção de temporadas e episódios (anime)", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2372,7 +2374,8 @@ static const char *CHAVE[] = {
   "torboxAudioModoLocal",   /* was torboxAudioLocal (4 values, 13-14/11): new key, everyone starts on Passthrough */
   "frameRateMatchLocal",
   "legHdrLocal",
-  "episodeCorrectionLocal",
+  "episodeCorrectionLocal", // preserve existing TV series preference
+  "episodeCorrectionAnimeLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4220,6 +4223,7 @@ int ajustes_desfocar_nao_assistidos(void) { return lig(AJ_DET_BLUR_NAO_VISTOS); 
 int ajustes_botao_trailer(void)       { return lig(AJ_DET_TRAILER); }
 int ajustes_meta_externo(void)        { return lig(AJ_DET_META_EXT); }
 int ajustes_ep_correction(void)      { return lig(AJ_EP_CORRECTION); }
+int ajustes_ep_correction_anime(void) { return lig(AJ_EP_CORRECTION_ANIME); }
 int ajustes_meta_so_cinemeta(void)    { return lig(AJ_DET_SO_CINEMETA); }
 
 int   ajustes_expandir_poster(void)   { return lig(AJ_EXPANDIR); }
@@ -6533,7 +6537,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_JF_LIGADO:
     case AJ_AVANCADAS:      /* so a vista desta TV */
     case AJ_POSTER_PROV:    /* servico e rede desta casa: nao segue a conta */
-    case AJ_EP_CORRECTION:   /* device-local metadata safety option */
+    case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: /* device-local metadata safety options */
     case AJ_DET_SO_CINEMETA: /* o web nao tem esta escolha */
     case AJ_ITENS_FILEIRA:  /* memoria desta TV: 1 GB aguenta menos */
     case AJ_GPU_EFEITOS:    /* a GPU e desta TV */
@@ -6662,7 +6666,7 @@ static int soNaTv(int op) {
     case AJ_INTERFACE_MODO: case AJ_MIC_BUSCA: case AJ_TECLADO_ANDROID:
     case AJ_TUNNELING: case AJ_QUADROS_TAXA: case AJ_HDR_INTERFACE: case AJ_HDR_UI: case AJ_LEG_SYNC_AUTO:
     case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_VIDRO_QUALIDADE:
-    case AJ_EP_CORRECTION: case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA:
+    case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA:
     case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_PRAZO:
     case AJ_ADDONS_PRINCIPAL:
     case AJ_SELOS_PACOTE: case AJ_SELOS_PACOTE_ADD: case AJ_SELOS_PACOTE_REM:
@@ -8454,7 +8458,7 @@ static const char *ajudaOpcaoBase(int op) {
 #else
       return "Mostra o botão de trailer na tela do título, quando existe um trailer conhecido.";
 #endif
-    case AJ_EP_CORRECTION: return "Compara a lista de episódios com o Cinemeta. Corrige apenas diferenças verificadas e preserva a lista quando a numeração de acompanhamento não é segura.";
+    case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: return "Compara a lista de episódios com o Cinemeta. Corrige apenas diferenças verificadas e preserva a lista quando a numeração de acompanhamento não é segura.";
     case AJ_DET_SO_CINEMETA: return "Desligado (padrão): a ficha do título vem primeiro do add-on em cujo catálogo ele apareceu, com episódios e ids próprios (Kitsu, Xperience, AIOMetadata…), e o catálogo do Nuvio completa o que faltar (o Cinemeta só entra se o catálogo do Nuvio falhar). Ligado: só o catálogo do Nuvio, sem os add-ons.";
     case AJ_DET_META_EXT: return "Prefere a ficha do addon de metadados à do Cinemeta. Útil quando o seu addon tem sinopse e elenco melhores.";
     case AJ_DET_DATA_CHEIA: return "Escreve a data de estreia por extenso em vez de só o ano.";
@@ -10320,7 +10324,7 @@ static int definirValorDireto(int op, int novo) {
   }
   if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) aplicarIdioma(op);
   if (op == AJ_IDIOMA) { idiomaEscolhido(); desc_repetir(); }
-  if (op == AJ_EP_CORRECTION && desc_episodios_invalidar) desc_episodios_invalidar();
+  if ((op == AJ_EP_CORRECTION || op == AJ_EP_CORRECTION_ANIME) && desc_episodios_invalidar) desc_episodios_invalidar();
   if (op == AJ_TAMANHO_UI) gfx_escala_ui_definir(ajustes_tamanho_ui());
   if (op == AJ_ESCALA_TEXTO) gfx_escala_txt_definir(ajustes_escala_texto());
   if (op == AJ_INTERFACE_MODO) {
@@ -11478,7 +11482,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_CONTINUAR;
     case AJ_EP_TAMANHO:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
-    case AJ_EP_CORRECTION: case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
+    case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:
     case AJ_DET_TRAILER_SOM:
     case AJ_TRAILER_QUAL: case AJ_TRAILER_ASPECTO: case AJ_TRAILER_FONTE: case AJ_TRAILER_ZOOM_TPK:

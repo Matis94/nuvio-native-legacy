@@ -7,13 +7,16 @@
 // comments and rating APIs still receive the original CatEp.temporada/episodio.
 // Standalone view fixtures need not link the complete settings screen.
 extern int ajustes_ep_correction(void) __attribute__((weak));
-static inline int epview_enabled(void) { return !ajustes_ep_correction || ajustes_ep_correction(); }
-static inline int epview_t(const CatEp *e) { return e->displayE>0 && epview_enabled() ? e->displayT : e->temporada; }
-static inline int epview_e(const CatEp *e) { return e->displayE>0 && epview_enabled() ? e->displayE : e->episodio; }
+extern int ajustes_ep_correction_anime(void) __attribute__((weak));
+static inline int epview_enabled(const CatEp *e) {
+  if (e && e->displayAnime) return ajustes_ep_correction_anime && ajustes_ep_correction_anime();
+  return !ajustes_ep_correction || ajustes_ep_correction();
+}
+static inline int epview_t(const CatEp *e) { return e->displayE>0 && epview_enabled(e) ? e->displayT : e->temporada; }
+static inline int epview_e(const CatEp *e) { return e->displayE>0 && epview_enabled(e) ? e->displayE : e->episodio; }
 static inline int epview_mapped(int idx) {
-  if(!epview_enabled()) return 0;
   const CatEp *e=cat_episodio(idx,0);
-  return e && e->displayE>0;
+  return e && e->displayE>0 && epview_enabled(e);
 }
 static inline int epview_pair(int idx,int *t,int *e) {
   if (!epview_mapped(idx)) return 0;
