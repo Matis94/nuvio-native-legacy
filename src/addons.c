@@ -1291,6 +1291,15 @@ static int pedidoMudou(unsigned geracao) {
   return mudou;
 }
 
+extern int cat_numeracao_fonte(const char *,int *,int *) __attribute__((weak));
+// The id the addons are asked for: the corrected season/episode when the series
+// has one, else `id` itself. The app keeps the canonical id as the target.
+static const char *idNumeracaoFonte(const char *id, char *out, size_t tam) {
+  int t = 0, e = 0;
+  if (!cat_numeracao_fonte || !cat_numeracao_fonte(id, &t, &e)) return id;
+  if ((size_t)snprintf(out, tam, "%.*s:%d:%d", (int)idbase_len(id), id, t, e) >= tam) return id;
+  return out;
+}
 static void episodioPedido(const char *id, int *temporada, int *episodio) {
   // idbase_episodio, e nao o corte no primeiro ':': "kitsu:41370:5" lia
   // temporada 41370 e filtrava toda fonte fora (idbase.h).
@@ -1769,6 +1778,11 @@ static void *buscarLegendas(void *u) {
     B.manter = legManter;
     pthread_mutex_unlock(&legTrava);
     prepararExtras(&B);
+    if (!strcmp(B.tipo, "series")) {
+      char corrigido[sizeof B.id];
+      if (idNumeracaoFonte(B.id, corrigido, sizeof corrigido) == corrigido)
+        snprintf(B.id, sizeof B.id, "%s", corrigido);
+    }
     episodioPedido(B.id, &B.temporada, &B.episodio);
     B.nGrupos = gruposIdioma(B.grupos);
     for (i = 0; i < B.nGrupos; i++) {
@@ -2408,13 +2422,19 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
     snprintf(id, sizeof id, "%s", imdb);
   snprintf(tp, sizeof tp, "%s", serie ? "series" : "movie");
 
+  int numT = 0, numE = 0;
+  if (serie && cat_numeracao_fonte) cat_numeracao_fonte(id, &numT, &numE);
+  static int legNumeracao;
+  int numeracao = numT * 10000 + numE;
   pthread_mutex_lock(&legTrava);
-  if (!strcmp(id, legId) && !strcmp(tp, legTipo) && (fioLegVivo || nLegs > 0)) {
+  if (!strcmp(id, legId) && !strcmp(tp, legTipo) && numeracao == legNumeracao &&
+      (fioLegVivo || nLegs > 0)) {
     pthread_mutex_unlock(&legTrava);
     return;
   }
   snprintf(legId, sizeof legId, "%s", id);
   snprintf(legTipo, sizeof legTipo, "%s", tp);
+  legNumeracao = numeracao;
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = 0;
   nLegs = 0; legVersao++;
@@ -2933,6 +2953,12 @@ static void *fioFontes(void *u) {
       if (consultaCancelada(c)) break;
       if (!nExtra) { c->baldes[meu].respondeu = 1; continue; }
       primario = extra[0]; xi = 1;
+    }
+    char idCorrigido[64];
+    if (ac != 0 && !strcmp(c->tipo, "series")) {
+      primario = idNumeracaoFonte(c->id, idCorrigido, sizeof idCorrigido);
+      if (primario != c->id)
+        printf("[addons] %s: corrected episode numbering %s -> %s\n", origem->nome, c->id, primario);
     }
     IdsExtras ex;
     pthread_t exFio;
@@ -4056,6 +4082,8 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   stream_definir_lista(NULL, 0);
   { int t = 0, e = 0;
     idbase_episodio(alvoId, &t, &e);
+    // Season packs are picked by the numbering the addons were asked for.
+    if (cat_numeracao_fonte) cat_numeracao_fonte(alvoId, &t, &e);
     debrid_definir_episodio(t, e); }
   if (alvoVod()) {
     FontecacheEscopo escopo;

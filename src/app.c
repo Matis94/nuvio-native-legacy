@@ -2585,7 +2585,9 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   }
   // O caminho pronto dispensa addons_buscar, que normalmente atualiza este
   // alvo. Os recuos futuros tambem devem capturar o episodio que abriu.
-  debrid_definir_episodio(t, e);
+  { int ft = t, fe = e;   // numbering the addons used (episode correction)
+    cat_numeracao_fonte(alvo, &ft, &fe);
+    debrid_definir_episodio(ft, fe); }
   // A ordem conserva o progresso do episodio anterior e nao transfere seu
   // percentual para o proximo. O painel precisa apontar o novo episodio.
   if (apontar) cat_apontar_episodio(titulo, t, e);
@@ -6218,6 +6220,22 @@ void app_atualizar(float dt, Uint32 agora) {
       char alvo[64];
       int esperaFoco = 0;
       idDoAlvo(ci, alvo, sizeof alvo);
+      // The episode correction usually lands AFTER the first source search of a
+      // title (the episode list loads in parallel). That list came from the
+      // uncorrected numbering: search again once the corrected pair is known.
+      static int ultimaNumeracao = 0;
+      static int numeracao = 0;
+      { static char numAlvo[64];
+        static unsigned numRev;
+        unsigned rev = cat_versao_episodios();
+        if (rev != numRev || strcmp(numAlvo, alvo)) {
+          int nt = 0, ne = 0;
+          numRev = rev;
+          snprintf(numAlvo, sizeof numAlvo, "%s", alvo);
+          numeracao = cat_numeracao_fonte(alvo, &nt, &ne) ? nt * 10000 + ne : 0;
+        } }
+      int corrigiu = detail_aberto() && !strcmp(alvo, ultimoAlvo) &&
+                     numeracao && numeracao != ultimaNumeracao;
       // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
       // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
       // folha de Fontes aberta ou lista de addons mudada buscam na hora.
@@ -6231,10 +6249,12 @@ void app_atualizar(float dt, Uint32 agora) {
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
       if (!cwEspera && !player_aberto() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
-        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
+          (strcmp(alvo, ultimoAlvo) || corrigiu || (detail_aberto() && ultimaVersao != addons_versao()))) {
+        if (corrigiu) printf("[addons] episode correction arrived: searching sources for %s again\n", alvo);
+        else if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
         snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
         ultimaVersao = addons_versao();
+        ultimaNumeracao = numeracao;
         // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
         // a lista de streams; o pedido de fontes segue logo depois, em paralelo.
         // Episodios do titulo aberto, na temporada onde o dono parou. Sai da
@@ -6246,7 +6266,10 @@ void app_atualizar(float dt, Uint32 agora) {
         // e serie, mesmo quando o catalogo ja trouxe elenco.
         if (!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
             ci->nElenco == 0 || desc_elenco_precisa_pessoas(ci)) desc_episodios(i, 0);
-        { stream_definir_alvo(alvo); origemFontes(ci); addons_buscar(alvo, ci->tipo); }
+        { stream_definir_alvo(alvo); origemFontes(ci);
+          // Renew: a plain request would keep the search already running.
+          if (corrigiu) addons_buscar_renovar(alvo, ci->tipo);
+          else addons_buscar(alvo, ci->tipo); }
         aquecerAoAbrirTitulo();
         // Legendas do OpenSubtitles junto: sao dezenas por titulo e a busca
         // leva segundos. Pedir so quando o dono abre a folha de faixas faria

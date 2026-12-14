@@ -42,7 +42,15 @@ static void progRepublicar(void){sourceN=1;snprintf(listTarget,sizeof listTarget
 static int stream_n(void){return sourceN;}
 static void stream_definir_lista(const Stream *s,int n){(void)s;sourceN=n;if(!n)listTarget[0]=0;}
 static void idbase_episodio(const char *p,int *t,int *e){sscanf(p,"tt%*d:%d:%d",t,e);}
-static void debrid_definir_episodio(int t,int e){(void)t;(void)e;}
+static int debridT,debridE;
+static void debrid_definir_episodio(int t,int e){debridT=t;debridE=e;}
+// Episode correction: `corrected` = the verified display alias has arrived.
+static int corrected;
+static unsigned episodesRevision;
+static unsigned cat_versao_episodios(void){return episodesRevision;}
+static int numeracaoFixture(const char *v,int *t,int *e){if(!corrected||strcmp(v,"tt123:1:1"))return 0;*t=2;*e=1;return 1;}
+// A pointer, like the weak symbol in addons.c: `if (cat_numeracao_fonte)` compiles.
+static int (*cat_numeracao_fonte)(const char *,int *,int *)=numeracaoFixture;
 static int alvoVod(void){return 1;}
 static void addons_capturar_escopo(FontecacheEscopo *e){(void)e;}
 static void fontecache_vod_apagar(const char *a,const char *b,const char *c,FontecacheEscopo *e){(void)a;(void)b;(void)c;(void)e;cacheDrops++;}
@@ -54,6 +62,7 @@ static void dispararBusca(void){__atomic_store_n(&fioCancelado,0,__ATOMIC_RELEAS
 #include "source_refresh_addons.inc"
 
 static void addons_buscar(const char *i,const char *t){buscarPedido(i,t,0);}
+static void addons_buscar_renovar(const char *i,const char *t){buscarPedido(i,t,1);}
 static int player_aberto(void){return 0;}
 static unsigned addonVersion=1;
 static unsigned addons_versao(void){return addonVersion;}
@@ -100,6 +109,15 @@ int main(int argc,char **argv){
    buscarPedido("tt123:1:1","series",0);
    assert(buscaRetirada()&&!strcmp(pendId,"tt123:1:1")&&requests==before);
    puts("PASS: obsolete search is retired; newest queued request wins even when returning to the old target");
+ }
+ if(mode==7){
+   finish();int before=requests;
+   corrected=1;episodesRevision++;ticks+=2000;watch();
+   assert(requests==before+1&&cacheDrops==1&&debridT==2&&debridE==1);
+   assert(!strcmp(alvoId,"tt123:1:1"));   // the app target stays canonical
+   finish();episodesRevision++;ticks+=2000;watch();
+   assert(requests==before+1&&sourceN==1);
+   puts("PASS: a late episode correction searches again once, keeping the canonical target");
  }
  {char id[64];metaReady=0;strcpy(series.imdb,"kitsu:41370");idDoAlvo(&series,id,sizeof id);assert(!strcmp(id,"kitsu:41370"));strcpy(series.tipo,"movie");strcpy(series.imdb,"tt123");idDoAlvo(&series,id,sizeof id);assert(!strcmp(id,"tt123"));}
  printf("mode=%d requests=%d first=%s last=%s cacheInvalidations=%d\n",mode,requests,firstRequest,lastRequest,cacheDrops);

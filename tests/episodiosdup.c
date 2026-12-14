@@ -1338,6 +1338,12 @@ int main(void) {
     assert(cat_n_episodios(0)==4 && cat_episodio(0,2)->displayT==2 && cat_episodio(0,2)->displayE==1);
     assert(cat_episodio(0,2)->temporada==1 && cat_episodio(0,2)->episodio==3);
     assert(!strcmp(cat_episodio(0,2)->vid,"tt9900001:1:3"));
+    // Source searches use the corrected pair; unchanged pairs and opt-out do not.
+    { int t=0,e=0;
+      assert(cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
+      assert(!cat_numeracao_fonte("tt9900001:1:1",&t,&e));
+      assert(!cat_numeracao_fonte("tt9900002:1:3",&t,&e));
+      fakeCorrection=0; assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e)); fakeCorrection=1; }
     // A more complete metadata list retains every genuinely known episode.
     fakeSimkl=0; nRotas=0; rota("catalog.nuvio.tv",extended); rota("cinemeta",base);
     limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();

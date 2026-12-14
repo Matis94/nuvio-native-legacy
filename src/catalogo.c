@@ -1941,6 +1941,37 @@ int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam) {
   return 1;
 }
 
+extern int ajustes_ep_correction(void) __attribute__((weak));
+
+int cat_numeracao_fonte(const char *vid, int *t, int *e) {
+  int ct = 0, ce = 0, dt = 0, de = 0, ambiguous = 0;
+  size_t base;
+  if (!vid || !idbase_e_imdb(vid) || !idbase_tem_episodio(vid)) return 0;
+  if (ajustes_ep_correction && !ajustes_ep_correction()) return 0;
+  idbase_episodio(vid, &ct, &ce);
+  if (ce <= 0) return 0;
+  base = idbase_len(vid);
+  catTravar();
+  pthread_mutex_lock(&epTrava);
+  for (int i = 0; itens && epIni && epQtd && i < nFaixas && i < n && !ambiguous; i++) {
+    if (epIni[i] < 0 || epQtd[i] <= 0 || epIni[i] > CAT_EP_MAX - epQtd[i]) continue;
+    if (idbase_len(itens[i].imdb) != base || strncmp(itens[i].imdb, vid, base)) continue;
+    const CatEp *v = eps + epIni[i];
+    for (int j = 0; j < epQtd[i]; j++) {
+      if (v[j].temporada != ct || v[j].episodio != ce ||
+          v[j].displayAnime || v[j].displayE <= 0) continue;
+      if (de && (dt != v[j].displayT || de != v[j].displayE)) { ambiguous = 1; break; }
+      dt = v[j].displayT; de = v[j].displayE;
+    }
+  }
+  pthread_mutex_unlock(&epTrava);
+  pthread_mutex_unlock(&pubTrava);
+  if (ambiguous || !de || (dt == ct && de == ce)) return 0;
+  if (t) *t = dt;
+  if (e) *e = de;
+  return 1;
+}
+
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
   size_t a, b;
   if (!id || indice < 0 || indice >= n || !itens || !epIni || !epQtd ||
