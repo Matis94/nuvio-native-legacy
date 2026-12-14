@@ -1,5 +1,6 @@
 #include "proximopreparo.h"
 #include "addons.h"
+#include "catalogo.h"
 #include "ajustes.h"
 #include "fonteantecipa.h"
 #include "player.h"
@@ -221,7 +222,9 @@ void proximopreparo_passo(const char *atual) {
     // A metadata pertence ao ator original, mesmo se o novo snapshot for atual.
     if (cancelado(j)) { proximopreparo_cancelar(); return; }
     if (!j->fontes) { liberarProximo(0); return; }
-    stream_preparo_definir_episodio(j->fontes, j->temporada, j->episodio);
+    { int ft = j->temporada, fe = j->episodio;   // corrected pair, for season packs
+      cat_numeracao_fonte(j->alvo, &ft, &fe);
+      stream_preparo_definir_episodio(j->fontes, ft, fe); }
     if (!despachar(j, PP_RESOLVENDO)) { liberarProximo(0); return; }
   } else if (estado == PP_RESOLVIDO) {
     if (!stream_preparo_contexto_atual(j->fontes) || j->resultado < 0) {

@@ -42,5 +42,5 @@ with tempfile.TemporaryDirectory(prefix="nuvio-source-refresh-") as directory:
     binary = str(temp / "test")
     subprocess.run([os.environ.get("CC", "cc"), *flags, "-I" + directory,
                     str(ROOT / "tests/source_refresh_identity.c"), "-o", binary], check=True)
-    for mode in range(7):
+    for mode in range(8):
         subprocess.run([binary, str(mode)], check=True)

@@ -10327,7 +10327,8 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) aplicarIdioma(op);
   if (op == AJ_IDIOMA) { idiomaEscolhido(); desc_repetir(); }
   if ((op == AJ_EP_CORRECTION || op == AJ_EP_CORRECTION_ANIME) && desc_episodios_invalidar) desc_episodios_invalidar();
-  if (op == AJ_EP_CORRECTION_ANIME && fontecache_vod_limpar) fontecache_vod_limpar();
+  if ((op == AJ_EP_CORRECTION || op == AJ_EP_CORRECTION_ANIME) && fontecache_vod_limpar)
+    fontecache_vod_limpar();
   if (op == AJ_TAMANHO_UI) gfx_escala_ui_definir(ajustes_tamanho_ui());
   if (op == AJ_ESCALA_TEXTO) gfx_escala_txt_definir(ajustes_escala_texto());
   if (op == AJ_INTERFACE_MODO) {

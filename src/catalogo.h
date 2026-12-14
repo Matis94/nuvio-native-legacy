@@ -598,6 +598,12 @@ int           cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned ta
 int           cat_episodios_finais(int indiceItem, const char *id);
 // Alternate source-search identity, only from verified current catalog pairs.
 int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam);
+// TV series with "Season and episode correction" on: the Stremio addons
+// ("tt" ids) must be asked for the CORRECTED pair (the one on screen), not the
+// canonical one. Returns 1 and writes it when `vid` ("tt..:T:E") has a verified
+// alias with a different pair; otherwise 0 and leaves t/e alone. Tracking,
+// progress and plugins (TMDB numbering) keep the canonical pair.
+int cat_numeracao_fonte(const char *vid, int *t, int *e);
 int           cat_episodio_tvdb(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_tvdb_qualquer(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_existe_final(int indiceItem, const char *id, int t, int e);
