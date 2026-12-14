@@ -1,6 +1,7 @@
 // O grafico de temporadas da pagina de serie. Ver temporadas_grafico.h.
 #include "temporadas_grafico.h"
 #include "catalogo.h"
+#include "episodeview.h"
 #include "vistoep.h"
 #include "extras.h"
 #include "svdesenho.h"
@@ -160,8 +161,8 @@ void tgraf_frase_amigos(const TgDados *d, char *dst, size_t tam) {
 
 static TgDados dados;
 static int     dIdx = -1;
-static unsigned dCat, dVisto, dAmg;
-static int     dAgT, dAgE, dNEps, dValido;
+static unsigned dCat, dVisto, dAmg, dEp;
+static int     dAgT, dAgE, dNEps, dValido, dMapped;
 static TgEp    epsBuf[1024];
 
 const TgDados *tgraf_dados(int idx) {
@@ -181,24 +182,43 @@ const TgDados *tgraf_dados(int idx) {
   { size_t nb = strlen(dados.imdb);
     mesmo = nb > 0 && !strncmp(dados.imdb, ci->imdb, nb) && (ci->imdb[nb] == 0 || ci->imdb[nb] == ':'); }
   if (dValido && idx == dIdx && mesmo &&
-      dCat == cat_revisao() && dVisto == vistoep_revisao() &&
-      dAmg == amigostitulo_revisao() && dAgT == agT && dAgE == agE && dNEps == n)
+      dCat == cat_revisao() && dEp == cat_versao_episodios() && dVisto == vistoep_revisao() &&
+      dAmg == amigostitulo_revisao() && dMapped == epview_mapped(idx) && dAgT == agT && dAgE == agE && dNEps == n)
     return &dados;
   sabe = vistoep_conhecido(ci->imdb);
   for (i = 0; i < n && k < (int)(sizeof epsBuf / sizeof epsBuf[0]); i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (!e) continue;
-    epsBuf[k].temporada = (short)e->temporada;
-    epsBuf[k].episodio = (short)e->episodio;
+    epsBuf[k].temporada = (short)epview_t(e);
+    epsBuf[k].episodio = (short)epview_e(e);
     epsBuf[k].visto = (signed char)(sabe ? vistoep_estado(ci->imdb, e->temporada, e->episodio) : -1);
     k++;
   }
   temAmg = amigostitulo_obter(ci->imdb, &at);
   snprintf(dados.imdb, sizeof dados.imdb, "%s", ci->imdb);
   { char *dp = strchr(dados.imdb, ':'); if (dp) *dp = 0; }
-  tgraf_montar(&dados, epsBuf, k, sabe, agT, agE, 0, temAmg ? &at : NULL);
-  dIdx = idx; dCat = cat_revisao(); dVisto = vistoep_revisao();
-  dAmg = amigostitulo_revisao(); dAgT = agT; dAgE = agE; dNEps = n; dValido = 1;
+  int dt=agT,de=agE;
+  if(epview_mapped(idx)) {
+    // The next-air pair may not yet exist in the metadata. If so, find the
+    // first canonical episode at or after it; otherwise no listed episode
+    // is future. Friends likewise use the original tracking coordinates.
+    if(agT>0 && agE>0 && !epview_pair(idx,&dt,&de)) {
+      dt=de=0;
+      for(int i=0;i<n;i++) { const CatEp *ep=cat_episodio(idx,i);
+        if(ep && (ep->temporada>agT || (ep->temporada==agT && ep->episodio>=agE))) {
+          dt=epview_t(ep); de=epview_e(ep); break;
+        }
+      }
+    }
+    if(temAmg) for(int i=0;i<at.n;i++) {
+      int t=at.a[i].temporada,e=at.a[i].episodio;
+      if(t>0 && e>0 && !epview_pair(idx,&t,&e)) at.a[i].episodio=0;
+      else { at.a[i].temporada=t; at.a[i].episodio=e; }
+    }
+  }
+  tgraf_montar(&dados, epsBuf, k, sabe, dt, de, 0, temAmg ? &at : NULL);
+  dIdx = idx; dCat = cat_revisao(); dEp=cat_versao_episodios(); dVisto = vistoep_revisao();
+  dAmg = amigostitulo_revisao(); dAgT = agT; dAgE = agE; dNEps = n; dMapped=epview_mapped(idx); dValido = 1;
   printf("[vistoep] %s: grafico mapa_rev=%u sabe=%d vistos=%d/%d agenda=T%dE%d",
          dados.imdb, dVisto, sabe, dados.vistos, dados.exibidos, agT, agE);
   for (i = 0; i < dados.n; i++)

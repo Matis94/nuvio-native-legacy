@@ -124,6 +124,11 @@ jobs:
       - name: Install host test dependencies
         timeout-minutes: 6
         run: bash .github/build/host_deps.sh
+      - name: Episode metadata numbering and tracking regressions
+        timeout-minutes: 5
+        run: |
+          bash tests/episode_correction.sh
+          bash tests/episodiosdup.sh
       - name: Check Trailerio native playback lifecycle
         run: bash tests/trailerio.sh --native
       - name: Experimental HEVC SEI compatibility regressions
@@ -177,7 +182,6 @@ jobs:
           (
             bash tests/player_prefs.sh
             SANITIZE=1 bash tests/app_next_manual.sh
-            bash tests/episodiosdup.sh
             bash tests/episode_identity512.sh
             bash tests/player_scrobble_trailer.sh
             bash tests/player_visto_trailer.sh

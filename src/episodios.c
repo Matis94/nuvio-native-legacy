@@ -3,6 +3,7 @@
 #include "ajustes.h"   /* ajustes_acento: a cor do check da confirmacao */
 #include "idioma.h"
 #include "catalogo.h"
+#include "episodeview.h"
 #include "descoberta.h"
 #include "extras.h"
 #include "gfx.h"
@@ -84,7 +85,7 @@ static ToqueRolagem toqueEp, toqueEpTemporadas;
 static float toqueEpTemporadasOffset;
 static int toqueEpRolar(const PonteiroRolagem *e);
 #endif
-static int localizarAtual;
+static int localizarAtual, epViewWasMapped;
 // ONDE O FOCO TEM DE ESTAR, POR NUMERO DE EPISODIO — issue #102.
 //
 // `foco` e uma LINHA, e linha depende da lista existir. Quando o catalogo
@@ -97,7 +98,7 @@ static int localizarAtual;
 //
 // Guardando o NUMERO do episodio o foco sobrevive ao desaparecimento da lista:
 // quando ela volta, a linha e reencontrada.
-static int alvoE;
+static int alvoT, alvoE;
 // A ROLAGEM DO PRIMEIRO QUADRO E A FINAL, sem mola — a outra metade do #102.
 // A folha nascia com scroll=0 e a mola levava ate o episodio atual: para quem
 // olha, ela "carrega no E1 e depois salta". Abrir ja no lugar nao e animacao
@@ -247,7 +248,8 @@ static void montarRotulos(void) {
     vmLin[i].rot = vmRot[i]; vmLin[i].icone = ic;
   }
   if (vmModoTemp) snprintf(vmCab, sizeof vmCab, i18n("Temporada %d"), vmT);
-  else snprintf(vmCab, sizeof vmCab, i18n("T%dE%d · %s"), vmT, vmE, vmNome);
+  else { int t=vmT,e=vmE; epview_pair(vmIdx,&t,&e);
+    snprintf(vmCab, sizeof vmCab, i18n("T%dE%d · %s"), t,e,vmNome); }
   vmLarg = ctx_menu_largura(vmLin, n);
   vmTituloLarg=0;
 }
@@ -325,17 +327,17 @@ static void vmNavegar(int dir) {
 
 static int nTemporadas(void) {
   const CatItem *c = cat_item(titulo);
-  return c && c->nTemporadas > 0 ? c->nTemporadas : 1;
+  int n=c ? epview_nt(titulo) : 0;
+  return n>0?n:1;
 }
 static int numTemporada(int i) {
-  const CatItem *c = cat_item(titulo);
-  return c && c->nTemporadas > 0 ? c->temporadas[i] : atualT;
+  return epview_tab(titulo,i,atualT);
 }
 static const CatEp *epLinha(int linha) {
   int n = cat_n_episodios(titulo);
   for (int i = 0, j = 0; i < n; i++) {
     const CatEp *ep = cat_episodio(titulo, i);
-    if (ep && ep->temporada == numTemporada(temporada) && j++ == linha) return ep;
+    if (ep && epview_t(ep) == numTemporada(temporada) && j++ == linha) return ep;
   }
   return NULL;
 }
@@ -343,7 +345,7 @@ static int nLinhas(void) {
   int n = 0;
   for (int i=0;i<cat_n_episodios(titulo);i++) {
     const CatEp *e=cat_episodio(titulo,i);
-    if(e && e->temporada==numTemporada(temporada)) n++;
+    if(e && epview_t(e)==numTemporada(temporada)) n++;
   }
   return n;
 }
@@ -372,6 +374,13 @@ static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max)
   if (modo == VM_ESTE) {
     if (saida && max > 0) { saida[0].temporada = (short)t; saida[0].episodio = (short)e; }
     return 1;
+  }
+  if (modo==VM_TEMP && epview_mapped(idx)) {
+    // A displayed season may be only part of a canonical season. Enumerate
+    // its proven episodes directly; never mark the entire canonical season.
+    int dt=t,de=e;
+    if(e>0 && !epview_pair(idx,&dt,&de)) return 0;
+    return epview_season_pairs(idx,dt,extras_agenda_temporada(),extras_agenda_episodio(),saida,max);
   }
   for (i = 0; i < cat_n_episodios(idx) && nc < VM_LOTE; i++) {
     const CatEp *ce = cat_episodio(idx, i);
@@ -458,13 +467,14 @@ void episodios_abrir(int idx, int t, int e) {
   toquerol_limpar(&toqueEp); toquerol_limpar(&toqueEpTemporadas); toqueEpTemporadasOffset = 0;
 #endif
   titulo = idx; atualT = t; atualE = e; aberto = 1;
+  epViewWasMapped=epview_mapped(idx);
   guardarId(idTitulo, sizeof idTitulo, idx);
   temporada = foco = 0; grupo = 1; pedidoE = 0; scroll = 0;
   focoLinIdx = focoLinAntIdx = -1; focoLin = focoLinAnt = 0.0f; segFoc = 0.0f;
   vmAberto = 0; vmSegurando = 0; vmConsumir = 0;
-  localizarAtual = 1; alvoE = e; semMolaScroll = 1;
-  for (int i = 0; i < nTemporadas(); i++) if (numTemporada(i) == t) temporada = i;
-  for (int i = 0; i < nLinhas(); i++) if (epLinha(i)->episodio == e) foco = i;
+  localizarAtual = 1; alvoT=t; alvoE = e; semMolaScroll = 1;
+  { int col=epview_col_pair(titulo,t,e); if(col>=0) temporada=col; }
+  for (int i = 0; i < nLinhas(); i++) { const CatEp *ep=epLinha(i); if(ep && ep->temporada==t && ep->episodio==e) foco=i; }
   desc_episodios(titulo, t);
 }
 int episodios_aberto(void) { return aberto; }
@@ -884,15 +894,20 @@ void episodios_atualizar(float dt) {
   if(!aberto && anim<.005f) return;
   revalidar();
   desc_episodios_pendente();
+  int mapped=epview_mapped(titulo);
+  if(mapped!=epViewWasMapped) { epViewWasMapped=mapped; localizarAtual=1; }
+  if(localizarAtual) { int col=epview_col_pair(titulo,alvoT,alvoE); if(col>=0) temporada=col; }
   int n = nLinhas();
   // A LISTA SUMIU: NAO E "VOLTE PARA O COMECO", E "ESPERE" — issue #102.
   // Rearma a localizacao em vez de deixar o clamp abaixo zerar o foco; quem
   // sabe onde a pessoa estava e alvoE, e ele nao depende da lista.
   if (!n) localizarAtual = 1;
   else if (localizarAtual) {
+    int col=epview_col_pair(titulo,alvoT,alvoE);
+    if(col>=0) { temporada=col; n=nLinhas(); }
     for (int i = 0; i < n; i++) {
       const CatEp *l = epLinha(i);
-      if (l && l->episodio == alvoE) { foco = i; break; }
+      if (l && l->temporada == alvoT && l->episodio == alvoE) { foco = i; break; }
     }
     // SEM MOLA no quadro em que a linha e encontrada: a lista chegou depois da
     // folha abrir, e animar daqui e o salto que o relato descreve.
@@ -907,7 +922,7 @@ void episodios_atualizar(float dt) {
   if (foco >= n) foco = n > 0 ? n - 1 : 0;
   // O ALVO SEGUE O FOCO enquanto a lista existe — e assim que andar com o
   // direcional (ou trocar de aba) atualiza o que sera reencontrado depois.
-  if (n) { const CatEp *l = epLinha(foco); if (l) alvoE = l->episodio; }
+  if (n) { const CatEp *l = epLinha(foco); if (l) { alvoT=l->temporada; alvoE = l->episodio; } }
   float area = EP_VIS * EP_ROW;
   float max = n * EP_ROW - area;
   float alvo = scroll;
@@ -1025,7 +1040,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   }
   { float tx = tr.x + tr.w + 20.0f, w = row.x + row.w - 16.0f - tx, ty = y + 14.0f;
     char num[48], estado[96], dur[32];
-    snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
+    snprintf(num, sizeof num, i18n("Episódio %d"), epview_e(ep));
     plrui_kicker(num, tx, ty, 243, 242, 239, ra * 0.42f);
     ty += 22.0f;
     { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
@@ -1062,7 +1077,7 @@ static float toqueEpTemporada(int i, int desenhar, float x, float y, float a) {
   float sw;
   for (int k = 0; k < cat_n_episodios(titulo); k++) {
     const CatEp *e = cat_episodio(titulo, k);
-    if (e && e->temporada == t) n++;
+    if (e && epview_t(e) == t) n++;
   }
   cont[0] = n > 0 ? n : -1;
   snprintf(nome, sizeof nome, i18n("Temporada %d"), t);
@@ -1143,7 +1158,7 @@ static void corpoIlha(GfxRect c, float a, void *u) {
     for (i = ini; i < nTemporadas() && ns < 4; i++) {
       int t = numTemporada(i), k, cc = 0;
       snprintf(nomes[ns], sizeof nomes[ns], i18n("Temporada %d"), t);
-      for (k = 0; k < cat_n_episodios(titulo); k++) { const CatEp *e = cat_episodio(titulo, k); if (e && e->temporada == t) cc++; }
+      for (k = 0; k < cat_n_episodios(titulo); k++) { const CatEp *e = cat_episodio(titulo, k); if (e && epview_t(e) == t) cc++; }
       rot[ns] = nomes[ns]; cont[ns] = cc > 0 ? cc : -1;
       if (plrui_seg(rot, cont, ns + 1, -1, 0, -1.0f, 0, a) > w - 20.0f) break;
       ns++;
