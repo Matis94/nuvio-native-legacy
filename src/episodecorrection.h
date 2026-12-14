@@ -33,6 +33,45 @@ static int epcorr_match(const CatEp *a, const CatEp *b) {
   return 1;
 }
 
+// Protect against one-season absolute numbering only when the trusted
+// reference really has multiple regular seasons and broadly comparable
+// coverage. A very sparse reference must not hide a more complete list.
+static inline int epcorr_protects_seasons(const CatEp *reference, int nr,
+                                 const CatEp *flat, int nf) {
+  int seasons=0, last=0, regular=0, flatRegular=0;
+  for (int i=0;i<nr;i++) {
+    int t=reference[i].temporada, e=reference[i].episodio;
+    if (t<0 || e<=0) return 0;
+    if (!t) continue;
+    if (t!=last) { seasons++; last=t; }
+    regular++;
+  }
+  for (int i=0;i<nf;i++) {
+    int t=flat[i].temporada, e=flat[i].episodio;
+    if (t<0 || e<=0 || t>1) return 0;
+    if (t==1) flatRegular++;
+  }
+  return seasons>=2 && seasons<=CAT_TEMP_MAX && flatRegular>=regular &&
+         regular*3>=flatRegular*2;
+}
+
+// Match only unique identities in both directions. Numeric pairs and
+// generic placeholders alone must never move metadata between episodes.
+static inline int epcorr_unique_match(const CatEp *a, int na, const CatEp *b, int nb, int i,
+                                      int (*match)(const CatEp *, const CatEp *)) {
+  int j=-1;
+  for (int k=0;k<nb;k++) {
+    if ((a[i].temporada==0)!=(b[k].temporada==0) || !match(a+i,b+k)) continue;
+    if (j>=0) return -1;
+    j=k;
+  }
+  if (j<0) return -1;
+  for (int k=0;k<na;k++) {
+    if (k!=i && (a[k].temporada==0)==(b[j].temporada==0) && match(a+k,b+j)) return -1;
+  }
+  return j;
+}
+
 // A candidate may add real episodes but must not lose a single known one.
 // Require one-to-one correspondence in BOTH directions, including specials.
 // A moved numeric pair is explicitly reported for the tracking guard.
