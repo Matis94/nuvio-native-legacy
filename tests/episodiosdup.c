@@ -1305,16 +1305,38 @@ int main(void) {
     assert(cat_episodio(0,2)->tvdbEp==103);
     catalogoCom("tt9900001","series","Example"); abrir();
     assert(!pediu("cinemeta") && cat_n_episodios(0)==3);
-    // A complete tracking map using the previous numbering must not be
-    // silently interpreted as the alternative numbering.
+    // Alternate numbering is presentation-only, regardless of tracked state.
     nRotas=0; rota("catalog.nuvio.tv",base); rota("cinemeta",alternate);
     fakeTrackedOrder=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
     assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1);
+    assert(cat_episodio(0,1)->temporada==1 && cat_episodio(0,1)->episodio==2);
+    assert(cat_episodio(0,1)->displayT==2 && cat_episodio(0,1)->displayE==1);
     fakeTrackedOrder=2; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==2);
-    assert(cat_episodio(0,1)->tvdbEp==102 && cat_episodio(0,1)->temporada==2);
-    fakeSimkl=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
     assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1);
+    assert(cat_episodio(0,1)->tvdbEp==102 && cat_episodio(0,1)->temporada==1);
+    assert(cat_episodio(0,1)->displayT==2);
+    fakeSimkl=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
+    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1 && cat_episodio(0,1)->displayT==2);
+    fakeCorrection=0; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
+    assert(cat_n_episodios(0)==2 && cat_episodio(0,1)->displayE==0);
+    fakeCorrection=1;
+    // A localized split with the same two release batches also keeps the
+    // selected provider's IDs and canonical season; not a title-specific rule.
+    const char *splitBase="{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
+      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"name\":\"Rozdzial 1\",\"released\":\"2024-01-01\"},"
+      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"name\":\"Rozdzial 2\",\"released\":\"2024-01-01\"},"
+      "{\"id\":\"tt9900001:1:3\",\"season\":1,\"episode\":3,\"name\":\"Rozdzial 3\",\"released\":\"2024-06-01\"},"
+      "{\"id\":\"tt9900001:1:4\",\"season\":1,\"episode\":4,\"name\":\"Rozdzial 4\",\"released\":\"2024-06-01\"}]}}";
+    const char *splitCine="{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
+      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"name\":\"Chapter 1\",\"released\":\"2024-01-01\"},"
+      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"name\":\"Chapter 2\",\"released\":\"2024-01-01\"},"
+      "{\"id\":\"tt9900001:2:1\",\"season\":2,\"episode\":1,\"name\":\"Chapter 3\",\"released\":\"2024-06-01\"},"
+      "{\"id\":\"tt9900001:2:2\",\"season\":2,\"episode\":2,\"name\":\"Chapter 4\",\"released\":\"2024-06-01\"}]}}";
+    nRotas=0; rota("catalog.nuvio.tv",splitBase); rota("cinemeta",splitCine);
+    limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
+    assert(cat_n_episodios(0)==4 && cat_episodio(0,2)->displayT==2 && cat_episodio(0,2)->displayE==1);
+    assert(cat_episodio(0,2)->temporada==1 && cat_episodio(0,2)->episodio==3);
+    assert(!strcmp(cat_episodio(0,2)->vid,"tt9900001:1:3"));
     // A more complete metadata list retains every genuinely known episode.
     fakeSimkl=0; nRotas=0; rota("catalog.nuvio.tv",extended); rota("cinemeta",base);
     limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();

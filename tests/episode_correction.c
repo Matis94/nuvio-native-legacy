@@ -1,4 +1,5 @@
 #include "episodecorrection.h"
+#include "episodeview.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -7,6 +8,60 @@ static CatEp ep(int t,int e,int id,const char *date,const char *title) {
   snprintf(x.dataIso,sizeof x.dataIso,"%s",date);
   snprintf(x.nome,sizeof x.nome,"%s",title);
   return x;
+}
+static CatItem item;
+static CatEp view[25];
+static int view_n;
+static unsigned view_rev;
+static int view_enabled=1;
+int ajustes_ep_correction(void) { return view_enabled; }
+const CatItem *cat_item(int idx) { return idx==0 ? &item : NULL; }
+int cat_n_episodios(int idx) { return idx==0 ? view_n : 0; }
+const CatEp *cat_episodio(int idx,int i) { return idx==0 && i>=0 && i<view_n ? view+i : NULL; }
+unsigned cat_versao_episodios(void) { return view_rev; }
+
+static void split_numbering(void) {
+  CatEp alt[25]; int map[25],moved, at=0;
+  const int sizes[]={5,5,7,8};
+  const char *dates[]={"2021-01-08","2021-06-11","2023-10-05","2026-10-23"};
+  item.nTemporadas=3; item.temporadas[0]=1; item.temporadas[1]=2; item.temporadas[2]=3;
+  for(int s=0;s<4;s++) for(int e=1;e<=sizes[s];e++,at++) {
+    int ct=s<2?1:s,ce=s==1?e+5:e;
+    char a[48],b[48]; snprintf(a,sizeof a,"Chapitre %d",ce); snprintf(b,sizeof b,"Chapter %d",ce);
+    view[at]=ep(ct,ce,0,dates[s],a); alt[at]=ep(s+1,e,0,dates[s],b);
+    snprintf(view[at].vid,sizeof view[at].vid,"tt9900001:%d:%d",ct,ce);
+  }
+  view_n=at; assert(at==25);
+  assert(epview_nt(0)==3 && !epview_mapped(0));
+  assert(!epcorr_plan(view,25,alt,25,map,&moved));
+  assert(epcorr_ordered_batches(view,alt,25,map,&moved) && moved);
+  assert(epcorr_alias(view,alt,25,map)); view_rev++;
+  assert(epview_mapped(0) && epview_nt(0)==4 && epview_tab(0,3,-1)==4);
+  int t=3,e=2; assert(epview_pair(0,&t,&e) && t==4 && e==2);
+  assert(epview_col_pair(0,1,6)==1 && epview_col_pair(0,3,2)==3);
+  assert(epview_canonical_season(0,2)==1 && epview_canonical_season(0,4)==3);
+  assert(view[18].temporada==3 && view[18].episodio==2 && !strcmp(view[18].vid,"tt9900001:3:2"));
+  VistoPar pairs[25];
+  assert(epview_season_pairs(0,2,0,0,pairs,25)==5);
+  for(int i=0;i<5;i++) assert(pairs[i].temporada==1 && pairs[i].episodio==i+6);
+  assert(epview_season_pairs(0,4,3,4,pairs,25)==3);
+  assert(pairs[0].temporada==3 && pairs[0].episodio==1 && pairs[2].episodio==3);
+  // Disabling is immediate even before cached metadata is republished.
+  view_enabled=0;
+  assert(!epview_mapped(0) && epview_nt(0)==3 && epview_t(view+18)==3 && epview_e(view+18)==2);
+  t=3;e=2;assert(!epview_pair(0,&t,&e) && t==3 && e==2);
+  view_enabled=1;
+  assert(epview_nt(0)==4 && epview_t(view+18)==4);
+  // Never trust contradictory IDs, swapped chapters or only the date of a batch.
+  view[5].tvdbEp=100; alt[5].tvdbEp=101;
+  assert(!epcorr_ordered_batches(view,alt,25,map,&moved));
+  view[5].tvdbEp=alt[5].tvdbEp=0;
+  snprintf(alt[6].nome,sizeof alt[6].nome,"Chapter 9");
+  assert(!epcorr_ordered_batches(view,alt,25,map,&moved));
+  snprintf(alt[6].nome,sizeof alt[6].nome,"Chapter 7");
+  for(int i=0;i<25;i++) view[i].displayE=view[i].displayT=0;
+  view_rev++; assert(!epview_mapped(0) && epview_nt(0)==3);
+  t=3;e=2;assert(!epview_pair(0,&t,&e) && t==3 && e==2);
 }
 int main(void) {
   int map[4], moved;
@@ -25,6 +80,7 @@ int main(void) {
   assert(!epcorr_plan(a,2,b,3,map,&moved));
   b[1].tvdbEp=12; b[2].tvdbEp=12;
   assert(!epcorr_plan(a,2,b,3,map,&moved));
+  split_numbering();
   puts("episode_correction: PASS");
   return 0;
 }

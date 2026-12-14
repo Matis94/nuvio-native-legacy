@@ -8068,7 +8068,8 @@ static void *epCorrectionWorker(void *arg) {
   snprintf(key, sizeof key, "episode-cine/series/%s", p->id);
   unsigned g = metaCacheGeracao();
   p->corpo = metaCacheObter(key);
-  if (p->corpo || metaNegAtiva(key)) return NULL;
+  if (p->corpo) { printf("[desc] episode correction: cached comparison for %s\n", p->id); return NULL; }
+  if (metaNegAtiva(key)) { printf("[desc] episode correction: comparison temporarily unavailable\n"); return NULL; }
   MetaprovCineResult result;
   char *body = metaprov_meta_cinemeta_com("series", p->id, 2, NULL, NULL, &result);
   if (!descSessaoAtual()) { free(body); return NULL; }
@@ -8080,10 +8081,10 @@ static void *epCorrectionWorker(void *arg) {
       js_texto_raiz_em(meta, js_fim(meta), "id", id, sizeof id);
       js_texto_raiz_em(meta, js_fim(meta), "type", type, sizeof type);
     }
-    if (strcmp(id,p->id) || strcmp(type,"series")) { free(body); return NULL; }
+    if (strcmp(id,p->id) || strcmp(type,"series")) { printf("[desc] episode correction: unexpected metadata identity\n"); free(body); return NULL; }
     metaCacheGuardar(key, body, g);
     p->corpo = body;
-  } else metaNegGuardar(key, g);
+  } else { printf("[desc] episode correction: Cinemeta unavailable (%d)\n", result); metaNegGuardar(key, g); }
   return NULL;
 }
 
@@ -8107,30 +8108,6 @@ static void epCorrectionFree(EpCorrectionProbe *p) {
   epCorrectionJoin(p);
   free(p->corpo);
   p->corpo = NULL;
-}
-
-// Existing history is keyed by numeric pairs, and the watched import from
-// both trackers is not generally identity-aware. Do not turn a different
-// layout into new history by guessing. An already complete, matching Trakt
-// map is sufficient proof of its numbering; Simkl and local resume require
-// additional identity support, so the conservative path keeps their layout.
-static int epCorrectionTrackingSafe(const char *id, const CatEp *cine, int n, int item) {
-  CatItem current;
-  if (!cat_copiar_item(item,&current) || current.progresso > 0) return 0;
-  unsigned rev = vistoep_revisao ? vistoep_revisao() : 0;
-  if (simkl_ativo() || !trakt_ativo() || !vistoep_total ||
-      !vistoep_estado || !prog_ler || vistoep_total(id) != n) return 0;
-  // Numeric local resume records carry no verified episode identity.
-  ProgRegistro *regs = malloc(PROG_MAX * sizeof *regs);
-  if (!regs) return 0;
-  int nr = prog_ler(regs, PROG_MAX), conflict = 0;
-  for (int i=0; i<nr; i++)
-    if (!strcmp(regs[i].contentId,id) && regs[i].episodio > 0) { conflict=1; break; }
-  free(regs);
-  if (conflict) return 0;
-  for (int i = 0; i < n; i++)
-    if (vistoep_estado(id, cine[i].temporada, cine[i].episodio) < 0) return 0;
-  return !vistoep_revisao || vistoep_revisao() == rev;
 }
 
 // Keep the chosen metadata provider's text and artwork, but only for the
@@ -8157,19 +8134,44 @@ static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
   int brutos=0, nc=metaContarEpisodios(p->corpo,&brutos);
   int nb=metaContarEpisodios(base,NULL), moved=0, ok=0;
   if (nc <= 0 || nc < nb || nc > VIDEOS_MAX || nb > VIDEOS_MAX ||
-      metaListaDeArquivos(nc,brutos) || brutos != nc) return 0;
+      metaListaDeArquivos(nc,brutos) || brutos != nc) {
+    printf("[desc] episode correction: keeping selected list (%d vs %d; comparison incomplete)\n",nb,nc); return 0;
+  }
   CatEp *a=malloc((size_t)(nb ? nb : 1)*sizeof *a), *b=malloc((size_t)nc*sizeof *b);
   int *map=malloc((size_t)(nb ? nb : 1)*sizeof *map);
   if (!a || !b || !map) goto done;
   if ((nb && parsearEpisodios(base,a,nb)!=nb) || parsearEpisodios(p->corpo,b,nc)!=nc)
     goto done;
-  // Generated labels reflect a numeric pair, not the identity of an episode.
-  // Removing them from the proof prevents same-day placeholders from matching.
-  for (int i=0; i<nb; i++) if (nomeEpisodioReserva(a[i].nome,a[i].episodio)) a[i].nome[0]=0;
-  for (int i=0; i<nc; i++) if (nomeEpisodioReserva(b[i].nome,b[i].episodio)) b[i].nome[0]=0;
-  if (!epcorr_plan(a,nb,b,nc,map,&moved)) goto done;
-  if (moved && !epCorrectionTrackingSafe(p->id,b,nc,item)) {
-    printf("[desc] episode correction: keeping current numbering; tracking identity not verified\n");
+  // Exact IDs or date/title matches first; otherwise try complete ordered
+  // release batches (localized numbered chapter titles). Never move canonical
+  // pairs: all tracking and playback stay on the existing selected metadata.
+  // A generic generated title is not individual identity evidence. Restore
+  // the original metadata before the independent batch proof or publication.
+  for (int i=0;i<nb;i++) if (nomeEpisodioReserva(a[i].nome,a[i].episodio)) a[i].nome[0]=0;
+  for (int i=0;i<nc;i++) if (nomeEpisodioReserva(b[i].nome,b[i].episodio)) b[i].nome[0]=0;
+  int verified=epcorr_plan(a,nb,b,nc,map,&moved);
+  if ((nb && parsearEpisodios(base,a,nb)!=nb) || parsearEpisodios(p->corpo,b,nc)!=nc) goto done;
+  if (!verified && !(nb==nc && epcorr_ordered_batches(a,b,nb,map,&moved))) {
+    printf("[desc] episode correction: unchanged or no verified correspondence (%d vs %d)\n",nb,nc);
+    goto done;
+  }
+  if (moved) {
+    // An unmatched newly added episode has no safe canonical pair when the
+    // topology differs. Keep the existing list rather than fabricate one.
+    if (nb!=nc || !epcorr_alias(a,b,nb,map)) {
+      printf("[desc] episode correction: numbering differs; incomplete or reordered mapping\n");
+      goto done;
+    }
+    int shownSeasons=0, originalSeasons=0;
+    for(int i=0;i<nb;i++) {
+      if(!i || a[i].displayT!=a[i-1].displayT) shownSeasons++;
+      if(!i || a[i].temporada!=a[i-1].temporada) originalSeasons++;
+    }
+    printf("[desc] episode correction: verified display aliases for %d episodes; seasons %d -> %d; canonical numbering preserved\n",nb,originalSeasons,shownSeasons);
+    fflush(stdout);
+    publicarEpisodiosArray(a,nb,item,title,tp,0,1,0);
+    a=NULL; ok=1;
+    arte_reserva_episodios(p->id,base);
     goto done;
   }
   for (int i=0; i<nb; i++) epCorrectionEnrich(&b[map[i]],&a[i]);
