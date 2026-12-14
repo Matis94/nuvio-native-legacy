@@ -8380,6 +8380,7 @@ static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
   printf("[desc] episode correction: protected regular season topology (%d reference vs %d flattened episodes; %d verified text matches)\n",
          nr,nf,enriched);
   fflush(stdout);
+  cat_numeracao_aprender(series,NULL,0);
   publicarEpisodiosArray(a,nr,item,title,tp,0,1,0);
   a=NULL; ok=1;
   arte_reserva_episodios(series,reference);
@@ -8477,6 +8478,7 @@ static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
   if ((nb && parsearEpisodios(base,a,nb)!=nb) || parsearEpisodios(p->corpo,b,nc)!=nc) goto done;
   if (!verified && !(nb==nc && epcorr_ordered_batches(a,b,nb,map,&moved))) {
     printf("[desc] episode correction: unchanged or no verified correspondence (%d vs %d)\n",nb,nc);
+    cat_numeracao_aprender(p->id,NULL,0);
     goto done;
   }
   if (moved) {
@@ -8484,6 +8486,7 @@ static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
     // topology differs. Keep the existing list rather than fabricate one.
     if (nb!=nc || !epcorr_alias(a,b,nb,map)) {
       printf("[desc] episode correction: numbering differs; incomplete or reordered mapping\n");
+      cat_numeracao_aprender(p->id,NULL,0);
       goto done;
     }
     int shownSeasons=0, originalSeasons=0;
@@ -8493,6 +8496,7 @@ static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
     }
     printf("[desc] episode correction: verified display aliases for %d episodes; seasons %d -> %d; canonical numbering preserved\n",nb,originalSeasons,shownSeasons);
     fflush(stdout);
+    cat_numeracao_aprender(p->id,a,nb);
     publicarEpisodiosArray(a,nb,item,title,tp,0,1,0);
     a=NULL; ok=1;
     arte_reserva_episodios(p->id,base);
@@ -8504,6 +8508,7 @@ static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
     for (int j=0; j<i; j++) if (b[j].tvdbEp==b[i].tvdbEp) goto done;
   printf("[desc] episode correction: verified %d -> %d episodes (numbering changed=%d)\n",nb,nc,moved);
   fflush(stdout);
+  cat_numeracao_aprender(p->id,NULL,0);
   publicarEpisodiosArray(b,nc,item,title,tp,0,1,0);
   b=NULL; ok=1;
   arte_reserva_episodios(p->id,p->corpo);

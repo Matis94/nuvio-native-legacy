@@ -1373,6 +1373,17 @@ static int retentarCanal(void) {
   return 0;
 }
 
+// 0 when the episode correction renumbered this episode and the saved link was
+// not found under the corrected number (it may be another episode's file).
+static int fonteGuardadaServe(const char *alvo, const Stream *s) {
+  int t = 0, e = 0;
+  if (!cat_numeracao_fonte(alvo, &t, &e) || s->numeracao == t * 10000 + e) return 1;
+  printf("[voltafonte] saved link of %s was not found as S%02dE%02d (episode correction); searching again\n",
+         alvo, t, e);
+  fflush(stdout);
+  return 0;
+}
+
 static int tocarFonteGuardada(int deCw) {
   Stream s;
   char alvo[64];
@@ -1392,7 +1403,7 @@ static int tocarFonteGuardada(int deCw) {
   alvoPlayer(alvo, sizeof alvo);
   if (!alvo[0] || !fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), SDL_GetTicks(), &s))
     return 0;
-  if (!stream_filtro_permite(&s)) return 0;
+  if (!stream_filtro_permite(&s) || !fonteGuardadaServe(alvo, &s)) return 0;
   if (fontesmortas_idade(&s) >= 0) {
     fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), "fonte falhou antes");
     return 0;
@@ -4124,6 +4135,7 @@ int app_iniciar(const char *dirArte) {
   fontepref_iniciar();
   // "Reusar o ultimo link" ligado guarda os links no disco (fontevolta.h).
   fontevolta_definir_arquivo(dados_ler, dados_gravar, dados_apagar);
+  cat_numeracao_definir_arquivo(dados_ler, dados_gravar);
   // "Lembrar nos proximos episodios" do audio de outra fonte, tambem no disco.
   audioext_definir_memoria_arquivo(dados_ler, dados_gravar, dados_apagar);
   fontesmortas_iniciar();
@@ -5757,7 +5769,8 @@ void app_atualizar(float dt, Uint32 agora) {
           snprintf(focoChave, sizeof focoChave, "%s", foco.chave);
           int idxFoco = cat_indice_por_imdb(foco.imdb);
           cat_id_stream(idxFoco, foco.serie ? foco.t : 0, foco.serie ? foco.e : 0, alvo, sizeof alvo);
-          if (fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), agora, &s)) retomamorna_foco(s.url);
+          if (fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), agora, &s) &&
+              fonteGuardadaServe(alvo, &s)) retomamorna_foco(s.url);
           else retomamorna_cancelar();
         }
       } else { focoChave[0] = 0; retomamorna_cancelar(); }

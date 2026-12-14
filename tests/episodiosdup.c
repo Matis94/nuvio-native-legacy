@@ -420,6 +420,14 @@ static void cloudEpisodeNames(void) {
 // A source response can inflate old seasons without duplicate numeric pairs,
 // so the file-list heuristic alone is not enough. Real metadata may still
 // provide more episodes or a different structure.
+static char numDisco[256];
+static char *numLerFalso(const char *n) {
+  (void)n;
+  return strdup("tt9900001:1:3 2 1\n");
+}
+static int numGravarFalso(const char *n, const char *c) {
+  (void)n; snprintf(numDisco,sizeof numDisco,"%s",c); return 1;
+}
 static void testSourceSeasonProtection(void) {
   const char *id = "tt21975436";
   char base[4096], files[4096], meta[4096];
@@ -1343,7 +1351,17 @@ int main(void) {
       assert(cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
       assert(!cat_numeracao_fonte("tt9900001:1:1",&t,&e));
       assert(!cat_numeracao_fonte("tt9900002:1:3",&t,&e));
-      fakeCorrection=0; assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e)); fakeCorrection=1; }
+      fakeCorrection=0; assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e)); fakeCorrection=1;
+      // Continue Watching before the list loads: the learned pair still applies.
+      catalogoCom("tt9900001","series","Example");
+      assert(!cat_n_episodios(0) && cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
+      cat_numeracao_aprender("tt9900001",NULL,0);
+      assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e));
+      cat_numeracao_definir_arquivo(numLerFalso,numGravarFalso);   // after a restart
+      assert(cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
+      cat_numeracao_aprender("tt9900001",NULL,0);
+      assert(!numDisco[0]);
+      cat_numeracao_definir_arquivo(NULL,NULL); }
     // A more complete metadata list retains every genuinely known episode.
     fakeSimkl=0; nRotas=0; rota("catalog.nuvio.tv",extended); rota("cinemeta",base);
     limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();

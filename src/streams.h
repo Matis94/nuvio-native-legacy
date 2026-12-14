@@ -153,6 +153,10 @@ typedef struct Stream {
   // manda resolver no debrid local). So a lista de arquivos da fonte
   // (partes.h) le este: e um dos tres jeitos de achar o item no TorBox.
   char hashTorrent[48];
+  // Season/episode (T*10000+E) the addons were asked for when the episode
+  // correction renumbered this episode; 0 = the canonical pair. Kept with the
+  // saved link so a link found under the old number is not replayed.
+  int  numeracao;
 } Stream;
 
 // Parser sem rede: o chamador libera *saida. Retorna -1 se a alocacao falhar.

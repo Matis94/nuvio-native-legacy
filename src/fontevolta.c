@@ -118,13 +118,16 @@ static void gravarSemTrava(void) {
                             s->dolbyAtmos, s->mp4, s->fileIdx, s->tamanhoMB, s->debridServico);
     // O audio de outra fonte, depois de tudo: arquivo de antes (sem estes
     // campos) carrega sem audio.
+    if (k + 1 < cap) k += (size_t)snprintf(buf + k, cap - k, "\t%d", e->a.tem ? 1 : 0);
     if (e->a.tem && k + 1 < cap) {
-      k += (size_t)snprintf(buf + k, cap - k, "\t1\t");
+      k += (size_t)snprintf(buf + k, cap - k, "\t");
 #define CAMPO(txt) do { esc(tmp, tmpTam, (txt)); k += (size_t)snprintf(buf + k, cap - k, "%s\t", tmp); } while (0)
       CAMPO(nv_media_url(e->a.url)); CAMPO(e->a.cabecalhos); CAMPO(e->a.nome); CAMPO(e->a.idioma);
 #undef CAMPO
       k += (size_t)snprintf(buf + k, cap - k, "%d\t%d\t%d", e->a.faixa, e->a.offsetMs, e->a.velocidadePpm);
     }
+    // Last field; files written before it load as 0.
+    if (k + 1 < cap) k += (size_t)snprintf(buf + k, cap - k, "\t%d", s->numeracao);
     if (k + 1 < cap) k += (size_t)snprintf(buf + k, cap - k, "\n");
   }
   arqGravar(ARQUIVO, buf);
@@ -202,6 +205,7 @@ static void carregarSemTrava(void) {
       e->a.velocidadePpm = atoi(campo(&p));
       if (!e->a.url[0]) e->a.tem = 0;
     }
+    e->s.numeracao = atoi(campo(&p));
     if (!e->alvo[0] || !e->conta[0] || !e->s.url[0] || e->obtidoS <= 0) continue;
     nEnt++;
   }

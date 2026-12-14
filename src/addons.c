@@ -3058,6 +3058,11 @@ static void *fioFontes(void *u) {
         } else { free(a2); free(alt); }
       }
     }
+    if (primario == idCorrigido) {
+      int nt = 0, ne = 0;
+      idbase_episodio(idCorrigido, &nt, &ne);
+      for (int k = 0; k < n; k++) achados[k].numeracao = nt * 10000 + ne;
+    }
     // O mesmo episodio pelo id da outra familia que o addon aceita (Torrentio,
     // AIOStreams: "tt" e "kitsu"). O que ja veio pelo id do item vai para a tela
     // enquanto o outro pedido termina; depois so entra fonte que ainda nao veio.
