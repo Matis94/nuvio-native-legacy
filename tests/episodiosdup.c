@@ -1344,6 +1344,49 @@ int main(void) {
     fakeCorrection=fakeTrackedOrder=fakeSoCinemeta=0; nRotas=0; limparCacheMeta();
     puts("ok  independent episode correction, cache, opt-out and tracking safeguards");
   }
+  // A real metadata provider (not a stream/file list) can flatten a long
+  // series. Exercise both resolver paths and both preference values; opt-out
+  // must keep the previous larger-list selection exactly as before.
+  {
+    size_t cap=1u<<20;
+    char *split=malloc(cap), *flat=malloc(cap);
+    assert(split && flat);
+    size_t a=0,b=0;
+    a+=snprintf(split+a,cap-a,"{\"meta\":{\"id\":\"tt9900002\",\"type\":\"series\",\"name\":\"Example\",\"description\":\"S\",\"videos\":[");
+    b+=snprintf(flat+b,cap-b,"{\"meta\":{\"id\":\"tt9900002\",\"type\":\"series\",\"name\":\"Example\",\"description\":\"A\",\"videos\":[");
+    for(int i=0;i<1421;i++) {
+      int t=i/60+1,e=i%60+1;
+      if(i<1242) a+=snprintf(split+a,cap-a,"%s{\"id\":\"tt9900002:%d:%d\",\"season\":%d,\"episode\":%d,\"tvdb_id\":%d,\"name\":\"Original %d\"}",i?",":"",t,e,t,e,i+1,i+1);
+      b+=snprintf(flat+b,cap-b,"%s{\"id\":\"tt9900002:1:%d\",\"season\":1,\"episode\":%d,\"tvdb_id\":%d,\"name\":\"Localized %d\"}",i?",":"",i+1,i+1,i+1,i+1);
+    }
+    snprintf(split+a,cap-a,"]}}"); snprintf(flat+b,cap-b,"]}}");
+    for(int via=0;via<2;via++) for(int preference=0;preference<2;preference++) for(int enabled=0;enabled<2;enabled++) {
+      nFake=0; nRotas=0; addonMeta=1; addonTipo="/series/";
+      fakeMetaExterno=preference; fakeCorrection=enabled; fakeSoCinemeta=0; fakeIdioma="en-US";
+      cineSerie=split; addonResp=flat;
+      metaprov_zerar_pausa(); rota("catalog.nuvio.tv",split); rota("cinemeta",split);
+      if(via) {
+        addonMeta=0; addonResp=NULL; nFake=1;
+        fake[0]=(FakeAddon){"Meta","https://mt.test/SEGREDO","org.mt","tt",0};
+        rota("mt.test/SEGREDO/meta/series/tt9900002.json",flat);
+      }
+      limparCacheMeta();
+      if(via) catalogoDe("tt9900002","series","Example","org.mt");
+      else catalogoCom("tt9900002","series","Example");
+      abrir();
+      assert(cat_n_episodios(0)==(enabled?1242:1421));
+      assert(cat_item(0)->nTemporadas==(enabled?21:1));
+      const CatEp *e=cat_episodio(0,60);
+      assert(e->temporada==(enabled?2:1) && e->episodio==(enabled?1:61));
+      assert(!strcmp(e->vid,enabled?"tt9900002:2:1":"tt9900002:1:61"));
+      assert(e->tvdbEp==61);
+      if(enabled) assert(!strcmp(e->nome,(via||preference)?"Localized 61":"Original 61"));
+    }
+    fakeCorrection=fakeMetaExterno=0; nFake=nRotas=addonMeta=0;
+    cineSerie=addonResp=NULL; limparCacheMeta();
+    free(split); free(flat);
+    puts("ok  opt-in metadata season protection in both detail resolvers");
+  }
   puts("episodiosdup: ok");
   return 0;
 }
