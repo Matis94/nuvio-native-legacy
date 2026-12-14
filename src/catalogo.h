@@ -32,6 +32,8 @@
 #define CAT_MAX 2000
 #endif
 #define CAT_TEMP_MAX 64
+// Maximum episode records retained by the shared catalog store.
+#define CAT_EP_MAX 2400
 // Elenco guardado por titulo. O Cinemeta traz 3-5 nomes no `cast` do meta e era
 // isso que a tela mostrava (issue #94); quem completa a fileira e o TMDB, que
 // fotosDoElenco acrescenta depois de enriquecer os que ja vieram. A pagina de

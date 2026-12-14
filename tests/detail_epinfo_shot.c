@@ -141,20 +141,20 @@ static GLuint checkedThumbnail(const char *path, float width) {
 
 static void checkThumbnailHoles(void) {
   assert(!ajustes_borda_foco() && !ajustes_vidro());
-  assert(animFoco[SEC_EPISODIOS][foco.coluna] > .999f);
-  float settled = animFoco[SEC_EPISODIOS][foco.coluna];
+  assert(epFocus.value[foco.coluna] > .999f);
+  float settled = epFocus.value[foco.coluna];
   const float focus[] = {0, .5f, 1};
   for (int f=0;f<3;f++) {
-    animFoco[SEC_EPISODIOS][foco.coluna] = focus[f];
+    epFocus.value[foco.coluna] = focus[f];
     GfxRect holes[N_ITENS * 2];
     thumbnailRequests=0; checkThumbnailWidth=1;
     int n=epFuros(holes), expected=0;
     checkThumbnailWidth=0;
     assert(n > 0 && n == thumbnailRequests * 2);
-    for (int c=0;c<epVisiveis() && c<N_ITENS && c<DET_REV_EP;c++) {
+    for (int c=0;c<epVisiveis();c++) {
       float x=xItem(SEC_EPISODIOS,c)-scrollSec[SEC_EPISODIOS];
       if (x>NV_TELA_W || x+epCardW()<0) continue;
-      float ft=anim_clamp(animFoco[SEC_EPISODIOS][c],0,1), scale=1+.035f*ft;
+      float ft=anim_clamp(epFocus.value[c],0,1), scale=1+.035f*ft;
       float y=epRowY()-scrollY-epCardH()*(scale-1)*.5f-8*ft;
       x-=epCardW()*(scale-1)*.5f;
       float inset=(NV_DETP_EP_RAIO+2)*scale;
@@ -169,7 +169,7 @@ static void checkThumbnailHoles(void) {
     }
     assert(expected == n);
   }
-  animFoco[SEC_EPISODIOS][foco.coluna] = settled;
+  epFocus.value[foco.coluna] = settled;
   puts("PASS: thumbnail holes and unchanged image cache widths across focus changes");
 }
 

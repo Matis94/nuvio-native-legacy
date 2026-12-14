@@ -635,7 +635,7 @@ static void episodeShots(const char *out) {
     for (int i = 0; i < n; i++) assert(holes[i].h <= epThumbH());
     for (int focused = 0; focused < 2; focused++) {
       memset(animFoco, 0, sizeof animFoco);
-      animFoco[SEC_EPISODIOS][0] = focused;
+      epFocus.value[0] = focused;
       for (int warm = 0; warm < 3; warm++) {
         gfx_novo_quadro(); txt_novo_quadro(); gfx_sem_recorte();
         glClearColor(.02f, .02f, .025f, 1); glClear(GL_COLOR_BUFFER_BIT);

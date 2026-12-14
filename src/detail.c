@@ -29,6 +29,7 @@
 #include "posterprov.h"
 #include "episodios.h"
 #include "episodeview.h"
+#include "detail_ep_row.h"
 #include "fontepref.h"
 #include "idioma.h"
 #include "ctxmenu.h"
@@ -126,13 +127,8 @@ static GfxRect heroAcaoRect(float *x, float *cy, float w, float h) {
   return (GfxRect){*x, *cy - h * .5f, w, h};
 }
 
-// Teto de itens por secao. 24 e nao 8: uma temporada de "Silo" tem 10
-// episodios e o vetor de 8 escondia os dois ultimos — a lista parecia menor do
-// que a serie e.
-// Teto ANTIGO: 24. Como a lista de episodios e UNICA (todas as temporadas
-// juntas, ver irParaTemporada), 24 nao cobre nem uma serie media: da terceira
-// temporada em diante os episodios sumiam do foco e a aba de temporada nao
-// achava para onde ir.
+// Other detail sections keep their original 240-item UI safety cap.
+// The episode carousel is independently virtualized up to CAT_EP_MAX.
 #define N_ITENS    240
 // SEIS secoes, mas nenhum titulo usa as seis: serie acende as quatro primeiras
 // e filme acende as tres ultimas. As que nao valem para o tipo devolvem 0 em
@@ -342,6 +338,8 @@ static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float pgAlvo = 0.0f;          // para onde pg vai (detail_transicao, vidro)
 static Foco foco;
 static float animFoco[N_SECOES][N_ITENS];
+// Only episodes can exceed the other rows' 240-item UI cap.
+static DetailEpFocus epFocus;
 static float scrollSec[N_SECOES];    // rolagem HORIZONTAL de cada fileira
 static float scrollY = 0.0f;         // rolagem VERTICAL do documento
 static float corpoAlpha(float entrada) { return detalheRetrato() ? entrada : pg; }
@@ -382,9 +380,11 @@ static void toqueDetalheSincronizarModo(void) {
 }
 #endif
 // Miniatura de episodio e cartaz relacionado chegando: esvanecem sobre o
-// esqueleto em vez de trocar num quadro (revela.h). Um registro por coluna.
+// esqueleto em vez de trocar num quadro (revela.h). A bounded set of
+// tagged slots covers any scroll position; revisiting a cached image is immediate.
 #define DET_REV_EP 64
 static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
+static int revEpCol[DET_REV_EP];
 // TRAILER NO FUNDO (trailer.h). `trailerDesde` e o instante em que a pagina
 // assentou, para o autoplay esperar a pessoa ler antes de a arte virar
 // video; `trailerTentado` garante uma tentativa por abertura (o video acaba,
@@ -879,17 +879,25 @@ static const char *cabecalhoDe(int r) {
 //
 // COLUNA E RELATIVA, cat_episodio() e ABSOLUTO. Todo mundo que le a fileira
 // passa por epAbsoluto(); quem conta, por epVisiveis().
-static int epAbsoluto(int c) {
-  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, j = 0;
-  if (c < 0) return -1;
-  // Sem lista de temporadas nao ha filtro possivel: a fileira e a lista crua.
-  { const CatItem *ci = cat_item(idx);
-    if (!ci || epview_nt(idx) < 1) return c < n ? c : -1; }
-  for (i = 0; i < n; i++) {
-    const CatEp *e = cat_episodio(idx, i);
-    if (e && epview_t(e) == alvo && j++ == c) return i;
+static DetailEpRow epRow = {.item = -1};
+static void epRowRefresh(void) {
+  unsigned ver = cat_versao_episodios(), items = cat_revisao_itens();
+  int tv = ajustes_ep_correction(), anime = ajustes_ep_correction_anime();
+  if (detail_ep_row_current(&epRow, idx, temporada, ver, items, tv, anime)) return;
+  int tabs[CAT_TEMP_MAX], nt = epview_tabs(idx, tabs);
+  int t = nt ? tabs[temporada >= 0 && temporada < nt ? temporada : 0] : temporada + 1;
+  int mapped = epview_mapped(idx);
+  int changed = detail_ep_row_build(&epRow, idx, temporada, t, nt != 0, mapped, ver, items, tv, anime);
+  if (changed) {
+    detail_ep_focus_reset(&epFocus);
+    memset(revEp, 0, sizeof revEp);
+    for (int i = 0; i < DET_REV_EP; i++) revEpCol[i] = -1;
   }
-  return -1;
+}
+
+static int epAbsoluto(int c) {
+  epRowRefresh();
+  return c >= 0 && c < epRow.count ? epRow.absolute[c] : -1;
 }
 
 // Sem retomada, especiais nao mudam o primeiro episodio regular oferecido.
@@ -905,15 +913,8 @@ static const CatEp *primeiroEpRegular(void) {
 }
 
 static int epVisiveis(void) {
-  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, q = 0;
-  if (n < 1) return 0;
-  { const CatItem *ci = cat_item(idx);
-    if (!ci || epview_nt(idx) < 1) return n; }
-  for (i = 0; i < n; i++) {
-    const CatEp *e = cat_episodio(idx, i);
-    if (e && epview_t(e) == alvo) q++;
-  }
-  return q;
+  epRowRefresh();
+  return epRow.count;
 }
 
 // Trocar de aba agora REINICIA a fileira, porque ela passou a mostrar outra
@@ -1719,6 +1720,9 @@ static void abrirInterno(const HomeItem *it) {
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(temporada);
   foco.colunaLembrada[SEC_EPISODIOS]  = epAncora;
   memset(animFoco, 0, sizeof animFoco);
+  detail_ep_focus_reset(&epFocus);
+  epRow.item = -1;
+  for (int i = 0; i < DET_REV_EP; i++) revEpCol[i] = -1;
   memset(scrollSec, 0, sizeof scrollSec); memset(velSec, 0, sizeof velSec);
   memset(revEp, 0, sizeof revEp); memset(revRel, 0, sizeof revRel);
 }
@@ -2365,7 +2369,7 @@ static int secaoN(int r) {
     case SEC_EPISODIOS: {
       int q = epVisiveis();
       if (q <= 0) return 0;
-      return q < N_ITENS ? q : N_ITENS;
+      return q;
     }
     // Uma aba so = barra escondida, como o `tabItems.length > 1` do web.
     // FILME NAO TEM ABAS: a pagina de filme empilha as secoes com cabecalho
@@ -3520,8 +3524,8 @@ static float larguraItem(int r, int c) {
 // x do item `c` DENTRO da fileira (antes da rolagem horizontal).
 static float xItem(int r, int c) {
   float x = ANC(NV_DETP_X);
+  if (r == SEC_EPISODIOS) return x + (float)c * epCardPasso();
   for (int k = 0; k < c; k++) {
-    if (r == SEC_EPISODIOS) { x += epCardPasso(); continue; }
     if (r == SEC_ELENCO)    { x += NV_DETP_EL_PASSO; continue; }
     if (r == SEC_TRAILERS)  { x += NV_DETF_TR_PASSO;  continue; }
     if (r == SEC_RELACIONADOS) { x += REL_CARD_W + REL_CARD_GAP; continue; }
@@ -4128,13 +4132,20 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     okDesceEm = 0;
   }
 
-  epSheen=revela_varre(&epVarre,nivel>=1 && foco.fileira==SEC_EPISODIOS ? foco.coluna : -1,agora);
-  for (int r = 0; r < N_SECOES; r++)
-    for (int c = 0; c < secaoN(r) && c < N_ITENS; c++) {
+  int epCount = epVisiveis();
+  int epTarget = nivel >= 1 && foco.fileira == SEC_EPISODIOS &&
+                 foco.coluna >= 0 && foco.coluna < epCount ? foco.coluna : -1;
+  epSheen=revela_varre(&epVarre,epTarget,agora);
+  detail_ep_focus_tick(&epFocus, epTarget, epCount, dt, NV_MOLA_FOCO, NV_MOLA_DESFOCO);
+  for (int r = 0; r < N_SECOES; r++) {
+    if (r == SEC_EPISODIOS) continue;
+    int n = secaoN(r);
+    for (int c = 0; c < n && c < N_ITENS; c++) {
       float alvo = (nivel >= 1 && focus_indice(&foco, r, c)) ? 1.0f : 0.0f;
       animFoco[r][c] = anim_mola(animFoco[r][c], alvo, dt,
                                  alvo > animFoco[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
+  }
 
   // --- rolagem HORIZONTAL da fileira focada ---------------------------------
   // Duas regras, as duas do fonte do web (`getHorizontalTrackScrollLeft`): a
@@ -5463,26 +5474,26 @@ static int epNaoExibido(const CatEp *ep) {
 // faltava na hora de escolher.
 static void contarTemporada(int *total, int *vistos, int *futuros, int *sabe) {
   const CatItem *ci = cat_item(idx);
-  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i;
-  *total = *vistos = *futuros = 0;
-  // TRI-ESTADO, e e o ponto todo: vistoep separa "nao viu" de "nao sabemos"
-  // (ver vistoep.h). Sem mapa desta serie a linha NAO escreve "0 assistidos" —
-  // ela omite a clausula, porque zero seria uma afirmacao sobre o que ninguem
-  // nos contou. O mesmo motivo pelo qual o card nao desenha um selo de "nao
-  // assistido" enquanto o Trakt nao responde.
-  *sabe = ci && ci->imdb[0] && vistoep_conhecido(ci->imdb);
-  for (i = 0; i < n; i++) {
-    const CatEp *e = cat_episodio(idx, i);
-    if (!e || epview_t(e) != alvo) continue;
-    (*total)++;
-    // Nao exibido GANHA de visto: um episodio que ainda vai ao ar nao pode
-    // entrar na conta do que voce assistiu, mesmo que o mapa diga que sim (o
-    // Trakt aceita marcar qualquer coisa). Sem esta ordem o mesmo episodio
-    // seria contado duas vezes e a soma das clausulas passaria do total.
-    if (epNaoExibido(e)) { (*futuros)++; continue; }
-    if (*sabe && vistoep_estado(ci->imdb, e->temporada, e->episodio) == 1)
-      (*vistos)++;
+  static DetailEpSummary summary = {.item = -1};
+  epRowRefresh();
+  unsigned watched = vistoep_revisao();
+  int agT = extras_agenda_temporada(), agE = extras_agenda_episodio();
+  int known = summary.known;
+  if (!detail_ep_summary_current(&summary, &epRow, watched, agT, agE, known)) {
+    known = ci && ci->imdb[0] && vistoep_conhecido(ci->imdb);
+    detail_ep_summary_begin(&summary, &epRow, watched, agT, agE, known);
+    for (int i = 0; i < epRow.count; i++) {
+      const CatEp *e = cat_episodio(idx, epRow.absolute[i]);
+      if (!e || epview_t(e) != epRow.season) continue;
+      summary.total++;
+      if (agT > 0 && agE > 0 && (e->temporada > agT ||
+          (e->temporada == agT && e->episodio >= agE))) { summary.future++; continue; }
+      if (known && vistoep_estado(ci->imdb, e->temporada, e->episodio) == 1)
+        summary.watched++;
+    }
   }
+  *total = summary.total; *vistos = summary.watched;
+  *futuros = summary.future; *sabe = known;
 }
 
 // Largura do trilho inteiro do segmentado (itens + vaos + folga).
@@ -5738,7 +5749,12 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     GLuint t3 = reserva ? tex_obter_larg(reserva, texW) : 0;
     if (t3) { arte = reserva; t2 = t3; }
   }
-  float aArte = (c >= 0 && c < DET_REV_EP) ? revela_arte(&revEp[c], t2 != 0, agora) : 1.0f;
+  int revSlot = c >= 0 ? c % DET_REV_EP : 0;
+  if (revEpCol[revSlot] != c) {
+    revEpCol[revSlot] = c;
+    revEp[revSlot] = (RevelaArte){0};
+  }
+  float aArte = revela_arte(&revEp[revSlot], t2 != 0, agora);
   // Approved Modern material C: page background at rest, quiet panel on focus.
   if (epModerna() && ft > .005f) {
     gfx_cor(epTile, 18.0f / epTile.h, .071f, .075f, .086f, .65f * ft * a);
@@ -7528,7 +7544,8 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
   if (!(EH_AUD(r) || r == SEC_FRASES || r == SEC_NOTAS || r == SEC_NOTAS_EP || r == SEC_PROGTEMP)) {
     float rowY = r == SEC_ELENCO && ajustes_vidro() ? elencoCartao(0, y).y : y;
     float fim = 0.0f, topo = fmaxf(0.0f, rowY), base = fminf(NV_TELA_H, y + alturaSecao(r));
-    for (int i = 0; i < n; i++) fim = fmaxf(fim, xItem(r, i) + larguraItem(r, i));
+    if (r == SEC_EPISODIOS) fim = xItem(r, n - 1) + epCardW();
+    else for (int i = 0; i < n; i++) fim = fmaxf(fim, xItem(r, i) + larguraItem(r, i));
     toquerol_vincular(&toqueSec[r], (GfxRect){ANC(NV_DETP_X), topo, NV_TELA_W - ANC(NV_DETP_X) * 2, fmaxf(0, base - topo)},
                      gfx_escala(), 0, fim - (NV_TELA_W - ANC(NV_DETP_X)), 0, &scrollSec[r]);
   }
@@ -7576,8 +7593,15 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
   // The row owns its card culling; column zero may already be offscreen.
   if (r == SEC_COMENTARIOS) desenhaComentarios(ANC(NV_DETP_X), y, a);
 
-  for (int c = 0; c < n && c < N_ITENS; c++) {
-    float f = animFoco[r][c];
+  int first = 0, end = n < N_ITENS ? n : N_ITENS;
+  if (r == SEC_EPISODIOS) {
+    float w = epCardW(), margin = fmaxf(w * FOCO_ZOOM * 0.5f, NV_ANEL_FOCO + 10.0f);
+    DetailEpWindow win = detail_ep_window(n, ANC(NV_DETP_X), scrollSec[r],
+                                          epCardPasso(), w, NV_TELA_W, margin);
+    first = win.first; end = win.end;
+  }
+  for (int c = first; c < end; c++) {
+    float f = r == SEC_EPISODIOS ? epFocus.value[c] : animFoco[r][c];
     float x = xItem(r, c) - scrollSec[r];
     float w = larguraItem(r, c);
     // Episodes have only a focus rim/zoom, no wide shadow. Keep the
@@ -8006,7 +8030,10 @@ static int epFuros(GfxRect *holes) {
   if (!epModerna() || corpoSobArte() || corpoOculto(ehSerie()) ||
       fase2() < .999f || trocaarte_visivel() > .001f ||
       trailercinema_t(&trailerCinema) > .001f || ajustes_desfocar_nao_assistidos()) return 0;
-  for (int c = 0; c < epVisiveis() && c < N_ITENS && c < DET_REV_EP; c++) {
+  DetailEpWindow win = detail_ep_window(epVisiveis(), ANC(NV_DETP_X),
+                                        scrollSec[SEC_EPISODIOS], epCardPasso(),
+                                        epCardW(), NV_TELA_W, 0.0f);
+  for (int c = win.first; c < win.end && n + 2 <= N_ITENS * 2; c++) {
     const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
     float x = xItem(SEC_EPISODIOS, c) - scrollSec[SEC_EPISODIOS];
     if (x > NV_TELA_W || x + epCardW() < 0 || !ep || !ep->thumb[0]) continue;
@@ -8014,7 +8041,7 @@ static int epFuros(GfxRect *holes) {
     // Translucent/absent panels need the existing page background beneath them.
     GfxRect th = {x, epRowY()-scrollY, epCardW(), epThumbH()};
     // Match the complete card's focus transform without adding backdrop fill.
-    float ft=anim_clamp(animFoco[SEC_EPISODIOS][c],0,1), scale=1+.035f*ft;
+    float ft=anim_clamp(epFocus.value[c],0,1), scale=1+.035f*ft;
     th.x-=epCardW()*(scale-1)*.5f;
     th.y-=epCardH()*(scale-1)*.5f+8*ft;
     th.w*=scale; th.h*=scale;
