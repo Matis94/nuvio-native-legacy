@@ -1514,6 +1514,58 @@ int main(void) {
     addonMeta=0;addonResp=NULL;nRotas=0;limparCacheMeta();
     puts("ok  anime topology protected only with independent corroboration; ordinary absolute order retained");
   }
+  // Reproduce the large-list failure: the ordinary Nuvio baseline is 58
+  // episodes short, independent IMDb metadata has 23 seasons / 1180, and
+  // the competing anime addon returns 1421 entries in one season. The
+  // correction must use the fuller, corroborated reference, not either cap
+  // the title at 240 UI cards or replace it with the incomplete baseline.
+  {
+    const size_t cap=1u<<20;
+    char *baseline=malloc(cap),*full=malloc(cap),*flat=malloc(cap);
+    assert(baseline && full && flat);
+    const char *header="{\"meta\":{\"id\":\"tt9900015\",\"type\":\"series\",\"name\":\"Anime fixture\",\"genres\":[\"Anime\"],\"tvdb_id\":202,\"mal_id\":303,\"videos\":[";
+    size_t a=snprintf(baseline,cap,"%s",header),b=snprintf(full,cap,"%s",header),c=snprintf(flat,cap,"%s",header);
+    int na=0,nb=0,nf=0;
+    for(int t=1;t<=23;t++) {
+      int count=t==23?58:51,missing=t<=12?3:2;
+      for(int e=1;e<=count;e++) {
+        b+=snprintf(full+b,cap-b,"%s{\"id\":\"tt9900015:%d:%d\",\"season\":%d,\"episode\":%d,\"name\":\"Reference %d-%d\"}",nb++?",":"",t,e,t,e,t,e);
+        // Missing episodes occur in each season, not only at the end.
+        if(e>missing)
+          a+=snprintf(baseline+a,cap-a,"%s{\"id\":\"tt9900015:%d:%d\",\"season\":%d,\"episode\":%d,\"name\":\"Reference %d-%d\"}",na++?",":"",t,e,t,e,t,e);
+      }
+    }
+    for(int e=1;e<=1421;e++)
+      c+=snprintf(flat+c,cap-c,"%s{\"id\":\"kitsu:990004:%d\",\"season\":1,\"episode\":%d,\"name\":\"Different title %d\"}",nf++?",":"",e,e,e);
+    snprintf(baseline+a,cap-a,"]}}");snprintf(full+b,cap-b,"]}}");snprintf(flat+c,cap-c,"]}}");
+    assert(na==1122 && nb==1180 && nf==1421);
+    fakeMetaExterno=1;fakeIdioma="en-US";
+    for(int via=0;via<2;via++) for(int enabled=0;enabled<2;enabled++) {
+      nFake=0;addonMeta=1;addonTipo="/series/";addonResp=flat;fakeSoCinemeta=0;
+      fakeCorrection=1;fakeAnimeCorrection=enabled;
+      nRotas=0;rota("catalog.nuvio.tv",baseline);rota("cinemeta",full);
+      rota("arm.haglund.dev/api/v2/ids?source=kitsu&id=990004",
+        "{\"kitsu\":990004,\"myanimelist\":303,\"thetvdb\":202,\"imdb\":\"tt9900015\",\"media\":\"TV\"}");
+      if(via) {
+        addonMeta=0;addonResp=NULL;nFake=1;
+        fake[0]=(FakeAddon){"Anime","https://meta.test/SEGREDO","org.meta","tt",0};
+        rota("meta.test/SEGREDO/meta/series/tt9900015.json",flat);
+      }
+      limparCacheMeta();arm_cache_limpar();
+      if(via) catalogoDe("tt9900015","series","Anime fixture","org.meta");
+      else catalogoCom("tt9900015","series","Anime fixture");
+      abrir();
+      assert(cat_n_episodios(0)==(enabled?1180:1421));
+      assert(cat_item(0)->nTemporadas==(enabled?23:1));
+      const CatEp *last=cat_episodio(0,cat_n_episodios(0)-1);
+      assert(last && (enabled?last->temporada==23 && last->episodio==58 && !strcmp(last->vid,"tt9900015:23:58"):
+                                 last->temporada==1 && last->episodio==1421 && !strcmp(last->vid,"kitsu:990004:1421")));
+    }
+    fakeCorrection=fakeAnimeCorrection=fakeMetaExterno=0;nFake=addonMeta=nRotas=0;addonResp=NULL;
+    limparCacheMeta();arm_cache_limpar();
+    free(baseline);free(full);free(flat);
+    puts("ok  partial baseline 1122, fuller independent 1180 / 23 seasons, flattened 1421 in both resolvers");
+  }
   puts("episodiosdup: ok");
   return 0;
 }

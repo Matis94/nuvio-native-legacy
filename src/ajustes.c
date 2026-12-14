@@ -8458,7 +8458,8 @@ static const char *ajudaOpcaoBase(int op) {
 #else
       return "Mostra o botão de trailer na tela do título, quando existe um trailer conhecido.";
 #endif
-    case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: return "Compara a lista de episódios com o Cinemeta. Corrige apenas diferenças verificadas e preserva a lista quando a numeração de acompanhamento não é segura.";
+    case AJ_EP_CORRECTION: return "Compara metadados de séries de TV de add-ons como o AIOMetadata (TVDB, TMDB ou TVMaze) com o Cinemeta. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando listas de episódios mais completas e o progresso de reprodução.";
+    case AJ_EP_CORRECTION_ANIME: return "Compara metadados de anime do AIOMetadata (por exemplo, Kitsu) com o Cinemeta usando os mapeamentos de identidade do ARM, incluindo IDs do TVDB, MyAnimeList e AniList. Corrige diferenças verificadas na numeração de temporadas e episódios, preservando o progresso de reprodução.";
     case AJ_DET_SO_CINEMETA: return "Desligado (padrão): a ficha do título vem primeiro do add-on em cujo catálogo ele apareceu, com episódios e ids próprios (Kitsu, Xperience, AIOMetadata…), e o catálogo do Nuvio completa o que faltar (o Cinemeta só entra se o catálogo do Nuvio falhar). Ligado: só o catálogo do Nuvio, sem os add-ons.";
     case AJ_DET_META_EXT: return "Prefere a ficha do addon de metadados à do Cinemeta. Útil quando o seu addon tem sinopse e elenco melhores.";
     case AJ_DET_DATA_CHEIA: return "Escreve a data de estreia por extenso em vez de só o ano.";
