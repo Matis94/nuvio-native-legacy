@@ -3018,6 +3018,15 @@ static void lembrarFonte(void) {
     }
     return;
   }
+  // Plugins and servers keep the canonical numbering and are right by design:
+  // mark their link as valid for a renumbered episode too.
+  static Stream carimbada;
+  if (s->addonOrdem >= ADDONS_MAX) {
+    int t = 0, e = 0;
+    carimbada = *s;
+    carimbada.numeracao = cat_numeracao_fonte(alvo, &t, &e) ? t * 10000 + e : 0;
+    s = &carimbada;
+  }
   fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), s, idade, SDL_GetTicks());
   lembrarAudio(alvo, url);
 }

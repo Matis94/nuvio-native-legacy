@@ -41,6 +41,7 @@ int main(void) {
   fontevolta_definir_arquivo(ler, gravar, apagarArq);
   fontevolta_configurar(1, 24u * 3600u);
 
+  a.numeracao = 40003;   // found under the corrected numbering
   strcpy(a.audioIdiomas, "en");
   strcpy(a.legendaIdiomas, "pt");
   strcpy(a.descricao, "Structured metadata only");
@@ -70,6 +71,7 @@ int main(void) {
   assert(g.filtroLido && !memcmp(&g.filtro, &a.filtro, sizeof a.filtro));
   assert(!strcmp(g.audioIdiomas, "en") && !strcmp(g.legendaIdiomas, "pt"));
   assert(g.tamanhoBytes == a.tamanhoBytes && !strcmp(g.descricao, a.descricao));
+  assert(g.numeracao == 40003);
   { FonteFiltroConfig excluded = {0};
     excluded.excluir[FONTEFILTRO_LINGUAS] = fontefiltro_valores(FONTEFILTRO_LINGUAS, "en");
     assert(!fontefiltro_permite(&excluded, &g.filtro));
@@ -96,6 +98,7 @@ int main(void) {
     assert(fontevolta_audio("tt9:1:1", "conta-a", 1, &lido) && lido.tem);
     assert(!strcmp(lido.url, au.url) && !strcmp(lido.cabecalhos, au.cabecalhos) && !strcmp(lido.nome, au.nome));
     assert(!strcmp(lido.idioma, "pl") && lido.faixa == 2 && lido.offsetMs == -1250 && lido.velocidadePpm == 42708);
+    assert(g.numeracao == 40003);   // also after the audio block
     assert(!fontevolta_audio("tt9:1:2", "conta-a", 1, &lido));
     // Guardar de novo o video comeca sem audio; o audio do proprio arquivo tira.
     fontevolta_guardar("tt9:1:1", "conta-a", 1, &a, 2000, t0);

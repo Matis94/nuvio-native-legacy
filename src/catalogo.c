@@ -1943,6 +1943,76 @@ int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam) {
 
 extern int ajustes_ep_correction(void) __attribute__((weak));
 
+#define NUMERACAO_MAX 1500
+#define NUMERACAO_ARQUIVO "numeracao.txt"
+typedef struct { char id[32]; int t, e; } Numeracao;
+static pthread_mutex_t numTrava = PTHREAD_MUTEX_INITIALIZER;
+static Numeracao numTab[NUMERACAO_MAX];
+static int numN, numLida;
+// File access comes from the app (as in fontevolta.h); without it, memory only.
+static char *(*numLer)(const char *);
+static int (*numGravar)(const char *, const char *);
+
+void cat_numeracao_definir_arquivo(char *(*ler)(const char *),
+                                   int (*gravar)(const char *, const char *)) {
+  pthread_mutex_lock(&numTrava);
+  numLer = ler; numGravar = gravar; numLida = 0; numN = 0;
+  pthread_mutex_unlock(&numTrava);
+}
+
+static void numCarregar(void) {
+  char *b, *p;
+  if (numLida || !numLer) return;
+  numLida = 1;
+  b = numLer(NUMERACAO_ARQUIVO);
+  for (p = b; p && *p && numN < NUMERACAO_MAX; ) {
+    Numeracao *x = &numTab[numN];
+    if (sscanf(p, "%31s %d %d", x->id, &x->t, &x->e) == 3) numN++;
+    p = strchr(p, '\n');
+    if (p) p++;
+  }
+  free(b);
+}
+
+void cat_numeracao_aprender(const char *serie, const CatEp *lista, int n) {
+  size_t base;
+  int w = 0, mudou = 0;
+  if (!serie || !idbase_e_imdb(serie)) return;
+  base = idbase_len(serie);
+  pthread_mutex_lock(&numTrava);
+  numCarregar();
+  for (int i = 0; i < numN; i++) {
+    if (idbase_len(numTab[i].id) == base && !strncmp(numTab[i].id, serie, base)) { mudou = 1; continue; }
+    numTab[w++] = numTab[i];
+  }
+  numN = w;
+  for (int i = 0; lista && i < n; i++) {
+    const CatEp *v = &lista[i];
+    if (v->displayAnime || v->displayE <= 0 ||
+        (v->displayT == v->temporada && v->displayE == v->episodio)) continue;
+    if (numN == NUMERACAO_MAX) {   // full: the oldest goes
+      memmove(numTab, numTab + 1, (NUMERACAO_MAX - 1) * sizeof *numTab);
+      numN--;
+    }
+    Numeracao *x = &numTab[numN];
+    if ((size_t)snprintf(x->id, sizeof x->id, "%.*s:%d:%d", (int)base, serie,
+                         v->temporada, v->episodio) >= sizeof x->id) continue;
+    x->t = v->displayT; x->e = v->displayE; numN++; mudou = 1;
+  }
+  if (mudou && numGravar) {
+    size_t cap = (size_t)numN * 64u + 1u, k = 0;
+    char *b = malloc(cap);
+    if (b) {
+      b[0] = 0;
+      for (int i = 0; i < numN; i++)
+        k += (size_t)snprintf(b + k, cap - k, "%s %d %d\n", numTab[i].id, numTab[i].t, numTab[i].e);
+      numGravar(NUMERACAO_ARQUIVO, b);
+      free(b);
+    }
+  }
+  pthread_mutex_unlock(&numTrava);
+}
+
 int cat_numeracao_fonte(const char *vid, int *t, int *e) {
   int ct = 0, ce = 0, dt = 0, de = 0, ambiguous = 0;
   size_t base;
@@ -1966,6 +2036,17 @@ int cat_numeracao_fonte(const char *vid, int *t, int *e) {
   }
   pthread_mutex_unlock(&epTrava);
   pthread_mutex_unlock(&pubTrava);
+  if (!de && !ambiguous) {   // list not loaded (or provisional): what was learned
+    pthread_mutex_lock(&numTrava);
+    numCarregar();
+    for (int i = 0; i < numN; i++) {
+      int nt = 0, ne = 0;
+      if (idbase_len(numTab[i].id) != base || strncmp(numTab[i].id, vid, base)) continue;
+      idbase_episodio(numTab[i].id, &nt, &ne);
+      if (nt == ct && ne == ce) { dt = numTab[i].t; de = numTab[i].e; break; }
+    }
+    pthread_mutex_unlock(&numTrava);
+  }
   if (ambiguous || !de || (dt == ct && de == ce)) return 0;
   if (t) *t = dt;
   if (e) *e = de;
