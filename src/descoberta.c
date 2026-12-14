@@ -8124,6 +8124,85 @@ static void epCorrectionEnrich(CatEp *to, const CatEp *from) {
   if (!to->tvdbEp) to->tvdbEp = from->tvdbEp;
 }
 
+// Count regular season topology, ignoring season zero. This fast check
+// avoids parsing/allocating episode arrays for ordinary multi-season addons.
+static int epCorrectionSeasonShape(const char *body) {
+  int first = 0;
+  const char *v = body ? js_array(body, NULL, "videos") : NULL;
+  while (v) {
+    const char *f = js_fim(v);
+    int t = videoTemporada(v, f);
+    if (t > 0 && js_num(v, f, "episode", 0) > 0) {
+      if (first && first != t) return 2;
+      first = t;
+    }
+    v = js_prox(f);
+  }
+  return first ? 1 : 0;
+}
+
+static int epCorrectionIdentityMatch(const CatEp *a, const CatEp *b) {
+  if (a->tvdbEp>0 && b->tvdbEp>0) return a->tvdbEp==b->tvdbEp;
+  if (nomeEpisodioReserva(a->nome,a->episodio) ||
+      nomeEpisodioReserva(b->nome,b->episodio)) return 0;
+  return epcorr_match(a,b);
+}
+
+// A metadata addon can return more entries by using absolute numbering in
+// one season. Keep the trusted, substantially complete multi-season list
+// instead of replacing its canonical pairs. Only use the independent probe
+// as a fallback for this incomplete comparison; complete equal-size alternate
+// numbering is still handled by the existing presentation-alias logic.
+static int epCorrectionProtect(EpCorrectionProbe *p, const char *series,
+                               const char *flat, const char *reference,
+                               int item, const char *title, TempsPub *tp,
+                               int preferText) {
+  if (!ajustes_ep_correction || !ajustes_ep_correction() ||
+      !idbase_e_imdb(series) || epCorrectionSeasonShape(flat) != 1) return 0;
+  int nfRaw=0, nrRaw=0, nf=metaContarEpisodios(flat,&nfRaw), nr=0;
+  if (nf < 2 || nf > VIDEOS_MAX || nfRaw != nf) return 0;
+  if (epCorrectionSeasonShape(reference) != 2) {
+    if (!p || (!p->running && !p->corpo)) return 0;
+    epCorrectionJoin(p);
+    reference=p->corpo;
+    if (epCorrectionSeasonShape(reference) != 2 ||
+        metaContarEpisodios(reference,NULL) >= nf) return 0;
+  }
+  if (epPedidoSaiu() || !descSessaoAtual() || !ajustes_ep_correction()) return 0;
+  nr=metaContarEpisodios(reference,&nrRaw);
+  if (nr < 2 || nr > VIDEOS_MAX || nrRaw != nr) return 0;
+  CatEp *a=malloc((size_t)nr*sizeof *a), *b=malloc((size_t)nf*sizeof *b);
+  int ok=0, enriched=0;
+  if (!a || !b) goto done;
+  if (parsearEpisodios(reference,a,nr)!=nr || parsearEpisodios(flat,b,nf)!=nf ||
+      !epcorr_protects_seasons(a,nr,b,nf)) goto done;
+  // Do not merge by the numeric pair: e.g. S1E151 need not be the same
+  // episode in both lists. Enrich only uniquely identified episodes and
+  // preserve every ID, season and episode from the selected reference.
+  if (preferText) {
+    int matches[VIDEOS_MAX];
+    for (int i=0;i<nr;i++)
+      matches[i]=epcorr_unique_match(a,nr,b,nf,i,epCorrectionIdentityMatch);
+    for (int i=0;i<nr;i++) {
+      int j=matches[i];
+      if (j<0) continue;
+      int tvdb=a[i].tvdbEp;
+      epCorrectionEnrich(&a[i],&b[j]);
+      a[i].tvdbEp=tvdb;
+      enriched++;
+    }
+  }
+  printf("[desc] episode correction: protected regular season topology (%d reference vs %d flattened episodes; %d verified text matches)\n",
+         nr,nf,enriched);
+  fflush(stdout);
+  publicarEpisodiosArray(a,nr,item,title,tp,0,1,0);
+  a=NULL; ok=1;
+  arte_reserva_episodios(series,reference);
+done:
+  free(a); free(b);
+  return ok;
+}
+
 static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
                                int item, const char *title, TempsPub *tp,
                                int fileList) {
@@ -8281,6 +8360,10 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
                                 DESC_MESCLA_ARQUIVOS, tp);
     arte_reserva_episodios(serie, melhorCorpo);
   } else if (melhor > nCine || (aplicar && melhor >= nCine)) {
+    if (!melhorDaFonte && epCorrectionProtect(probe, serie, melhorCorpo, corpoCine,
+                                             alvoItem, titulo, tp, aplicar)) {
+      free(melhorCorpo); return aplicar;
+    }
     if (epCorrectionPublish(probe, melhorCorpo, alvoItem, titulo, tp, melhorDaFonte)) {
       free(melhorCorpo); return aplicar;
     }
@@ -8880,6 +8963,10 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   }
   // Lista de arquivos que ficou (sabe mais episodios): o nome dela e nome de
   // arquivo, entao o do Cinemeta entra por cima nos episodios que os dois tem.
+  if (!mf->cine[fonte] && !arq[fonte] && !mf->stream[fonte] &&
+      epCorrectionProtect(probe, serie, mf->corpo[fonte],
+                          outro >= 0 && mf->cine[outro] ? mf->corpo[outro] : NULL,
+                          alvoItem, titulo, tp, 1)) return 1;
   if (!epCorrectionPublish(probe, mf->corpo[fonte], alvoItem, titulo, tp,
                            arq[fonte] || mf->stream[fonte])) {
     publicarEpisodiosSubstituir(mf->corpo[fonte], alvoItem, titulo,

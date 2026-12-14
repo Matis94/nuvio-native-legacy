@@ -63,6 +63,27 @@ static void split_numbering(void) {
   view_rev++; assert(!epview_mapped(0) && epview_nt(0)==3);
   t=3;e=2;assert(!epview_pair(0,&t,&e) && t==3 && e==2);
 }
+static void protect_flat_numbering(void) {
+  CatEp ref[]={ep(0,1,99,"2024-01-01","Special"),ep(1,1,11,"2024-01-01","First"),
+    ep(1,2,12,"2024-01-02","Second"),ep(2,1,13,"2024-01-03","Third"),ep(2,2,14,"2024-01-04","Fourth")};
+  CatEp flat[]={ep(1,1,11,"2024-01-01","Translated first"),ep(1,2,12,"2024-01-02","Second"),
+    ep(1,3,13,"2024-01-03","Translated third"),ep(1,4,14,"2024-01-04","Fourth"),
+    ep(1,5,15,"2024-01-05","Fifth")};
+  assert(epcorr_protects_seasons(ref,5,flat,5));
+  assert(epcorr_unique_match(ref,5,flat,5,0,epcorr_match)==-1);
+  assert(epcorr_unique_match(ref,5,flat,5,3,epcorr_match)==2);
+  // Conflicting IDs do not match just because the date and title do.
+  flat[2].tvdbEp=22; snprintf(flat[2].nome,sizeof flat[2].nome,"Third");
+  assert(epcorr_unique_match(ref,5,flat,5,3,epcorr_match)==-1);
+  flat[2].tvdbEp=13; flat[4].tvdbEp=13;
+  assert(epcorr_unique_match(ref,5,flat,5,3,epcorr_match)==-1);
+  flat[4].tvdbEp=15; flat[4].temporada=3;
+  assert(!epcorr_protects_seasons(ref,5,flat,5));
+  flat[4].temporada=1;
+  assert(!epcorr_protects_seasons(ref,3,flat,5));
+  CatEp sparse[]={ref[1],ref[3]};
+  assert(!epcorr_protects_seasons(sparse,2,flat,5));
+}
 int main(void) {
   int map[4], moved;
   CatEp a[]={ep(1,1,11,"2024-01-01","First"),ep(1,2,12,"2024-01-01","Second")};
@@ -81,6 +102,7 @@ int main(void) {
   b[1].tvdbEp=12; b[2].tvdbEp=12;
   assert(!epcorr_plan(a,2,b,3,map,&moved));
   split_numbering();
+  protect_flat_numbering();
   puts("episode_correction: PASS");
   return 0;
 }
