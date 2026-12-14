@@ -24,6 +24,13 @@ with tempfile.TemporaryDirectory(prefix="nuvio-source-refresh-") as directory:
     temp = Path(directory)
     (temp / "source_refresh_target.inc").write_text(
         block(app, app.index("static void idDoAlvo(")))
+    # The request router now depends on its actual foreground cancellation
+    # token. Extract the production helpers too, rather than mocking the
+    # cancellation policy or compiling the router with implicit declarations.
+    (temp / "source_refresh_cancel.inc").write_text(
+        "static int fioCancelado;\n" +
+        block(addons, addons.index("static int buscaRetirada(")) + "\n" +
+        block(addons, addons.index("static void retirarBusca(")) + "\n")
     (temp / "source_refresh_addons.inc").write_text(
         block(addons, addons.index("static void buscarPedido(")))
     watcher = block(app, app.index('{ static char ultimoAlvo[64] = "";'))
@@ -35,5 +42,5 @@ with tempfile.TemporaryDirectory(prefix="nuvio-source-refresh-") as directory:
     binary = str(temp / "test")
     subprocess.run([os.environ.get("CC", "cc"), *flags, "-I" + directory,
                     str(ROOT / "tests/source_refresh_identity.c"), "-o", binary], check=True)
-    for mode in range(6):
+    for mode in range(7):
         subprocess.run([binary, str(mode)], check=True)

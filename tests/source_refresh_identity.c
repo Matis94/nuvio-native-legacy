@@ -49,7 +49,8 @@ static void fontecache_vod_apagar(const char *a,const char *b,const char *c,Font
 static int fontecache_vod_pegar(const char *a,const char *b,const char *c,FontecacheEscopo *e,Stream **s,int *n,Uint32 *i){(void)a;(void)b;(void)c;(void)e;(void)s;(void)n;(void)i;return FC_NADA;}
 static void stream_definir_lista_idade(const Stream *s,int n,Uint32 i){(void)i;stream_definir_lista(s,n);}
 static int fontecache_pegar(const char *a,const char *b,Stream **s,int *n){(void)a;(void)b;(void)s;(void)n;return FC_NADA;}
-static void dispararBusca(void){requests++;if(requests==1)snprintf(firstRequest,sizeof firstRequest,"%s",alvoId);snprintf(lastRequest,sizeof lastRequest,"%s",alvoId);fioVivo=progLigado=1;estado=ADD_BUSCANDO;}
+#include "source_refresh_cancel.inc"
+static void dispararBusca(void){__atomic_store_n(&fioCancelado,0,__ATOMIC_RELEASE);requests++;if(requests==1)snprintf(firstRequest,sizeof firstRequest,"%s",alvoId);snprintf(lastRequest,sizeof lastRequest,"%s",alvoId);fioVivo=progLigado=1;estado=ADD_BUSCANDO;}
 #include "source_refresh_addons.inc"
 
 static void addons_buscar(const char *i,const char *t){buscarPedido(i,t,0);}
@@ -86,6 +87,20 @@ int main(int argc,char **argv){
  if(mode==3){assert(requests==2&&strcmp(firstRequest,lastRequest));puts("Confirmed: canonical S1E13 -> S2E1 changes target -> second source request");}
  if(mode==4){finish();int before=requests;buscarPedido(alvoId,alvoTipo,1);assert(requests==before+1&&cacheDrops==1);puts("PASS: explicit refresh still refetches");}
  if(mode==5){finish();int before=requests;addonVersion++;ticks+=2000;watch();assert(requests==before+1);puts("PASS: addon configuration change still refetches");}
+ if(mode==6){
+   // A finished request cannot be revived once cancelled; returning to its
+   // target while the worker is unwinding must replace, not clear, the queue.
+   if(!fioVivo)buscarPedido(alvoId,alvoTipo,1);
+   int before=requests;
+   assert(fioVivo&&!buscaRetirada());
+   buscarPedido("tt123:1:2","series",0);
+   assert(buscaRetirada()&&!strcmp(pendId,"tt123:1:2")&&sourceN==0);
+   buscarPedido("tt123:1:3","series",0);
+   assert(buscaRetirada()&&!strcmp(pendId,"tt123:1:3"));
+   buscarPedido("tt123:1:1","series",0);
+   assert(buscaRetirada()&&!strcmp(pendId,"tt123:1:1")&&requests==before);
+   puts("PASS: obsolete search is retired; newest queued request wins even when returning to the old target");
+ }
  {char id[64];metaReady=0;strcpy(series.imdb,"kitsu:41370");idDoAlvo(&series,id,sizeof id);assert(!strcmp(id,"kitsu:41370"));strcpy(series.tipo,"movie");strcpy(series.imdb,"tt123");idDoAlvo(&series,id,sizeof id);assert(!strcmp(id,"tt123"));}
  printf("mode=%d requests=%d first=%s last=%s cacheInvalidations=%d\n",mode,requests,firstRequest,lastRequest,cacheDrops);
  return 0;
