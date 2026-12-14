@@ -130,6 +130,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_TMDB_MAIS: return "aj_database";
     case AJ_TMDB_COL: return "aj_database";
     case AJ_TMDB_CW: return "aj_database";
+    case AJ_EP_CORRECTION: return "aj_database";
     case AJ_DET_META_EXT: return "aj_database";
     case AJ_DET_SO_CINEMETA: return "aj_database";
     case AJ_FONTE_MANUAL: return "aj_list-video";

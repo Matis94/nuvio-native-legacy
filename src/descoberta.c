@@ -21,6 +21,7 @@
 #include "cwordem.h"
 #include "js.h"
 #include "metaep.h"
+#include "episodecorrection.h"
 #include "recomenda.h"
 #include "trakt.h"
 #include "simkl.h"
@@ -46,6 +47,12 @@
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int contapend_reenviar(void) NV_PERFIL_OPCIONAL;
+// The isolated metadata fixtures do not link tracking or Settings.
+extern int ajustes_ep_correction(void) NV_PERFIL_OPCIONAL;
+extern int vistoep_estado(const char *, int, int) NV_PERFIL_OPCIONAL;
+extern int vistoep_total(const char *) NV_PERFIL_OPCIONAL;
+extern unsigned vistoep_revisao(void) NV_PERFIL_OPCIONAL;
+extern int prog_ler(ProgRegistro *, int) NV_PERFIL_OPCIONAL;
 // Isolated legacy fixtures may omit this boundary: missing means DEFER,
 // never a fabricated empty/complete account list. Complete apps link addons.c.
 extern int addons_copiar_identidades(AddonIdentidade *, int, unsigned, int) NV_PERFIL_OPCIONAL;
@@ -7901,30 +7908,10 @@ static void temporadasDosEps(const CatEp *eps, int n, TempsPub *tp) {
 // Merge mode for a base that is a source addon's file list: the other list's
 // text (DESC_MESCLA_TEXTO) and only its art.
 #define DESC_MESCLA_ARQUIVOS 3
-static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
-                                       const char *titulo, const char *sobre,
-                                       int modo, TempsPub *tp, int cedo,
-                                       int substituir, int pendente) {
-  CatEp *eps = malloc(sizeof(CatEp) * VIDEOS_MAX);
-  int n = 0;
-  if (!eps) return 0;
-  n = parsearEpisodios(corpo, eps, VIDEOS_MAX);
+static int publicarEpisodiosArray(CatEp *eps, int n, int alvoItem,
+                                  const char *titulo, TempsPub *tp, int cedo,
+                                  int substituir, int pendente) {
   if (tp && n) temporadasDosEps(eps, n, tp);
-  if (modo == DESC_MESCLA_ARQUIVOS) {
-    // A source addon's file list carries no episode art (MediaFusion sends the
-    // poster as every thumbnail): the other list's still, or the series
-    // backdrop when there is none (detail.c).
-    for (int i = 0; i < n; i++) eps[i].thumb[0] = 0;
-    modo = DESC_MESCLA_TEXTO;
-  }
-  if (sobre && n) {
-    CatEp *o = malloc(sizeof(CatEp) * VIDEOS_MAX);
-    if (o) {
-      int no = parsearEpisodios(sobre, o, VIDEOS_MAX);
-      desc_mesclar_episodios(eps, n, o, no, modo);
-      free(o);
-    }
-  }
   alvoItem = epPublicacaoIniciar(alvoItem);
   if (n && alvoItem >= 0 && (!cedo || !cat_n_episodios(alvoItem))) {
     int antigos = cat_n_episodios(alvoItem);
@@ -8009,6 +7996,32 @@ static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
   return n;
 }
 
+static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
+                                       const char *titulo, const char *sobre,
+                                       int modo, TempsPub *tp, int cedo,
+                                       int substituir, int pendente) {
+  CatEp *eps = malloc(sizeof(CatEp) * VIDEOS_MAX);
+  int n = 0;
+  if (!eps) return 0;
+  n = parsearEpisodios(corpo, eps, VIDEOS_MAX);
+  if (modo == DESC_MESCLA_ARQUIVOS) {
+    // A source addon's file list carries no episode art (MediaFusion sends the
+    // poster as every thumbnail): the other list's still, or the series
+    // backdrop when there is none (detail.c).
+    for (int i = 0; i < n; i++) eps[i].thumb[0] = 0;
+    modo = DESC_MESCLA_TEXTO;
+  }
+  if (sobre && n) {
+    CatEp *o = malloc(sizeof(CatEp) * VIDEOS_MAX);
+    if (o) {
+      int no = parsearEpisodios(sobre, o, VIDEOS_MAX);
+      desc_mesclar_episodios(eps, n, o, no, modo);
+      free(o);
+    }
+  }
+  return publicarEpisodiosArray(eps, n, alvoItem, titulo, tp, cedo, substituir, pendente);
+}
+
 static int publicarEpisodiosEx(const char *corpo, int alvoItem, const char *titulo,
                                const char *sobre, int modo, TempsPub *tp, int cedo) {
   return publicarEpisodiosEscolhidos(corpo, alvoItem, titulo, sobre, modo, tp,
@@ -8038,6 +8051,141 @@ static int publicarEpisodiosPendentes(const char *corpo, int alvoItem,
                                      0, 0, 1);
 }
 
+// Independent Cinemeta metadata: the ordinary provider path can be satisfied
+// by Nuvio and never contact Cinemeta. Cache this response under its own key.
+typedef struct {
+  pthread_t thread;
+  NvPerfilSessao sessao;
+  char id[64];
+  char *corpo;
+  int running, attempted;
+} EpCorrectionProbe;
+
+static void *epCorrectionWorker(void *arg) {
+  EpCorrectionProbe *p = arg;
+  if (!descSessaoVincular(p->sessao)) return NULL;
+  char key[96];
+  snprintf(key, sizeof key, "episode-cine/series/%s", p->id);
+  unsigned g = metaCacheGeracao();
+  p->corpo = metaCacheObter(key);
+  if (p->corpo || metaNegAtiva(key)) return NULL;
+  MetaprovCineResult result;
+  char *body = metaprov_meta_cinemeta_com("series", p->id, 2, NULL, NULL, &result);
+  if (!descSessaoAtual()) { free(body); return NULL; }
+  if (body) {
+    const char *meta = strstr(body, "\"meta\"");
+    char id[64] = "", type[16] = "";
+    if (meta) meta = strchr(meta, '{');
+    if (meta) {
+      js_texto_raiz_em(meta, js_fim(meta), "id", id, sizeof id);
+      js_texto_raiz_em(meta, js_fim(meta), "type", type, sizeof type);
+    }
+    if (strcmp(id,p->id) || strcmp(type,"series")) { free(body); return NULL; }
+    metaCacheGuardar(key, body, g);
+    p->corpo = body;
+  } else metaNegGuardar(key, g);
+  return NULL;
+}
+
+static void epCorrectionStart(EpCorrectionProbe *p, const char *id) {
+  if (p->attempted || !ajustes_ep_correction || !ajustes_ep_correction() ||
+      !idbase_e_imdb(id) || !id[0]) return;
+  p->attempted = 1;
+  snprintf(p->id, sizeof p->id, "%s", id);
+  p->sessao = descSessao();
+  p->running = pthread_create(&p->thread, NULL, epCorrectionWorker, p) == 0;
+}
+
+static void epCorrectionJoin(EpCorrectionProbe *p) {
+  if (p && p->running) {
+    pthread_join(p->thread, NULL);
+    p->running = 0;
+  }
+}
+
+static void epCorrectionFree(EpCorrectionProbe *p) {
+  epCorrectionJoin(p);
+  free(p->corpo);
+  p->corpo = NULL;
+}
+
+// Existing history is keyed by numeric pairs, and the watched import from
+// both trackers is not generally identity-aware. Do not turn a different
+// layout into new history by guessing. An already complete, matching Trakt
+// map is sufficient proof of its numbering; Simkl and local resume require
+// additional identity support, so the conservative path keeps their layout.
+static int epCorrectionTrackingSafe(const char *id, const CatEp *cine, int n, int item) {
+  CatItem current;
+  if (!cat_copiar_item(item,&current) || current.progresso > 0) return 0;
+  unsigned rev = vistoep_revisao ? vistoep_revisao() : 0;
+  if (simkl_ativo() || !trakt_ativo() || !vistoep_total ||
+      !vistoep_estado || !prog_ler || vistoep_total(id) != n) return 0;
+  // Numeric local resume records carry no verified episode identity.
+  ProgRegistro *regs = malloc(PROG_MAX * sizeof *regs);
+  if (!regs) return 0;
+  int nr = prog_ler(regs, PROG_MAX), conflict = 0;
+  for (int i=0; i<nr; i++)
+    if (!strcmp(regs[i].contentId,id) && regs[i].episodio > 0) { conflict=1; break; }
+  free(regs);
+  if (conflict) return 0;
+  for (int i = 0; i < n; i++)
+    if (vistoep_estado(id, cine[i].temporada, cine[i].episodio) < 0) return 0;
+  return !vistoep_revisao || vistoep_revisao() == rev;
+}
+
+// Keep the chosen metadata provider's text and artwork, but only for the
+// matched real episode, never by an alternate numeric S/E pair.
+static void epCorrectionEnrich(CatEp *to, const CatEp *from) {
+  if (from->nome[0] && !nomeEpisodioReserva(from->nome, from->episodio))
+    snprintf(to->nome, sizeof to->nome, "%s", from->nome);
+  if (from->sinopse[0]) snprintf(to->sinopse,sizeof to->sinopse,"%s",from->sinopse);
+  if (from->thumb[0]) snprintf(to->thumb,sizeof to->thumb,"%s",from->thumb);
+  if (from->duracao[0]) snprintf(to->duracao,sizeof to->duracao,"%s",from->duracao);
+  if (!to->data[0]) snprintf(to->data,sizeof to->data,"%s",from->data);
+  if (!to->dataIso[0]) snprintf(to->dataIso,sizeof to->dataIso,"%s",from->dataIso);
+  if (from->notaImdb) to->notaImdb = from->notaImdb;
+  if (!to->tvdbEp) to->tvdbEp = from->tvdbEp;
+}
+
+static int epCorrectionPublish(EpCorrectionProbe *p, const char *base,
+                               int item, const char *title, TempsPub *tp,
+                               int fileList) {
+  if (!p || (!p->running && !p->corpo) || fileList) return 0;
+  epCorrectionJoin(p);
+  if (!p->corpo || epPedidoSaiu() || !descSessaoAtual() ||
+      !ajustes_ep_correction || !ajustes_ep_correction()) return 0;
+  int brutos=0, nc=metaContarEpisodios(p->corpo,&brutos);
+  int nb=metaContarEpisodios(base,NULL), moved=0, ok=0;
+  if (nc <= 0 || nc < nb || nc > VIDEOS_MAX || nb > VIDEOS_MAX ||
+      metaListaDeArquivos(nc,brutos) || brutos != nc) return 0;
+  CatEp *a=malloc((size_t)(nb ? nb : 1)*sizeof *a), *b=malloc((size_t)nc*sizeof *b);
+  int *map=malloc((size_t)(nb ? nb : 1)*sizeof *map);
+  if (!a || !b || !map) goto done;
+  if ((nb && parsearEpisodios(base,a,nb)!=nb) || parsearEpisodios(p->corpo,b,nc)!=nc)
+    goto done;
+  // Generated labels reflect a numeric pair, not the identity of an episode.
+  // Removing them from the proof prevents same-day placeholders from matching.
+  for (int i=0; i<nb; i++) if (nomeEpisodioReserva(a[i].nome,a[i].episodio)) a[i].nome[0]=0;
+  for (int i=0; i<nc; i++) if (nomeEpisodioReserva(b[i].nome,b[i].episodio)) b[i].nome[0]=0;
+  if (!epcorr_plan(a,nb,b,nc,map,&moved)) goto done;
+  if (moved && !epCorrectionTrackingSafe(p->id,b,nc,item)) {
+    printf("[desc] episode correction: keeping current numbering; tracking identity not verified\n");
+    goto done;
+  }
+  for (int i=0; i<nb; i++) epCorrectionEnrich(&b[map[i]],&a[i]);
+  // Copying proven TVDB IDs must never introduce an ambiguous identity.
+  for (int i=0; i<nc; i++) if (b[i].tvdbEp > 0)
+    for (int j=0; j<i; j++) if (b[j].tvdbEp==b[i].tvdbEp) goto done;
+  printf("[desc] episode correction: verified %d -> %d episodes (numbering changed=%d)\n",nb,nc,moved);
+  fflush(stdout);
+  publicarEpisodiosArray(b,nc,item,title,tp,0,1,0);
+  b=NULL; ok=1;
+  arte_reserva_episodios(p->id,p->corpo);
+done:
+  free(a); free(b); free(map);
+  return ok;
+}
+
 // O Cinemeta as vezes conhece MENOS episodios que o addon de metadados do
 // usuario (#174: "Mis muertos tristes" tinha 1 de 4; #175: a serie so estava
 // completa noutra fonte). Pergunta o /meta/series de cada addon ativo que
@@ -8052,13 +8200,13 @@ static int publicarEpisodiosPendentes(const char *corpo, int alvoItem,
 // se e menor, a do Cinemeta fica e leva nome e sinopse do addon nos episodios
 // que os dois tem. Devolve 1 quando o texto do addon entrou.
 static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
-                            const char *corpoCine, int nCine, int aplicar, TempsPub *tp) {
+                            const char *corpoCine, int nCine, int aplicar, TempsPub *tp, EpCorrectionProbe *probe) {
   char *melhorCorpo = NULL;
   const char *melhorNome = "";
   int melhor = 0, melhorArq = 0, i, n = addons_n(), usouTexto = 0;
   char *melhorFonte = NULL;
   const char *nomeFonte = "";
-  int nFonte = 0, arqFonte = 0;
+  int nFonte = 0, arqFonte = 0, melhorDaFonte = 0;
   for (i = 0; i < n; i++) {
     char *c2 = metaDoAddon(i, "series", serie);
     int n2, brutos = 0, arq, fonte;
@@ -8106,7 +8254,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
   if (melhorFonte && nFonte > melhor) {
     if (!melhorCorpo || metaArquivosCompativeis(melhorFonte, melhorCorpo)) {
       free(melhorCorpo);
-      melhorCorpo = melhorFonte; melhor = nFonte; melhorArq = arqFonte; melhorNome = nomeFonte;
+      melhorCorpo = melhorFonte; melhor = nFonte; melhorArq = arqFonte; melhorNome = nomeFonte; melhorDaFonte = 1;
       melhorFonte = NULL;
     } else {
       printf("[desc] %s: %s would replace seasons or episode coverage from %s; keeping metadata\n",
@@ -8115,7 +8263,10 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     }
   }
   free(melhorFonte);
-  if (!melhorCorpo) return 0;
+  if (!melhorCorpo) {
+    epCorrectionPublish(probe, corpoCine, alvoItem, titulo, tp, 0);
+    return 0;
+  }
   if (melhorArq) {
     // So chegou aqui por saber MAIS episodios. A lista e dela; o texto nao:
     // o nome do Cinemeta entra por cima nos episodios que os dois tem, e o
@@ -8128,6 +8279,9 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
                                 DESC_MESCLA_ARQUIVOS, tp);
     arte_reserva_episodios(serie, melhorCorpo);
   } else if (melhor > nCine || (aplicar && melhor >= nCine)) {
+    if (epCorrectionPublish(probe, melhorCorpo, alvoItem, titulo, tp, melhorDaFonte)) {
+      free(melhorCorpo); return aplicar;
+    }
     printf("[desc] %s: %s tem %d episodios contra %d do Cinemeta; usando a lista do addon\n",
            titulo, melhorNome, melhor, nCine);
     fflush(stdout);
@@ -8136,6 +8290,8 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
                                 DESC_MESCLA_VAZIOS, tp);
     arte_reserva_episodios(serie, melhorCorpo);
     usouTexto = aplicar;
+  } else if (epCorrectionPublish(probe, corpoCine, alvoItem, titulo, tp, 0)) {
+    free(melhorCorpo); return 0;
   } else if (aplicar) {
     printf("[desc] %s: %s tem %d episodios contra %d do Cinemeta; nome e sinopse do addon\n",
            titulo, melhorNome, melhor, nCine);
@@ -8677,7 +8833,7 @@ static void completarFicha(CatItem *d, const MetaFontes *mf, const char *tipo) {
 // preenche o que faltar neles). Lista de ARQUIVOS mantida devolve 0: o nome
 // dela nao e texto que valha proteger da traducao.
 static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *serie,
-                               const MetaFontes *mf, TempsPub *tp) {
+                               const MetaFontes *mf, TempsPub *tp, EpCorrectionProbe *probe) {
   int i, fonte = -1, outro = -1, mesmoId = idbase_e_imdb(serie);
   int nEp[META_FONTES_MAX], arq[META_FONTES_MAX];
   for (i = 0; i < mf->n; i++) {
@@ -8722,10 +8878,13 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   }
   // Lista de arquivos que ficou (sabe mais episodios): o nome dela e nome de
   // arquivo, entao o do Cinemeta entra por cima nos episodios que os dois tem.
-  publicarEpisodiosSubstituir(mf->corpo[fonte], alvoItem, titulo,
-                              outro >= 0 ? mf->corpo[outro] : NULL,
-                              modo, tp);
-  arte_reserva_episodios(serie, mf->corpo[fonte]);
+  if (!epCorrectionPublish(probe, mf->corpo[fonte], alvoItem, titulo, tp,
+                           arq[fonte] || mf->stream[fonte])) {
+    publicarEpisodiosSubstituir(mf->corpo[fonte], alvoItem, titulo,
+                                outro >= 0 ? mf->corpo[outro] : NULL,
+                                modo, tp);
+    arte_reserva_episodios(serie, mf->corpo[fonte]);
+  }
   // Lista de arquivos nao e "texto do addon" (como em episodiosDoAddon): com 1
   // o TMDB so preencheria vazios e os nomes de arquivo que sobraram ficariam.
   return (!mf->cine[fonte] && !arq[fonte]) ||
@@ -8802,9 +8961,16 @@ static void *buscarEps(void *u) {
   // CATALOGO PRIMEIRO (metaCatalogo, logo acima): a ficha do addon que PUBLICOU o
   // item, e o Cinemeta so como complemento. Devolve 0 quando nao ha nada
   // util — ai o caminho de sempre: Cinemeta para "tt", nada para o resto.
+  EpCorrectionProbe probe = {0};
+  if (!strcmp(orig->tipo, "series")) {
+    char probeId[64];
+    idbase_copiar(orig->imdb, probeId, sizeof probeId);
+    epCorrectionStart(&probe, probeId);
+  }
   if (catalogoPrimeiro(orig)) viaCatalogo = metaCatalogoResolver(orig, &mf, alvoItem);
-  if (epPedidoSaiu()) { metaFontesLiberar(&mf); epConcluir(); return NULL; }
+  if (epPedidoSaiu()) { epCorrectionFree(&probe); metaFontesLiberar(&mf); epConcluir(); return NULL; }
   if (!viaCatalogo && strncmp(orig->imdb, "tt", 2) && strncmp(orig->imdb, "tmdb:", 5)) {
+    epCorrectionFree(&probe);
     metaFontesLiberar(&mf);
     epConcluir();
     return NULL;
@@ -8846,7 +9012,7 @@ static void *buscarEps(void *u) {
     ehFilme = strcmp(tipos[ti], "series") != 0;
     if (ultimo || desc_meta_tem_temporadas(corpo)) break;
   }
-  if (!corpo || preCede(meuId)) { metaFontesLiberar(&mf); free(corpo); epConcluir(); return NULL; }
+  if (!corpo || preCede(meuId)) { epCorrectionFree(&probe); metaFontesLiberar(&mf); free(corpo); epConcluir(); return NULL; }
   if (nTipos > 1) {
     const char *resolvido = ehFilme ? "movie" : "series";
     printf("[desc] %s: tipo '%s' do catalogo resolvido como '%s' pelo /meta\n",
@@ -8867,8 +9033,10 @@ static void *buscarEps(void *u) {
   int aplicar = !viaCatalogo && (externo || (idiomaNaoIngles() && !tmdbTraduz));
   int epsDoAddon = 0;
   TempsPub tp = {0};
-  if (!ehFilme && viaCatalogo)
-    epsDoAddon = episodiosDoCatalogo(alvoItem, it->titulo, serie, &mf, &tp);
+  if (!ehFilme && viaCatalogo) {
+    epCorrectionStart(&probe, serie);
+    epsDoAddon = episodiosDoCatalogo(alvoItem, it->titulo, serie, &mf, &tp, &probe);
+  }
   else if (!ehFilme) {
     int nCine = publicarEpisodiosPendentes(corpo, alvoItem, it->titulo, &tp);
     // Temporada e data de cada episodio para a reserva do still: quando o
@@ -8879,8 +9047,10 @@ static void *buscarEps(void *u) {
     // nCine publicado para em VIDEOS_MAX, e contra ele uma lista com os mesmos
     // episodios acima do teto "sabia mais" so por nao estar cortada.
     if (nCine >= VIDEOS_MAX) nCine = desc_meta_n_episodios(corpo);
-    epsDoAddon = episodiosDoAddon(alvoItem, serie, it->titulo, corpo, nCine, aplicar, &tp);
+    epCorrectionStart(&probe, serie);
+    epsDoAddon = episodiosDoAddon(alvoItem, serie, it->titulo, corpo, nCine, aplicar, &tp, &probe);
   }
+  epCorrectionFree(&probe);
   // O MAPA DE EPISODIOS VISTOS NAO E PEDIDO AQUI, e essa linha existe para dizer
   // por que: extras.c JA baixa /shows/<id>/progress/watched ao abrir o titulo,
   // e agora alimenta vistoep de la. Uma versao deste arquivo chegou a pedir de
@@ -9983,6 +10153,15 @@ void desc_episodios_pendente(void) {
 
 // Manual addon sync may leave URLs unchanged although their configuration changed.
 // Keep visible details, but force their next opening to fetch fresh metadata.
+void desc_episodios_invalidar(void) {
+  pthread_mutex_lock(&epPedidoTrava);
+  epGeracao++;
+  fioEpVivo = 0;
+  pendItem = -1;
+  cat_invalidar_detalhes();
+  pthread_mutex_unlock(&epPedidoTrava);
+}
+
 void desc_meta_cache_limpar(void) {
   int removidos = 0;
   pthread_mutex_lock(&epPedidoTrava);
