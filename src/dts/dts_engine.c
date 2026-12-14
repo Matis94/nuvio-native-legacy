@@ -222,6 +222,10 @@ struct DtsEngine {
   int64_t mp4_side_start;
   long mp4_side_size;
   int mp4_side_reserved, mp4_split_active;
+  /* Non-overlapping MP4 sample indexes identify the audio region even after
+   * a discontinuous seek; physical offset order alone cannot identify it. */
+  int64_t mp4_audio_lo, mp4_audio_hi;
+  int mp4_seek_recycle;
   unsigned mp4_seek_logs, mp4_packet_logs, mp4_audio_samples, mp4_video_samples;
   uint64_t mp4_diag_started_ns;
   int64_t mp4_last_packet_pos;
@@ -1536,12 +1540,48 @@ static void range_wait_priority(DtsEngine *e,DtsRangeJob *job) {
   (void)e;(void)job;
 #endif
 }
+/* The MOV sample indexes already belong to libavformat. Inspect their
+ * extents once (no allocation). Only use explicit audio routing when the
+ * selected tracks occupy disjoint regions far apart in the file. Interleaved
+ * or incomplete indexes keep the existing adjacent-block heuristic. */
+static int plain_mp4_index_span(AVStream *stream,int64_t *lo,int64_t *hi) {
+  int n=avformat_index_get_entries_count(stream);
+  if(n<2)return 0;
+  *lo=INT64_MAX;*hi=0;
+  for(int i=0;i<n;i++) {
+    const AVIndexEntry *entry=avformat_index_get_entry(stream,i);
+    if(!entry || entry->pos<0 || entry->size<0 || entry->pos>INT64_MAX-entry->size)return 0;
+    if(!entry->size)continue;
+    if(entry->pos<*lo)*lo=entry->pos;
+    if(entry->pos+entry->size>*hi)*hi=entry->pos+entry->size;
+  }
+  return *lo<*hi;
+}
+static void plain_mp4_index_split(DtsEngine *e) {
+  e->mp4_audio_lo=e->mp4_audio_hi=0;
+  if(e->mp4_side_reserved!=2 || !e->fmt || e->info.audio_stream<0 ||
+     e->info.video_stream<0)return;
+  int64_t vlo,vhi,alo,ahi;
+  if(!plain_mp4_index_span(e->fmt->streams[e->info.video_stream],&vlo,&vhi) ||
+     !plain_mp4_index_span(e->fmt->streams[e->info.audio_stream],&alo,&ahi) ||
+     (vhi>alo && ahi>vlo) || llabs(vlo-alo)<2*RANGE_BYTES_DV)return;
+  e->mp4_audio_lo=alo;e->mp4_audio_hi=ahi;
+  e->mp4_split_active=1;
+  printf("[mp4-cache] event=index-split videoStart=%lld videoEnd=%lld audioStart=%lld audioEnd=%lld\n",
+    (long long)vlo,(long long)vhi,(long long)alo,(long long)ahi);
+  fflush(stdout);
+}
+static int plain_mp4_audio_position(const DtsEngine *e,int64_t pos) {
+  return pos>=e->mp4_audio_lo && pos<e->mp4_audio_hi;
+}
 /* A read far from the current block keeps that block: it is the other track's
  * data. Always replace the older one, or a block left behind by a seek stays
  * forever and every switch between video and audio downloads again. Nearby
  * reads replace the block in their own region. */
 static void plain_mp4_keep_range(DtsEngine *e, int64_t start) {
-  if(!e->mp4_side_reserved || !e->cache || e->cache_size<=0 ||
+  /* An indexed split has a dedicated audio slot. Never replace it with
+   * the old video block when the main queue changes after a seek. */
+  if(e->mp4_audio_hi || !e->mp4_side_reserved || !e->cache || e->cache_size<=0 ||
      llabs(start-e->cache_start)<2*RANGE_BYTES_DV) return;
   free(e->mp4_side_cache);
   e->mp4_side_cache=e->cache;
@@ -1550,7 +1590,8 @@ static void plain_mp4_keep_range(DtsEngine *e, int64_t start) {
   e->cache=NULL;
 }
 static int64_t plain_mp4_side_available(const DtsEngine *e) {
-  if(!e->mp4_side_cache || e->pos<e->mp4_side_start) return 0;
+  if(!e->mp4_side_cache || e->pos<e->mp4_side_start ||
+     (e->mp4_audio_hi && !plain_mp4_audio_position(e,e->pos)))return 0;
   int64_t available=e->mp4_side_size-(e->pos-e->mp4_side_start);
   return available>0?available:0;
 }
@@ -1558,14 +1599,13 @@ static int64_t plain_mp4_side_available(const DtsEngine *e) {
  * shares the normal HTTP workers and never advances the main range cursor.
  * In split MP4 playback the side block usually holds audio. Renew it in
  * place rather than switching the main queue to audio and back to video.
- * Only the adjacent side interval is eligible; arbitrary seeks still use
- * the existing reset/reposition path. Called with range_lock held. */
-static DtsRangeJob *plain_mp4_queue_side(DtsEngine *e,int demand) {
+ * Indexed split audio can also jump to a new interval after a seek.
+ * Unclassified offsets still use the existing reset/reposition path.
+ * Called with range_lock held. */
+static DtsRangeJob *plain_mp4_queue_side_at(DtsEngine *e,int64_t start,int demand) {
   if(e->mp4_side_reserved!=2 || !e->mp4_split_active || e->opening ||
-     !e->mp4_side_cache || e->mp4_side_size<=0 ||
-     e->mp4_side_start>INT64_MAX-e->mp4_side_size ||
+     start<0 || (e->mp4_audio_hi && !plain_mp4_audio_position(e,start)) ||
      cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))return NULL;
-  int64_t start=e->mp4_side_start+e->mp4_side_size;
   if(e->total>=0 && start>=e->total)return NULL;
   DtsRangeJob *job=&e->ranges[e->range_slots];
   if(job->state && job->start!=start) {
@@ -1592,33 +1632,55 @@ static DtsRangeJob *plain_mp4_queue_side(DtsEngine *e,int demand) {
   }
   return job;
 }
+static DtsRangeJob *plain_mp4_queue_side(DtsEngine *e,int demand) {
+  if(!e->mp4_side_cache || e->mp4_side_size<=0 ||
+     e->mp4_side_start>INT64_MAX-e->mp4_side_size)return NULL;
+  return plain_mp4_queue_side_at(e,e->mp4_side_start+e->mp4_side_size,demand);
+}
 /* Only called by the converter reader (no pending source socket). Return 1
  * after replacing the side block, 0 for a normal seek/miss, or an AVERROR.
  * Keep the current main block AND all its queued/ready intervals intact. */
 static int plain_mp4_refill_side(DtsEngine *e) {
-  if(e->mp4_side_reserved!=2 || !e->mp4_split_active || !e->mp4_side_cache ||
-     e->mp4_side_size<=0 || e->mp4_side_start>INT64_MAX-e->mp4_side_size)return 0;
-  int64_t next=e->mp4_side_start+e->mp4_side_size;
-  if(e->pos<next || e->pos-next>=e->range_bytes ||
-     !e->cache || llabs(e->pos-e->cache_start)<2*RANGE_BYTES_DV)return 0;
+  if(e->mp4_side_reserved!=2 || !e->mp4_split_active || e->opening)return 0;
+  int indexed=e->mp4_audio_hi!=0;
+  int64_t next=e->mp4_side_cache && e->mp4_side_size>0 &&
+    e->mp4_side_start<=INT64_MAX-e->mp4_side_size?e->mp4_side_start+e->mp4_side_size:-1;
+  int adjacent=next>=0 && e->pos>=next && e->pos-next<e->range_bytes;
+  if(indexed) {
+    if(!plain_mp4_audio_position(e,e->pos))return 0;
+    /* After a timeline seek audio may jump anywhere in its own region.
+     * Fetch that exact interval in the reserved side slot, not the main
+     * queue. Audio can even be the first packet requested after a seek. */
+    if(!adjacent || !plain_mp4_audio_position(e,next))next=e->pos;
+  } else if(!adjacent || !e->cache || llabs(e->pos-e->cache_start)<2*RANGE_BYTES_DV)return 0;
+  if(!start_ranges(e))return AVERROR(ENOMEM);
   uint64_t begun=clock_ns(CLOCK_MONOTONIC);
   pthread_mutex_lock(&e->range_lock);
-  DtsRangeJob *job=plain_mp4_queue_side(e,1);
-  if(!job) { pthread_mutex_unlock(&e->range_lock); return 0; }
-  __atomic_store_n(&job->urgent,1,__ATOMIC_RELAXED);
-  while(job->state!=3 && !cancelled(e) && !__atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))
-    pthread_cond_wait(&e->range_wake,&e->range_lock);
-  if(cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) {
-    pthread_mutex_unlock(&e->range_lock);return AVERROR_EXIT;
-  }
-  long count=job->count;
-  int valid=job->data && job->status==206 && count>0 &&
-            count<=RANGE_BYTES_DV && e->pos-job->start<count;
-  if(!valid) {
-    /* A speculative request may have failed or returned a short prefix
-     * which does not cover a seek. Let the normal reader retry at pos. */
+  DtsRangeJob *job;
+  long count;
+  for(;;) {
+    job=plain_mp4_queue_side_at(e,next,1);
+    if(!job) {
+      pthread_mutex_unlock(&e->range_lock);
+      return cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)?AVERROR_EXIT:0;
+    }
+    __atomic_store_n(&job->urgent,1,__ATOMIC_RELAXED);
+    while(job->state!=3 && !cancelled(e) && !__atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))
+      pthread_cond_wait(&e->range_wake,&e->range_lock);
+    if(cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED)) {
+      pthread_mutex_unlock(&e->range_lock);return AVERROR_EXIT;
+    }
+    count=job->count;
+    if(job->data && job->status==206 && count>0 && count<=RANGE_BYTES_DV &&
+       e->pos>=job->start && e->pos-job->start<count)break;
+    /* A short speculative response may not cover the new position.
+     * Retry at the exact byte without touching the video queue. */
     free(job->data);job->data=NULL;job->state=0;
-    pthread_mutex_unlock(&e->range_lock);return 0;
+    if(!indexed || next==e->pos) {
+      pthread_mutex_unlock(&e->range_lock);
+      return indexed?AVERROR(EIO):0;
+    }
+    next=e->pos;
   }
   uint64_t elapsed=clock_ns(CLOCK_MONOTONIC)-begun;
   e->metrics.range_requests++;
@@ -1881,6 +1943,35 @@ static void plain_mp4_log_packet(DtsEngine *e) {
     pts==INT64_MIN?-1.0:pts/1e6,dts==INT64_MIN?-1.0:dts/1e6);
   fflush(stdout);
 }
+/* A timeline seek inside already downloaded video may leave older ranges
+ * behind the new playhead. Recycle only those slots, not the audio slot or
+ * the useful video ranges ahead. Ordinary inter-track AVIO seeks must not
+ * trigger this; wait for the first actual video packet after a user seek. */
+static void plain_mp4_recycle_before_video(DtsEngine *e,int64_t position) {
+  if(!e->mp4_audio_hi || !e->range_threads)return;
+  pthread_mutex_lock(&e->range_lock);
+  int released=0;
+  for(int i=0;i<e->range_slots;i++) {
+    DtsRangeJob *job=&e->ranges[i];
+    if(!job->state || job->end>=position)continue;
+    __atomic_store_n(&job->cancel,1,__ATOMIC_RELAXED);
+    if(job->state==1)job->state=0;
+    released++;
+  }
+  if(released) {
+    for(int i=0;i<e->range_slots;i++) {
+      DtsRangeJob *job=&e->ranges[i];
+      if(job->end>=position)continue;
+      while(job->state==2)pthread_cond_wait(&e->range_wake,&e->range_lock);
+      free(job->data);job->data=NULL;job->state=0;
+    }
+    if(!cancelled(e) && !__atomic_load_n(&e->interrupt,__ATOMIC_RELAXED))queue_ranges(e);
+    printf("[mp4-cache] event=seek-recycle position=%lld slots=%d\n",
+      (long long)position,released);
+    fflush(stdout);
+  }
+  pthread_mutex_unlock(&e->range_lock);
+}
 static int read_packet(DtsEngine *e) {
 #ifdef NV_MP4_BD_TEST
   if(e->mp4)return mp4_read_packet(e);
@@ -1888,8 +1979,13 @@ static int read_packet(DtsEngine *e) {
   int r=av_read_frame(e->fmt,e->in);
   if(r>=0) {
     if(e->plain_mp4 && e->in->stream_index==e->info.video_stream &&
-       e->in->pos>=0 && e->in->pos<=INT64_MAX-e->in->size)
+       e->in->pos>=0 && e->in->pos<=INT64_MAX-e->in->size) {
       e->mp4_video_pos=e->in->pos+e->in->size;
+      if(e->mp4_seek_recycle) {
+        e->mp4_seek_recycle=0;
+        plain_mp4_recycle_before_video(e,e->mp4_video_pos);
+      }
+    }
     plain_mp4_log_packet(e);
   }
   return r;
@@ -1955,6 +2051,7 @@ static void close_media(DtsEngine *e) {
   free(e->cache); e->cache=NULL; free(e->url); e->url=NULL;
   free(e->mp4_side_cache); e->mp4_side_cache=NULL;
   e->mp4_side_reserved=e->mp4_split_active=0;
+  e->mp4_audio_lo=e->mp4_audio_hi=0;e->mp4_seek_recycle=0;
   free(e->headers); e->headers=NULL;
   free(e->source_public_headers); e->source_public_headers=NULL;
 #ifdef NV_HTTP_BUFFER_DIAG
@@ -3003,6 +3100,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
                       !strstr(e->fmt->iformat->name,"mov")))
     return fail(e,"MP4 retry takes H.264 MP4 only",0);
+  if(e->plain_mp4)plain_mp4_index_split(e);
   const char *filter=vp->codec_id==AV_CODEC_ID_H264?"h264_mp4toannexb":vp->codec_id==AV_CODEC_ID_HEVC?"hevc_mp4toannexb":NULL;
   if(!filter && vp->codec_id!=AV_CODEC_ID_VP9 && vp->codec_id!=AV_CODEC_ID_AV1)
     return fail(e,external?"The picture of this source is an old codec (XviD/DivX): audio from another version needs H.264 or HEVC"
@@ -3106,6 +3204,7 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   swr_free(&e->swr); av_audio_fifo_free(e->fifo); e->fifo=NULL;
   av_channel_layout_uninit(&e->input_layout);
   e->info.audio_stream=stream;e->has_core=0;e->error[0]=0;
+  if(e->plain_mp4)plain_mp4_index_split(e);
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
   // Always seek, including position zero, to reset libavformat's packet queue.
   if(configure_audio(e,core,0)<0) return -1;
@@ -5572,6 +5671,7 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
   if(!e || !e->fmt || !isfinite(seconds) || seconds<0 || seconds>INT64_MAX/1000000000.0) return -1;
   if(cancelled(e)) return fail(e,"Cancelled",0);
   e->mp4_video_pos=-1;
+  e->mp4_seek_recycle=e->mp4_audio_hi!=0;
 #ifdef NV_MP4_BD_TEST
   if(e->mp4)mp4_pair_reset(e);
 #endif

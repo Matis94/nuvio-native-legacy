@@ -30,9 +30,12 @@ for workers in 1 2; do
   sed -n '/^video=/p' "$TMP/split-audio.log" > "$TMP/split-audio.hash"
   test -s "$TMP/normal.hash"
   cmp "$TMP/normal.hash" "$TMP/split-audio.hash"
+  if grep -q "event=index-split" "$TMP/normal.log"; then exit 1; fi
+  grep -q "event=index-split" "$TMP/split-audio.log"
   NV_TEST_HTTP_WORKERS=$workers "$TMP/engine" --plain-mp4 "$TMP/split-near-end.mp4" 2 > "$TMP/split-near-end.log"
   sed -n '/^video=/p' "$TMP/split-near-end.log" > "$TMP/split-near-end.hash"
   cmp "$TMP/normal.hash" "$TMP/split-near-end.hash"
+  grep -q "event=index-split" "$TMP/split-near-end.log"
 done
 printf '1\n00:00:00,500 --> 00:00:01,500\nDTS subtitle fixture\n' > "$TMP/input.srt"
 ffmpeg -hide_banner -loglevel error \
