@@ -201,6 +201,8 @@ typedef struct {
   // CatEp nao tem dump binario; o cache de metadata guarda o JSON original.
   char dataIso[32];
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
+  // Optional presentation only. Canonical T/E and vid never change.
+  int  displayT, displayE; // displayE > 0 means a verified alias
 } CatEp;
 
 // Le <dir>/catalogo.txt. Devolve quantos itens carregou (0 = nenhum, e quem

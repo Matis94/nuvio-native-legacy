@@ -28,6 +28,7 @@
 #include "focoprof.h"
 #include "posterprov.h"
 #include "episodios.h"
+#include "episodeview.h"
 #include "fontepref.h"
 #include "idioma.h"
 #include "ctxmenu.h"
@@ -231,6 +232,7 @@ static unsigned revistaVista;
 // cat_geracao_episodios() da ultima vez que se conferiu a lista. Zerada na
 // abertura (abrirInterno) para o primeiro quadro conferir sempre.
 static unsigned epGerVista; static int epGerConferido;
+static int epViewWasMapped;
 // O tipo (serie ou nao) com que os extras foram pedidos nesta abertura. Item
 // de tipo incerto ("anime" de catalogo do AIOMetadata) abre como filme e o
 // /meta o resolve como serie depois (descoberta.c, buscarEps): ai os extras
@@ -758,7 +760,7 @@ static int audTemp(void) {
   // andar sozinha com esquerda/direita; os graficos seguem a aba, que e o
   // que esta logo acima deles.
   if (ratSinc && ratTemp >= 0 && ratTemp < n) return ratTemp;
-  alvo = temporadaEm(temporada);
+  alvo = epview_canonical_season(idx, temporadaEm(temporada));
   for (t = 0; t < n; t++) if (extras_temporada_numero(t) == alvo) return t;
   return -1;
 }
@@ -882,10 +884,10 @@ static int epAbsoluto(int c) {
   if (c < 0) return -1;
   // Sem lista de temporadas nao ha filtro possivel: a fileira e a lista crua.
   { const CatItem *ci = cat_item(idx);
-    if (!ci || ci->nTemporadas < 1) return c < n ? c : -1; }
+    if (!ci || epview_nt(idx) < 1) return c < n ? c : -1; }
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo && j++ == c) return i;
+    if (e && epview_t(e) == alvo && j++ == c) return i;
   }
   return -1;
 }
@@ -906,10 +908,10 @@ static int epVisiveis(void) {
   int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, q = 0;
   if (n < 1) return 0;
   { const CatItem *ci = cat_item(idx);
-    if (!ci || ci->nTemporadas < 1) return n; }
+    if (!ci || epview_nt(idx) < 1) return n; }
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo) q++;
+    if (e && epview_t(e) == alvo) q++;
   }
   return q;
 }
@@ -932,8 +934,8 @@ static void progAbrirTemporada(int col) {
   const CatItem *ci = cat_item(idx);
   int k, c, q;
   if (!ci || col < 0 || col >= d->n) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == d->t[col].numero) break;
-  if (k >= ci->nTemporadas) return;
+  k = epview_col(idx, d->t[col].numero);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
@@ -980,8 +982,8 @@ static void tocarAleatorio(void) {
   const CatItem *ci = cat_item(idx);
   int t, e, k, c, q;
   if (!ci || !sortearEpisodio(&t, &e)) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
-  if (k >= ci->nTemporadas) return;
+  k = epview_col_pair(idx,t,e);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
@@ -1003,7 +1005,8 @@ static void tocarAleatorio(void) {
 // (dir>0) ou primeira (dir<0) coluna e existe temporada do outro lado.
 static int detail_ep_borda(int dir) {
   const CatItem *ci = cat_item(idx);
-  int nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1, nova = temporada + dir, q, col;
+  int nt = ci ? epview_nt(idx) : 0, nova = temporada + dir, q, col;
+  if (nt < 1) nt=1;
   if (nova < 0 || nova >= nt) return 0;
   if (dir > 0 ? foco.coluna < foco.nColunas[SEC_EPISODIOS] - 1 : foco.coluna > 0) return 0;
   temporada = nova;
@@ -1311,7 +1314,7 @@ static int nAbasInfo(void) {
 
 // MUSICAS: filme = trilha do filme; serie = album da temporada escolhida
 // (Especiais nao tem). Sem IMDb id nao ha o que perguntar.
-static int musTemp(void) { return ehSerie() ? temporadaEm(temporada) : 0; }
+static int musTemp(void) { return ehSerie() ? epview_canonical_season(idx,temporadaEm(temporada)) : 0; }
 static MusEstado musEstadoAtual(MusAlbum *out) {
   const CatItem *ci = cat_item(idx);
   if (!ci || !ci->imdb[0] || (ehSerie() && musTemp() <= 0)) return MUS_NADA;
@@ -1636,6 +1639,7 @@ static void abrirInterno(const HomeItem *it) {
   // player) tem o mesmo alvo, e a pagina abria com a faixa vazia e sem pedido
   // nenhum — sem os cartoes de episodio (TCL do dono, 2.0.3).
   epGerConferido = 0;
+  epViewWasMapped = epview_mapped(idx);
   // Guarda identidade e copia ANTES de qualquer republicacao. Ver revalidarIdx.
   arteFixa[0] = logoFixo[0] = logoCatalogoFixo[0] = 0;
   arteFixaPoster = 0;   // arte nova por abertura
@@ -1694,12 +1698,12 @@ static void abrirInterno(const HomeItem *it) {
     achou = episodioPadrao(&t, &e, NULL);
     if (achou && ci0) {
       int k, n = cat_n_episodios(idx), i, col = 0, achouCol = -1;
-      for (k = 0; k < ci0->nTemporadas; k++)
-        if (ci0->temporadas[k] == t) { temporada = k; break; }
+      k = epview_col_pair(idx,t,e);
+      if(k>=0) temporada=k;
       for (i = 0; i < n; i++) {
         const CatEp *ep = cat_episodio(idx, i);
-        if (!ep || ep->temporada != t) continue;
-        if (ep->episodio == e) { achouCol = col; break; }
+        if (!ep || epview_t(ep) != temporadaEm(temporada)) continue;
+        if (ep->temporada == t && ep->episodio == e) { achouCol = col; break; }
         col++;
       }
       if (achouCol >= 0) epAncora = achouCol;
@@ -2043,13 +2047,13 @@ static void sincronizarEpisodioPadrao(void) {
   if (epEscolhido || !ehSerie() || !ci) return;
   if (nivel > 0) { epEscolhido = 1; return; }
   if (!episodioPadrao(&t, &e, NULL)) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
-  if (k >= ci->nTemporadas) return;
+  k = epview_col_pair(idx,t,e);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   for (c = 0; c < epVisiveis(); c++) {
     const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
-    if (ep && ep->episodio == e) {
+    if (ep && ep->temporada == t && ep->episodio == e) {
       epAncora = c;
       foco.colunaLembrada[SEC_EPISODIOS] = c;
       break;
@@ -2090,18 +2094,15 @@ static void comentariosEscolher(void) {
   if (n <= 0) return;
   // Voltar das temporadas deixa a pagina em outra temporada que a confirmada:
   // reabrir volta para a do episodio de comEpT/comEpE.
-  if (comEpE > 0 && ci && ci->nTemporadas > 0 && temporadaEm(temporada) != comEpT)
-    for (k = 0; k < ci->nTemporadas; k++)
-      if (ci->temporadas[k] == comEpT) {
+  if (comEpE > 0 && ci && (k=epview_col_pair(idx,comEpT,comEpE))>=0 && temporada!=k) {
         temporada = k;
         irParaTemporada(k, 0);
         foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
         n = foco.nColunas[SEC_EPISODIOS] = epVisiveis();
         for (c = 0; c < n; c++) {
           const CatEp *e = cat_episodio(idx, epAbsoluto(c));
-          if (e && e->episodio == comEpE) { epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c; break; }
+          if (e && e->temporada == comEpT && e->episodio == comEpE) { epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c; break; }
         }
-        break;
       }
   comPicando = 1;
   foco.fileira = SEC_EPISODIOS;
@@ -2342,8 +2343,8 @@ static float alturaSecao(int r) {
 // Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
 static int nTemps(void) {
   const CatItem *ci = cat_item(idx);
-  if (!ehSerie() || !ci || ci->nTemporadas <= 0) return 0;
-  return ci->nTemporadas < N_ITENS - 1 ? ci->nTemporadas : N_ITENS - 1;
+  int n=ci && ehSerie() ? epview_nt(idx) : 0;
+  return n < N_ITENS - 1 ? n : N_ITENS - 1;
 }
 // O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
 // Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
@@ -3722,10 +3723,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   int menuT,menuE;
   if (aberto && episodios_menu_trocou(&menuT,&menuE)) {
     const CatItem *ci=cat_item(idx);
-    for (int i=0;ci && i<ci->nTemporadas;i++) if (ci->temporadas[i]==menuT) {
-      if (temporada!=i) irParaTemporada(i,0);
-      temporada=i; break;
-    }
+    int i=ci ? epview_col_pair(idx,menuT,menuE) : -1;
+    if (i>=0) { if (temporada!=i) irParaTemporada(i,0); temporada=i; }
     for (int c=0;c<epVisiveis();c++) {
       const CatEp *ep=cat_episodio(idx,epAbsoluto(c));
       if (ep && ep->temporada==menuT && ep->episodio==menuE) {
@@ -3863,6 +3862,27 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         desc_episodios(idx, ci ? ci->temporada : 0);
       }
     } }
+  // A verified alias list can arrive after the fast provisional list.
+  // Keep the already focused canonical episode instead of interpreting the
+  // previous column in a newly split season as another episode.
+  { int mapped=epview_mapped(idx);
+    if(mapped!=epViewWasMapped) {
+      epViewWasMapped=mapped;
+      int col=comEpE>0 ? epview_col_pair(idx,comEpT,comEpE) : -1;
+      if(col>=0) {
+        temporada=col; foco.colunaLembrada[SEC_TEMPORADAS]=colTemp(col);
+        if(foco.fileira==SEC_TEMPORADAS && !ehShuffle(foco.coluna)) foco.coluna=colTemp(col);
+        for(int c=0,n=epVisiveis();c<n;c++) {
+          const CatEp *ep=cat_episodio(idx,epAbsoluto(c));
+          if(ep && ep->temporada==comEpT && ep->episodio==comEpE) {
+            epAncora=c; foco.colunaLembrada[SEC_EPISODIOS]=c;
+            if(foco.fileira==SEC_EPISODIOS) foco.coluna=c;
+            break;
+          }
+        }
+      } else if(temporada>=epview_nt(idx)) temporada=0;
+    }
+  }
   sincronizarEpisodioPadrao();
   sincronizarColunas();
   // Solta o pedido de episodios que ficou guardado por ter chegado com outro
@@ -3990,7 +4010,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // ratTemp sem mexer nesta marca, e ela so e rearmada quando a PAGINA troca de
   // temporada.
   if (ehSerie()) {
-    int agoraT = temporadaEm(temporada);
+    int agoraT = epview_canonical_season(idx,temporadaEm(temporada));
     if (agoraT != audTempVista) {
       audTempVista = agoraT;
       if (audTempAberta != agoraT) audAberta = 0;
@@ -4928,7 +4948,7 @@ static void heroWeb(float a, float desloc) {
       // (ver idioma.h), entao traduzir so no desenho deixava "Retomar T1E1" em
       // portugues com a interface em ingles — o issue #12. O T/E tambem muda:
       // em ingles a abreviacao e S/E.
-      { snprintf(rot, sizeof rot, i18n("%s T%dE%d"),
+      { epview_pair(idx,&t,&e); snprintf(rot, sizeof rot, i18n("%s T%dE%d"),
                  i18n(de == 2 ? "Retomar" : "Próximo"), t, e);
         retomando = de == 2; }
     else { snprintf(rot, sizeof rot, "%s",
@@ -4949,6 +4969,7 @@ static void heroWeb(float a, float desloc) {
         int t = 0, e = 0, de = 0;
         if (episodioAlvo(&t, &e, &de) && t >= 0 && e > 0) {
           char ep[16];
+          epview_pair(idx,&t,&e);
           snprintf(ep, sizeof ep, i18n("T%dE%d"), t, e);
           snprintf(rot, sizeof rot, "%s · %s", ep, tf);
         }
@@ -5352,10 +5373,7 @@ static void heroWeb(float a, float desloc) {
 // acontece quando o Cinemeta nao tem a 1) mostrava "Temporada 1" apontando para
 // a 2, e a lista abaixo nao batia com o rotulo.
 static int temporadaEm(int c) {
-  const CatItem *ci = cat_item(idx);
-  if (ci && ci->nTemporadas > 0)
-    return (c >= 0 && c < ci->nTemporadas) ? ci->temporadas[c] : ci->temporadas[0];
-  return c + 1;
+  return epview_tab(idx,c,c+1);
 }
 static void rotuloTemporada(int c, char *dst, size_t n) {
   int s = temporadaEm(c);
@@ -5367,7 +5385,7 @@ static int epsDaTemporada(int c) {
   int alvo = temporadaEm(c), n = cat_n_episodios(idx), i, q = 0;
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo) q++;
+    if (e && epview_t(e) == alvo) q++;
   }
   return q;
 }
@@ -5455,7 +5473,7 @@ static void contarTemporada(int *total, int *vistos, int *futuros, int *sabe) {
   *sabe = ci && ci->imdb[0] && vistoep_conhecido(ci->imdb);
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
-    if (!e || e->temporada != alvo) continue;
+    if (!e || epview_t(e) != alvo) continue;
     (*total)++;
     // Nao exibido GANHA de visto: um episodio que ainda vai ao ar nao pode
     // entrar na conta do que voce assistiu, mesmo que o mapa diga que sim (o
@@ -5784,7 +5802,7 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
   const char *epDur  = epDurTxt[0] ? epDurTxt : NULL;
   const char *epData = (ep && ep->data[0])    ? ep->data    : NULL;
   const char *epSin  = (ep && ep->sinopse[0]) ? ep->sinopse : NULL;
-  int epNum = ep ? ep->episodio : c + 1;
+  int epNum = ep ? epview_e(ep) : c + 1;
   // Extras provides the Trakt episode score for every layout.
   int nota = 0;
   if (ep) for (int st = 0; st < extras_n_temporadas(); st++) {
@@ -7006,6 +7024,7 @@ static const char *rotuloPilulaCom(int k) {
   if (k != 1) return COM_ROT[0];
   if (episodioDosComentarios(&t, &ep) && t >= 0 && ep > 0) {
     char te[24];
+    epview_pair(idx,&t,&ep);
     snprintf(te, sizeof te, i18n("T%dE%d"), t, ep);
     snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s", i18n(COM_ROT[1]), te);
     return buf;

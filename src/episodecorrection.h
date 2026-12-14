@@ -67,4 +67,77 @@ static int epcorr_plan(const CatEp *base, int nb, const CatEp *cine, int nc,
   }
   return nc > nb || *moved;
 }
+
+// Two presentations with the same complete release sequence can differ only
+// in how they divide seasons. In a batch, require consecutive numbered
+// titles with a consistent prefix on EACH side (the prefix may be localized).
+// Dates alone, or two conflicting provider IDs, are never sufficient evidence.
+static int epcorr_title_number(const char *name, size_t *prefix) {
+  size_t n = strlen(name), end = n;
+  while (n && isdigit((unsigned char)name[n-1])) n--;
+  if (!n || n == end || end - n > 4 || !isspace((unsigned char)name[n-1])) return -1;
+  *prefix = n;
+  int num = 0;
+  while (n < end) num = num * 10 + name[n++] - '0';
+  return num > 0 ? num : -1;
+}
+static int epcorr_ordered_batches(const CatEp *a, const CatEp *b, int n, int *map, int *moved) {
+  int groups = 0, changes = 0;
+  if (n < 2) return 0;
+  for (int i=0; i<n;) {
+    int end = i+1;
+    if (a[i].temporada <= 0 || b[i].temporada <= 0 || !epcorr_same_day(a+i,b+i)) return 0;
+    while (end<n && epcorr_same_day(a+i,a+end)) end++;
+    int bend=i+1;
+    while (bend<n && epcorr_same_day(b+i,b+bend)) bend++;
+    if (end!=bend || (i && strncmp(a[i-1].dataIso,a[i].dataIso,10)>=0)) return 0;
+    size_t ap=0,bp=0;
+    int an=epcorr_title_number(a[i].nome,&ap), bn=epcorr_title_number(b[i].nome,&bp);
+    int exact=1;
+    for (int k=i;k<end;k++) {
+      if (!epcorr_same_day(a+k,b+k) || a[k].temporada<=0 || b[k].temporada<=0 ||
+          a[k].episodio<=0 || b[k].episodio<=0) return 0;
+      if (a[k].tvdbEp>0 && b[k].tvdbEp>0 && a[k].tvdbEp!=b[k].tvdbEp) return 0;
+      // Do not infer an alternate order from weak evidence if an exact ID
+      // also appears at any other position in either list.
+      for(int j=0;j<n;j++) if (j!=k && ((a[k].tvdbEp>0 && a[k].tvdbEp==b[j].tvdbEp) ||
+          (b[k].tvdbEp>0 && b[k].tvdbEp==a[j].tvdbEp))) return 0;
+      if (!epcorr_match(a+k,b+k)) exact=0;
+    }
+    if (!exact) {
+      if (an<0 || bn<0 || end-i<2) return 0;
+      for (int k=i;k<end;k++) {
+        size_t pa=0,pb=0;
+        if (epcorr_title_number(a[k].nome,&pa)!=an+k-i || epcorr_title_number(b[k].nome,&pb)!=bn+k-i ||
+            pa!=ap || pb!=bp || strncmp(a[k].nome,a[i].nome,ap) || strncmp(b[k].nome,b[i].nome,bp)) return 0;
+      }
+    }
+    for (int k=i;k<end;k++) { map[k]=k; changes |= !epcorr_pair(a+k,b+k); }
+    groups++; i=end;
+  }
+  // A single simultaneous release with numbered placeholder titles could be
+  // unrelated ordering; require distinct corroborating release batches.
+  if (groups<2 || !changes) return 0;
+  *moved=1;
+  return 1;
+}
+
+// Keep the original list (including every canonical ID) while attaching a
+// one-to-one ordered presentation. Reordered entries would change next-up,
+// so do not pretend that a visual permutation is just a season split.
+static int epcorr_alias(CatEp *base, const CatEp *cine, int n, const int *map) {
+  int seasons=0,last=-1,originalSeasons=0,lastOriginal=-1;
+  for (int i=0;i<n;i++) {
+    if (map[i]!=i || cine[i].temporada<0 || cine[i].episodio<=0) return 0;
+    if (i && (cine[i].temporada<cine[i-1].temporada ||
+        (cine[i].temporada==cine[i-1].temporada && cine[i].episodio<=cine[i-1].episodio))) return 0;
+    if (cine[i].temporada!=last) { last=cine[i].temporada; if (++seasons>CAT_TEMP_MAX) return 0; }
+    if (base[i].temporada!=lastOriginal) { lastOriginal=base[i].temporada; originalSeasons++; }
+  }
+  // A less granular alternative must never hide existing season tabs.
+  if(seasons<originalSeasons) return 0;
+  for (int i=0;i<n;i++) { base[i].displayT=cine[i].temporada; base[i].displayE=cine[i].episodio; }
+  return 1;
+}
+
 #endif
