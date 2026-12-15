@@ -28,6 +28,7 @@
 #include "fileiras.h"
 #include "curadoria.h"
 #include "continuar.h"
+#include "episodeview.h"
 #include "proximo.h"
 #include "vertudo.h"
 #include "ctxmenu.h"
@@ -4509,9 +4510,12 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   const char *generoHero = ci && ajustes_hero_genero() ? ci->genero : "";
   char cab[192];
   cab[0] = 0;
-  if ((contHero || seguirHero) && ci->temporada > 0)
-    snprintf(cab, sizeof cab, "S%d E%d%s%s", ci->temporada, ci->episodio,
+  if ((contHero || seguirHero) && ci->temporada > 0) {
+    int t=ci->temporada,e=ci->episodio;
+    if (!strcmp(ci->tipo,"series")) epview_label_pair(ci->imdb,&t,&e);
+    snprintf(cab, sizeof cab, "S%d E%d%s%s", t,e,
              ci->nomeEpisodio[0] ? "  \xc2\xb7  " : "", ci->nomeEpisodio);
+  }
   // O `meta` do catalogo ja chega como "ANO  ·  DURACAO" (descoberta.c):
   // partirMeta separa os dois para cada um obedecer ao seu ajuste.
   char ano[28], dur[64];

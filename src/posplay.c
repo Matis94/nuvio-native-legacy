@@ -781,7 +781,10 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       } }
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
-    snprintf(num, sizeof num, i18n("T%dE%d"), px ? epview_t(px) : proxT, px ? epview_e(px) : proxE);
+    int displayT=proxT,displayE=proxE;
+    if(ci)epview_label_pair(ci->imdb,&displayT,&displayE);
+    if(px && px->displayE>0 && epview_enabled(px)) {displayT=epview_t(px);displayE=epview_e(px);}
+    snprintf(num, sizeof num, i18n("T%dE%d"), displayT, displayE);
     if (dur[0]) { size_t k = strlen(num); snprintf(num + k, sizeof num - k, " \xc2\xb7 %s", dur); }
     { TxtLinha l = txt_linha(TXT_MINI, num, 243, 242, 239, 255);
       GfxRect chip = { tr.x + 14.0f, tr.y + tr.h - 14.0f - 32.0f, (float)l.w + 24.0f, 32.0f };

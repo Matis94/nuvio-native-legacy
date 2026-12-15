@@ -1,4 +1,5 @@
 #include "continuar.h"
+#include "episodeview.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
@@ -80,6 +81,8 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   }
 
   {
+  int displayT=ci->temporada, displayE=ci->episodio;
+  if (!strcmp(ci->tipo,"series")) epview_label_pair(ci->imdb,&displayT,&displayE);
   float esc = r.w / NV_DESTAQUE_W;
   float pad = NV_CW_PAD * esc, largura = r.w - pad * 2;
   // Veu so na base (gfx.h, gfx_veu_base): o nome e o episodio ficam embaixo;
@@ -122,7 +125,7 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
       if (aSeguir && estreia != CWO_SEM_DATA && estreia <= agoraMs &&
           agoraMs - estreia < 7LL * 24 * 3600 * 1000)
         snprintf(selo, sizeof selo, "%s",
-                 ci->temporada > 1 && ci->episodio == 1 ? i18n("Nova temporada") : i18n("Novo episódio"));
+                 displayT > 1 && displayE == 1 ? i18n("Nova temporada") : i18n("Novo episódio"));
       else if (aSeguir)
         snprintf(selo, sizeof selo, "%s", i18n("A seguir"));
       else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
@@ -168,8 +171,8 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     // Sao duas chaves prontas da tabela ("Temporada %d", "Episodio %d")
     // compostas aqui — em ingles sai "Season 1 · Episode 2".
     char tmpT[24], tmpE[24], te[64];
-    snprintf(tmpT, sizeof tmpT, i18n("Temporada %d"), ci->temporada);
-    snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), ci->episodio);
+    snprintf(tmpT, sizeof tmpT, i18n("Temporada %d"), displayT);
+    snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), displayE);
     snprintf(te, sizeof te, "%s · %s", tmpT, tmpE);
     TxtLinha ep = txt_linha(TXT_CW_META, te, 230, 232, 238, 255);
     txt_desenhar_alpha(ep, r.x + pad, base - ep.h - 4*esc, 1);

@@ -1361,6 +1361,28 @@ void player_do_inicio(void) {
 #endif
 }
 int player_sem_retomada(void) { return semRetomada; }
+static unsigned linhaEpRev;
+static int linhaEpFlags;
+static void player_montar_linha_ep(const CatItem *c) {
+  linhaEpRev=cat_versao_episodios();
+  linhaEpFlags=epview_label_flags();
+  if (!c || strcmp(c->tipo,"series") || epT<0 || epE<=0) return;
+  int t=epT,e=epE;
+  epview_label_pair(c->imdb,&t,&e);
+  // When Continue Watching starts before the detail list, the learned
+  // numbering already supplies the label. The canonical epT/epE never move.
+  snprintf(linhaEp,sizeof linhaEp,i18n("T%dE%d"),t,e);
+  if (epT==c->temporada && epE==c->episodio && c->nomeEpisodio[0])
+    snprintf(linhaEp,sizeof linhaEp,i18n("T%dE%d · %s"),t,e,c->nomeEpisodio);
+  for (int ix=idxAtual(),i=0;i<cat_n_episodios(ix);i++) {
+    const CatEp *ep=cat_episodio(ix,i);
+    if (ep && ep->temporada==epT && ep->episodio==epE) {
+      if (ep->displayE>0 && epview_enabled(ep)) { t=epview_t(ep);e=epview_e(ep); }
+      if (ep->nome[0]) snprintf(linhaEp,sizeof linhaEp,i18n("T%dE%d · %s"),t,e,ep->nome);
+      break;
+    }
+  }
+}
 void player_definir_episodio(int t, int e) {
   if (t >= 0 && e > 0) { epPedidoT = t; epPedidoE = e; }
   atualizarTipoItem();
@@ -1467,18 +1489,7 @@ void player_definir_episodio(int t, int e) {
     if (!abrindoSessao && !aberto && stream_n() > 0 && !stream_lista_do_alvo(alvo))
       stream_invalidar("episode changed");
   }
-  // T/E vira S/E em ingles, e a frase montada nao casa com chave nenhuma:
-  // i18n vai no FORMATO. Ver idioma.h e o issue #12.
-  snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d"), epT, epE);
-  if (epT == c->temporada && epE == c->episodio && c->nomeEpisodio[0])
-    snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d · %s"), epT, epE, c->nomeEpisodio);
-  for (int ix = idxAtual(), i = 0; i < cat_n_episodios(ix); i++) {
-    const CatEp *ep = cat_episodio(ix, i);
-    if (ep && ep->temporada == epT && ep->episodio == epE) {
-      snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d · %s"), epview_t(ep), epview_e(ep), ep->nome);
-      break;
-    }
-  }
+  player_montar_linha_ep(c);
   if(idx!=introIdx||epT!=introT||epE!=introE){
     introIdx=idx;introT=epT;introE=epE;
     { double dA=0,dP=0;
@@ -6083,6 +6094,8 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
       ) { visivel = 0; capFoco = 0; }
   if (epE > 0 && !strstr(linhaEp, " · ")) player_definir_episodio(epT, epE);
+  else if (epE > 0 && (linhaEpRev!=cat_versao_episodios() || linhaEpFlags!=epview_label_flags()))
+    player_montar_linha_ep(item()); // late metadata / setting: refresh only text
   introTmdbTardio(agora);
 
   // PAINEL DE PAUSA. A condicao e a traducao de canShowPauseOverlay

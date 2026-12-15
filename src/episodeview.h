@@ -8,6 +8,16 @@
 // Standalone view fixtures need not link the complete settings screen.
 extern int ajustes_ep_correction(void) __attribute__((weak));
 extern int ajustes_ep_correction_anime(void) __attribute__((weak));
+extern int cat_numeracao_exibicao(const char *,int *,int *) __attribute__((weak));
+// The input pair is always a local copy for a label, never the playback key.
+static inline int epview_label_pair(const char *id,int *t,int *e) {
+  return cat_numeracao_exibicao ? cat_numeracao_exibicao(id,t,e) : 0;
+}
+static inline int epview_label_flags(void) {
+  return (ajustes_ep_correction && ajustes_ep_correction() ? 1 : 0) |
+         (ajustes_ep_correction_anime && ajustes_ep_correction_anime() ? 2 : 0);
+}
+
 static inline int epview_enabled(const CatEp *e) {
   if (e && e->displayAnime) return ajustes_ep_correction_anime && ajustes_ep_correction_anime();
   return !ajustes_ep_correction || ajustes_ep_correction();
