@@ -21,7 +21,6 @@
 void desc_esquecer(void);
 // Successful manual addon sync: invalidate only detail metadata, not user data.
 void desc_meta_cache_limpar(void);
-void desc_episodios_invalidar(void);
 // Troca de perfil (#294): tira da tela e da memoria o catalogo do perfil que saiu.
 void desc_esquecer_catalogo_perfil(void);
 // Confirmed opening, including the same profile: invalidate detached jobs and

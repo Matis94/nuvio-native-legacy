@@ -749,7 +749,6 @@ int   ajustes_cw_minimo(void);    // 1..20 %: piso do Continuar assistindo (#326
 // --- LAYOUT: pagina de detalhe (efeito vive em detail.c) ---------------------
 int   ajustes_desfocar_nao_assistidos(void); // blurUnwatchedEpisodes
 int   ajustes_botao_trailer(void);           // detailPageTrailerButtonEnabled
-int   ajustes_ep_correction(void);           // device-local, default off
 int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 // "Usar sempre o Cinemeta": 1 = a ficha e os episodios vem so do Cinemeta (como
 // antes); 0 (padrao) = catalogo primeiro, ver descoberta.c (metaCatalogo).

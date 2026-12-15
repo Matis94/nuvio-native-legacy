@@ -7,7 +7,6 @@
 #include "jfid.h"
 #include "idioma.h"
 #include "catalogo.h"
-#include "episodeview.h"
 #include "extras.h"
 #include "posterprov.h"
 #include "gfx.h"
@@ -781,7 +780,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       } }
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
-    snprintf(num, sizeof num, i18n("T%dE%d"), px ? epview_t(px) : proxT, px ? epview_e(px) : proxE);
+    snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);
     if (dur[0]) { size_t k = strlen(num); snprintf(num + k, sizeof num - k, " \xc2\xb7 %s", dur); }
     { TxtLinha l = txt_linha(TXT_MINI, num, 243, 242, 239, 255);
       GfxRect chip = { tr.x + 14.0f, tr.y + tr.h - 14.0f - 32.0f, (float)l.w + 24.0f, 32.0f };

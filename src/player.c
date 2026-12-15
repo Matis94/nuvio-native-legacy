@@ -65,7 +65,6 @@
 #include "layout.h"
 #include "telefoneui.h"
 #include "catalogo.h"
-#include "episodeview.h"
 #include "artehero.h"
 #include "detail.h"
 #include "logotitulo.h"
@@ -1475,7 +1474,7 @@ void player_definir_episodio(int t, int e) {
   for (int ix = idxAtual(), i = 0; i < cat_n_episodios(ix); i++) {
     const CatEp *ep = cat_episodio(ix, i);
     if (ep && ep->temporada == epT && ep->episodio == epE) {
-      snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d · %s"), epview_t(ep), epview_e(ep), ep->nome);
+      snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d · %s"), epT, epE, ep->nome);
       break;
     }
   }

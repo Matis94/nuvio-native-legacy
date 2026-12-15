@@ -109,15 +109,6 @@ void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
 int   ajustes_cw_fonte(void)               { return 0; }
 int   ajustes_tmdb_ligado(void)            { return 1; }
 static int fakeMetaExterno, fakeTmdbBasico;
-static int fakeCorrection, fakeTrackedOrder, fakeSimkl;
-int ajustes_ep_correction(void) { return fakeCorrection; }
-int vistoep_total(const char *id) { (void)id; return fakeTrackedOrder ? 2 : 0; }
-int vistoep_estado(const char *id, int t, int e) {
-  (void)id;
-  if (!fakeTrackedOrder) return -1;
-  return (t==1 && e==1) ||
-    (fakeTrackedOrder==1 ? (t==1 && e==2) : (t==2 && e==1)) ? 0 : -1;
-}
 int   ajustes_meta_externo(void)           { return fakeMetaExterno; }
 static int fakeSoCinemeta;
 int   ajustes_meta_so_cinemeta(void)        { return fakeSoCinemeta; }
@@ -185,7 +176,7 @@ int   prog_removido_vence(const char *i, long long ms) { (void)i; (void)ms; retu
 int   trakt_continuar(CatItem *s, int m)   { (void)s; (void)m; return 0; }
 int   trakt_continuar_falhou(void)        { return 0; }
 // Simkl (issue #110): sem vinculo nos testes de fileira, como o Trakt acima.
-int   simkl_ativo(void)                    { return fakeSimkl; }
+int   simkl_ativo(void)                    { return 0; }
 
 // "A seguir" da conta (#199): so para linkar; sem vistos, nada semeia.
 int   trakt_ativo(void)                    { return 1; }
@@ -272,7 +263,6 @@ static const char *addonResp, *addonTipo = "/series/";
 static const char *tmdbFind, *tmdbTemp1, *tmdbFilme, *cineSerie;
 static char pedidos[64][600];
 static int nPedidos;
-static pthread_mutex_t pedidosTrava = PTHREAD_MUTEX_INITIALIZER;
 
 // Rotas do catalogo primeiro: o primeiro trecho que casa responde (resp NULL =
 // falha de rede). Vazio, tudo cai nas respostas fixas de antes.
@@ -285,10 +275,8 @@ static void rota(const char *trecho, const char *resp) {
 char *rede_baixar(const char *u, int t) {
   int r;
   (void)t;
-  pthread_mutex_lock(&pedidosTrava);
   if (nPedidos < 64) snprintf(pedidos[nPedidos], sizeof pedidos[0], "%s", u);
   nPedidos++;
-  pthread_mutex_unlock(&pedidosTrava);
   for (r = 0; r < nRotas; r++)
     if (strstr(u, rotas[r].trecho)) return rotas[r].resp ? strdup(rotas[r].resp) : NULL;
   if (strstr(u, "cinemeta")) {
@@ -1062,7 +1050,7 @@ int main(void) {
         memset(&m3, 0, sizeof m3);
         m3.corpo[0] = maior; m3.corpo[1] = dez; m3.corpo[2] = doze;
         m3.cine[2] = 1; m3.n = 3;
-        r = episodiosDoCatalogo(0, "Serie", "tt13293588", &m3, &tp3, NULL);
+        r = episodiosDoCatalogo(0, "Serie", "tt13293588", &m3, &tp3);
         printf("lista de arquivos que ficou: retorno %d\n", r);
         assert(cat_n_episodios(0) == 20);
         assert(r == 0);
@@ -1070,7 +1058,7 @@ int main(void) {
         memset(&m3, 0, sizeof m3);
         memset(&tp3, 0, sizeof tp3);
         m3.corpo[0] = dez; m3.corpo[1] = doze; m3.cine[1] = 1; m3.n = 2;
-        r = episodiosDoCatalogo(0, "Serie", "tt13293588", &m3, &tp3, NULL);
+        r = episodiosDoCatalogo(0, "Serie", "tt13293588", &m3, &tp3);
         assert(cat_n_episodios(0) == 12 && r == 1);
         assert(!strcmp(cat_episodio(0, 0)->nome, "D1"));
       }
@@ -1282,110 +1270,6 @@ int main(void) {
     // An empty follow-up must preserve the usable cards and their matching tabs.
     assert(publicarEpisodios("{\"videos\":[]}", 0, "Game of Thrones", NULL, 0, &tp) == 0);
     assert(cat_n_episodios(0) == 3 && cat_item(0)->nTemporadas == 3);
-  }
-  // The optional pass contacts the actual metadata endpoint, not the
-  // ordinary provider fallback. Exact identities are synthetic.
-  {
-    const char *base = "{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
-      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":101,\"name\":\"First\"},"
-      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"tvdb_id\":102,\"name\":\"Second\"}]}}";
-    const char *extended = "{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
-      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":101,\"name\":\"First\"},"
-      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"tvdb_id\":102,\"name\":\"Second\"},"
-      "{\"id\":\"tt9900001:2:1\",\"season\":2,\"episode\":1,\"tvdb_id\":103,\"name\":\"Third\"}]}}";
-    const char *alternate = "{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
-      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"tvdb_id\":101,\"name\":\"First\"},"
-      "{\"id\":\"tt9900001:2:1\",\"season\":2,\"episode\":1,\"tvdb_id\":102,\"name\":\"Second\"}]}}";
-    nFake=0; addonMeta=0; fakeMetaExterno=0; fakeSoCinemeta=1;
-    metaprov_zerar_pausa(); nRotas=0; rota("catalog.nuvio.tv",base); rota("cinemeta",extended);
-    fakeCorrection=0; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && !pediu("cinemeta"));
-    fakeCorrection=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(pediu("cinemeta") && cat_n_episodios(0)==3 && cat_item(0)->nTemporadas==2);
-    assert(cat_episodio(0,2)->tvdbEp==103);
-    catalogoCom("tt9900001","series","Example"); abrir();
-    assert(!pediu("cinemeta") && cat_n_episodios(0)==3);
-    // Alternate numbering is presentation-only, regardless of tracked state.
-    nRotas=0; rota("catalog.nuvio.tv",base); rota("cinemeta",alternate);
-    fakeTrackedOrder=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1);
-    assert(cat_episodio(0,1)->temporada==1 && cat_episodio(0,1)->episodio==2);
-    assert(cat_episodio(0,1)->displayT==2 && cat_episodio(0,1)->displayE==1);
-    fakeTrackedOrder=2; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1);
-    assert(cat_episodio(0,1)->tvdbEp==102 && cat_episodio(0,1)->temporada==1);
-    assert(cat_episodio(0,1)->displayT==2);
-    fakeSimkl=1; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && cat_item(0)->nTemporadas==1 && cat_episodio(0,1)->displayT==2);
-    fakeCorrection=0; limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==2 && cat_episodio(0,1)->displayE==0);
-    fakeCorrection=1;
-    // A localized split with the same two release batches also keeps the
-    // selected provider's IDs and canonical season; not a title-specific rule.
-    const char *splitBase="{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
-      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"name\":\"Rozdzial 1\",\"released\":\"2024-01-01\"},"
-      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"name\":\"Rozdzial 2\",\"released\":\"2024-01-01\"},"
-      "{\"id\":\"tt9900001:1:3\",\"season\":1,\"episode\":3,\"name\":\"Rozdzial 3\",\"released\":\"2024-06-01\"},"
-      "{\"id\":\"tt9900001:1:4\",\"season\":1,\"episode\":4,\"name\":\"Rozdzial 4\",\"released\":\"2024-06-01\"}]}}";
-    const char *splitCine="{\"meta\":{\"id\":\"tt9900001\",\"type\":\"series\",\"name\":\"Example\",\"videos\":["
-      "{\"id\":\"tt9900001:1:1\",\"season\":1,\"episode\":1,\"name\":\"Chapter 1\",\"released\":\"2024-01-01\"},"
-      "{\"id\":\"tt9900001:1:2\",\"season\":1,\"episode\":2,\"name\":\"Chapter 2\",\"released\":\"2024-01-01\"},"
-      "{\"id\":\"tt9900001:2:1\",\"season\":2,\"episode\":1,\"name\":\"Chapter 3\",\"released\":\"2024-06-01\"},"
-      "{\"id\":\"tt9900001:2:2\",\"season\":2,\"episode\":2,\"name\":\"Chapter 4\",\"released\":\"2024-06-01\"}]}}";
-    nRotas=0; rota("catalog.nuvio.tv",splitBase); rota("cinemeta",splitCine);
-    limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==4 && cat_episodio(0,2)->displayT==2 && cat_episodio(0,2)->displayE==1);
-    assert(cat_episodio(0,2)->temporada==1 && cat_episodio(0,2)->episodio==3);
-    assert(!strcmp(cat_episodio(0,2)->vid,"tt9900001:1:3"));
-    // A more complete metadata list retains every genuinely known episode.
-    fakeSimkl=0; nRotas=0; rota("catalog.nuvio.tv",extended); rota("cinemeta",base);
-    limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
-    assert(cat_n_episodios(0)==3);
-    fakeCorrection=fakeTrackedOrder=fakeSoCinemeta=0; nRotas=0; limparCacheMeta();
-    puts("ok  independent episode correction, cache, opt-out and tracking safeguards");
-  }
-  // A real metadata provider (not a stream/file list) can flatten a long
-  // series. Exercise both resolver paths and both preference values; opt-out
-  // must keep the previous larger-list selection exactly as before.
-  {
-    size_t cap=1u<<20;
-    char *split=malloc(cap), *flat=malloc(cap);
-    assert(split && flat);
-    size_t a=0,b=0;
-    a+=snprintf(split+a,cap-a,"{\"meta\":{\"id\":\"tt9900002\",\"type\":\"series\",\"name\":\"Example\",\"description\":\"S\",\"videos\":[");
-    b+=snprintf(flat+b,cap-b,"{\"meta\":{\"id\":\"tt9900002\",\"type\":\"series\",\"name\":\"Example\",\"description\":\"A\",\"videos\":[");
-    for(int i=0;i<1421;i++) {
-      int t=i/60+1,e=i%60+1;
-      if(i<1242) a+=snprintf(split+a,cap-a,"%s{\"id\":\"tt9900002:%d:%d\",\"season\":%d,\"episode\":%d,\"tvdb_id\":%d,\"name\":\"Original %d\"}",i?",":"",t,e,t,e,i+1,i+1);
-      b+=snprintf(flat+b,cap-b,"%s{\"id\":\"tt9900002:1:%d\",\"season\":1,\"episode\":%d,\"tvdb_id\":%d,\"name\":\"Localized %d\"}",i?",":"",i+1,i+1,i+1,i+1);
-    }
-    snprintf(split+a,cap-a,"]}}"); snprintf(flat+b,cap-b,"]}}");
-    for(int via=0;via<2;via++) for(int preference=0;preference<2;preference++) for(int enabled=0;enabled<2;enabled++) {
-      nFake=0; nRotas=0; addonMeta=1; addonTipo="/series/";
-      fakeMetaExterno=preference; fakeCorrection=enabled; fakeSoCinemeta=0; fakeIdioma="en-US";
-      cineSerie=split; addonResp=flat;
-      metaprov_zerar_pausa(); rota("catalog.nuvio.tv",split); rota("cinemeta",split);
-      if(via) {
-        addonMeta=0; addonResp=NULL; nFake=1;
-        fake[0]=(FakeAddon){"Meta","https://mt.test/SEGREDO","org.mt","tt",0};
-        rota("mt.test/SEGREDO/meta/series/tt9900002.json",flat);
-      }
-      limparCacheMeta();
-      if(via) catalogoDe("tt9900002","series","Example","org.mt");
-      else catalogoCom("tt9900002","series","Example");
-      abrir();
-      assert(cat_n_episodios(0)==(enabled?1242:1421));
-      assert(cat_item(0)->nTemporadas==(enabled?21:1));
-      const CatEp *e=cat_episodio(0,60);
-      assert(e->temporada==(enabled?2:1) && e->episodio==(enabled?1:61));
-      assert(!strcmp(e->vid,enabled?"tt9900002:2:1":"tt9900002:1:61"));
-      assert(e->tvdbEp==61);
-      if(enabled) assert(!strcmp(e->nome,(via||preference)?"Localized 61":"Original 61"));
-    }
-    fakeCorrection=fakeMetaExterno=0; nFake=nRotas=addonMeta=0;
-    cineSerie=addonResp=NULL; limparCacheMeta();
-    free(split); free(flat);
-    puts("ok  opt-in metadata season protection in both detail resolvers");
   }
   puts("episodiosdup: ok");
   return 0;
