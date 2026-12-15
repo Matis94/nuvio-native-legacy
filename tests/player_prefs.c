@@ -30,6 +30,23 @@ int main(int argc, char **argv) {
   assert(dados && *dados && "defina NUVIO_DADOS (regra do repo: nunca ~/.nuvio)");
   assert(arte && *arte && "defina NUVIO_ARTE_TESTE");
   assert(argc >= 2);
+  // The compact menu preserves every retained saved ID. Removed variants
+  // migrate to the corresponding original colour instead of a random swatch.
+  static const int ids[] = {0, 1, 2, 3, 4, 5, 6, 9, 11, 13};
+  static const unsigned rgb[] = {0xffffff, 0xffde30, 0x40e070, 0x4e9cff, 0xff5050,
+                                0x121212, 0xd9d9d9, 0x00ffff, 0xff00ff, 0xffa500};
+  assert(VIDEO_LEG_NCORES == (int)(sizeof ids / sizeof *ids));
+  for (int i = 0; i < VIDEO_LEG_NCORES; i++) {
+    assert(video_legenda_cor_gravar(i) == ids[i]);
+    assert(video_legenda_cor_ler(ids[i]) == i);
+    assert(video_legenda_texto_rgb(i) == rgb[i]);
+  }
+  assert(video_legenda_cor_ler(7) == 6);
+  assert(video_legenda_cor_ler(8) == 1);
+  assert(video_legenda_cor_ler(10) == 2);
+  assert(video_legenda_cor_ler(12) == 4);
+  assert(video_legenda_cor_ler(14) == 2);
+  assert(video_legenda_cor_ler(-1) == -1 && video_legenda_cor_ler(15) == -1);
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
 
   // MESMA SEQUENCIA DE main.c: dados_iniciar resolve o diretorio real (honra
@@ -44,7 +61,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "escrever")) {
     player_abrir(0, NULL);   // le o arquivo (ainda nao existe: fica no padrao)
     VideoLegendaEstilo *e = player_leg_estilo();
-    e->cor = VIDEO_LEG_NCORES - 1;    // light green retains its Build 11 saved ID
+    e->cor = VIDEO_LEG_NCORES - 1;    // orange retains its historical saved ID
     e->borda = 2;         // sombra
     e->tamanho = 150;
     e->opacidade = leg_opacidade_modo(65);
@@ -60,9 +77,9 @@ int main(int argc, char **argv) {
     VideoLegendaEstilo *e = player_leg_estilo();
     FILE *fd;
     printf("[teste] lido: cor=%d borda=%d tamanho=%d opacidade=%d%%\n", e->cor, e->borda, e->tamanho, leg_opacidade_pct(e->opacidade));
-    if (video_legenda_texto_rgb(e->cor) != 0x90ee90u || e->borda != 2 || e->tamanho != 150 || leg_opacidade_pct(e->opacidade) != 65) {
+    if (video_legenda_texto_rgb(e->cor) != 0xffa500u || e->borda != 2 || e->tamanho != 150 || leg_opacidade_pct(e->opacidade) != 65) {
       fprintf(stderr, "FALHOU: ajuste nao sobreviveu ao processo novo "
-                       "(cor=%d borda=%d tamanho=%d opacidade=%d%%, esperava Verde claro/2/150/65%%)\n",
+                       "(cor=%d borda=%d tamanho=%d opacidade=%d%%, esperava Laranja/2/150/65%%)\n",
               e->cor, e->borda, e->tamanho, leg_opacidade_pct(e->opacidade));
       return 1;
     }

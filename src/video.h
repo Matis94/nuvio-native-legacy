@@ -531,12 +531,21 @@ static inline float video_legenda_opacidade(const VideoLegendaEstilo *e) {
   return leg_opacidade_alpha(e ? e->opacidade : 0);
 }
 
-// Keep the runtime palette compact. Saved IDs 6 and 7 both mean light gray.
-#define VIDEO_LEG_NCORES 14
+// Keep the original six colours and four distinct additions. Persist the
+// historical IDs rather than the compact UI indices, so retained colours
+// never change meaning after an update. Both historical greys share ID 6.
+#define VIDEO_LEG_NCORES 10
 #define VIDEO_LEG_ROTULOS "Branco", "Amarelo", "Verde", "Azul", "Vermelho", "Preto", "Cinza claro", \
-  "Amarelo vivo", "Ciano", "Verde vivo", "Magenta", "Vermelho claro", "Laranja", "Verde claro"
-static inline int video_legenda_cor_ler(int id) { return id >= 7 ? id - 1 : id; }
-static inline int video_legenda_cor_gravar(int cor) { return cor >= 7 ? cor + 1 : cor; }
+  "Ciano", "Magenta", "Laranja"
+static inline int video_legenda_cor_ler(int id) {
+  // Removed variants fall back to their closest original colour.
+  static const int cores[] = { 0, 1, 2, 3, 4, 5, 6, 6, 1, 7, 2, 8, 4, 9, 2 };
+  return id >= 0 && id < (int)(sizeof cores / sizeof *cores) ? cores[id] : -1;
+}
+static inline int video_legenda_cor_gravar(int cor) {
+  static const int ids[VIDEO_LEG_NCORES] = { 0, 1, 2, 3, 4, 5, 6, 9, 11, 13 };
+  return cor >= 0 && cor < VIDEO_LEG_NCORES ? ids[cor] : 0;
+}
 
 #define VIDEO_LEG_COR_PRETO 5          // Black in the text colours
 #define VIDEO_LEG_NCORES_BORDA 6       // border colours (corBorda), below
@@ -550,7 +559,7 @@ static inline unsigned video_legenda_borda_rgb(int indice) {
 static inline unsigned video_legenda_texto_rgb(int indice) {
   static const unsigned cores[VIDEO_LEG_NCORES] = {
     0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u, 0x121212u, 0xd9d9d9u,
-     0xffff00u, 0x00ffffu, 0x00ff00u, 0xff00ffu, 0xff6b6bu, 0xffa500u, 0x90ee90u
+     0x00ffffu, 0xff00ffu, 0xffa500u
   };
   return cores[indice >= 0 && indice < VIDEO_LEG_NCORES ? indice : 0];
 }
