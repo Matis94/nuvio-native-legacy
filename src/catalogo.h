@@ -604,6 +604,10 @@ int cat_episodio_alias_fonte(const char *vid, char *out, unsigned tam);
 // alias with a different pair; otherwise 0 and leaves t/e alone. Tracking,
 // progress and plugins (TMDB numbering) keep the canonical pair.
 int cat_numeracao_fonte(const char *vid, int *t, int *e);
+// Presentation only: resolve the explicit canonical pair, including a CW
+// title/episode ID whose suffix may still describe the previous episode.
+int cat_numeracao_exibicao(const char *id, int *t, int *e);
+
 // Remembers (on disk) the renumbered episodes of a series, so Continue Watching
 // knows them before the episode list loads. Replaces what was known for
 // `serie`; n = 0 forgets it (the comparison found no renumbering).

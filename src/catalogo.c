@@ -1949,6 +1949,7 @@ typedef struct { char id[32]; int t, e; } Numeracao;
 static pthread_mutex_t numTrava = PTHREAD_MUTEX_INITIALIZER;
 static Numeracao numTab[NUMERACAO_MAX];
 static int numN, numLida;
+static unsigned numVersao;
 // File access comes from the app (as in fontevolta.h); without it, memory only.
 static char *(*numLer)(const char *);
 static int (*numGravar)(const char *, const char *);
@@ -1957,6 +1958,7 @@ void cat_numeracao_definir_arquivo(char *(*ler)(const char *),
                                    int (*gravar)(const char *, const char *)) {
   pthread_mutex_lock(&numTrava);
   numLer = ler; numGravar = gravar; numLida = 0; numN = 0;
+  __atomic_add_fetch(&numVersao,1,__ATOMIC_RELEASE);
   pthread_mutex_unlock(&numTrava);
 }
 
@@ -1999,6 +2001,7 @@ void cat_numeracao_aprender(const char *serie, const CatEp *lista, int n) {
                          v->temporada, v->episodio) >= sizeof x->id) continue;
     x->t = v->displayT; x->e = v->displayE; numN++; mudou = 1;
   }
+  if (mudou) __atomic_add_fetch(&numVersao,1,__ATOMIC_RELEASE);
   if (mudou && numGravar) {
     size_t cap = (size_t)numN * 64u + 1u, k = 0;
     char *b = malloc(cap);
@@ -2051,6 +2054,79 @@ int cat_numeracao_fonte(const char *vid, int *t, int *e) {
   if (t) *t = dt;
   if (e) *e = de;
   return 1;
+}
+
+extern int ajustes_ep_correction_anime(void) __attribute__((weak));
+
+static int numeracaoExibicaoCalcular(const char *id, int *t, int *e) {
+  if (!id || !*id || !t || !e || *t < 0 || *e <= 0) return 0;
+  int ct=*t, ce=*e, dt=0, de=0, ambiguous=0;
+  size_t base=idbase_len(id);
+  char vid[64];
+  // The visible card may already advertise the next episode while its ID
+  // still names the previous one. Build the key from the pair being drawn.
+  if (idbase_e_imdb(id) && base > 0 && base < sizeof vid &&
+      snprintf(vid,sizeof vid,"%.*s:%d:%d",(int)base,id,ct,ce) < (int)sizeof vid &&
+      cat_numeracao_fonte(vid,t,e)) return 1;
+  // Anime keeps the selected provider numbering. If a live list has an
+  // explicitly verified anime presentation alias, its independent option
+  // controls it; never reuse a TV-series alias for an anime episode.
+  if (!ajustes_ep_correction_anime || !ajustes_ep_correction_anime()) return 0;
+  catTravar();
+  pthread_mutex_lock(&epTrava);
+  for (int i=0; itens && epIni && epQtd && i<nFaixas && i<n && !ambiguous; i++) {
+    if (epIni[i]<0 || epQtd[i]<=0 || epIni[i]>CAT_EP_MAX-epQtd[i] ||
+        idbase_len(itens[i].imdb)!=base || strncmp(itens[i].imdb,id,base)) continue;
+    const CatEp *v=eps+epIni[i];
+    for (int j=0; j<epQtd[i]; j++) {
+      if (v[j].temporada!=ct || v[j].episodio!=ce || !v[j].displayAnime || v[j].displayE<=0) continue;
+      if (de && (dt!=v[j].displayT || de!=v[j].displayE)) { ambiguous=1; break; }
+      dt=v[j].displayT; de=v[j].displayE;
+    }
+  }
+  pthread_mutex_unlock(&epTrava);
+  pthread_mutex_unlock(&pubTrava);
+  if (ambiguous || !de || (ct==dt && ce==de)) return 0;
+  *t=dt; *e=de; return 1;
+}
+
+// A label is drawn every frame. Cache only the lookup result (including
+// no-alias), invalidated by the episode/catalog publication, learned map or
+// the independent toggles. Avoid repeatedly locking/scanning the episode
+// store on the drawing thread just to format a Continue Watching card.
+int cat_numeracao_exibicao(const char *id,int *t,int *e) {
+  typedef struct {
+    char id[64];
+    int ct,ce,dt,de,flags,ok;
+    unsigned epRev,numRev,catRev;
+  } Label;
+  static Label cache[32];
+  static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+  int flags=(!ajustes_ep_correction || ajustes_ep_correction()?1:0) |
+            (ajustes_ep_correction_anime && ajustes_ep_correction_anime()?2:0);
+  if (!flags || !id || !*id || !t || !e || *t<0 || *e<=0) return 0;
+  size_t base=idbase_len(id);
+  if (!base || base>=sizeof cache[0].id) return 0;
+  unsigned h=2166136261u;
+  for (size_t i=0;i<base;i++) h=(h^(unsigned char)id[i])*16777619u;
+  h=(h^(unsigned)*t)*16777619u;h=(h^(unsigned)*e)*16777619u;
+  Label *v=cache+h%32;
+  unsigned epRev=cat_versao_episodios(),catRev=cat_revisao();
+  unsigned numRev=__atomic_load_n(&numVersao,__ATOMIC_ACQUIRE);
+  pthread_mutex_lock(&lock);
+  if (strlen(v->id)==base && !strncmp(v->id,id,base) && v->ct==*t && v->ce==*e &&
+      v->flags==flags && v->epRev==epRev && v->catRev==catRev && v->numRev==numRev) {
+    int ok=v->ok;if(ok){*t=v->dt;*e=v->de;}
+    pthread_mutex_unlock(&lock);return ok;
+  }
+  pthread_mutex_unlock(&lock);
+  int ct=*t,ce=*e,ok=numeracaoExibicaoCalcular(id,t,e);
+  pthread_mutex_lock(&lock);
+  snprintf(v->id,sizeof v->id,"%.*s",(int)base,id);
+  v->ct=ct;v->ce=ce;v->dt=*t;v->de=*e;v->ok=ok;
+  v->flags=flags;v->epRev=epRev;v->catRev=catRev;v->numRev=numRev;
+  pthread_mutex_unlock(&lock);
+  return ok;
 }
 
 static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {

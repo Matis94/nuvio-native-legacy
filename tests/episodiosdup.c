@@ -1351,17 +1351,43 @@ int main(void) {
       assert(cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
       assert(!cat_numeracao_fonte("tt9900001:1:1",&t,&e));
       assert(!cat_numeracao_fonte("tt9900002:1:3",&t,&e));
+      // UI numbers follow the explicit pair even when a CW ID belongs to a
+      // previous episode, and must never change the stored canonical key.
+      t=1;e=3;assert(cat_numeracao_exibicao("tt9900001",&t,&e) && t==2 && e==1);
+      t=1;e=4;assert(cat_numeracao_exibicao("tt9900001:1:3",&t,&e) && t==2 && e==2);
+      t=1;e=3;assert(!cat_numeracao_exibicao("tt9900002:1:3",&t,&e) && t==1 && e==3);
+      t=1;e=1;assert(!cat_numeracao_exibicao("tt9900001:1:4",&t,&e) && t==1 && e==1);
+      assert(cat_episodio(0,2)->temporada==1 && cat_episodio(0,2)->episodio==3);
+
       fakeCorrection=0; assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e)); fakeCorrection=1;
       // Continue Watching before the list loads: the learned pair still applies.
       catalogoCom("tt9900001","series","Example");
       assert(!cat_n_episodios(0) && cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
+      t=1;e=3;assert(cat_numeracao_exibicao("tt9900001",&t,&e) && t==2 && e==1);
+      fakeCorrection=0;fakeAnimeCorrection=1;
+      t=1;e=3;assert(!cat_numeracao_exibicao("tt9900001:1:3",&t,&e) && t==1 && e==3);
+      fakeCorrection=1;fakeAnimeCorrection=0;
+
       cat_numeracao_aprender("tt9900001",NULL,0);
       assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e));
+      t=1;e=3;assert(!cat_numeracao_exibicao("tt9900001",&t,&e) && t==1 && e==3);
+
       cat_numeracao_definir_arquivo(numLerFalso,numGravarFalso);   // after a restart
       assert(cat_numeracao_fonte("tt9900001:1:3",&t,&e) && t==2 && e==1);
+      t=1;e=3;assert(cat_numeracao_exibicao("tt9900001",&t,&e) && t==2 && e==1);
       cat_numeracao_aprender("tt9900001",NULL,0);
       assert(!numDisco[0]);
-      cat_numeracao_definir_arquivo(NULL,NULL); }
+      cat_numeracao_definir_arquivo(NULL,NULL);
+      CatEp anime={.temporada=1,.episodio=3,.displayT=2,.displayE=1,.displayAnime=1};
+      catalogoCom("tt9900001","series","Example");
+      cat_definir_episodios(0,&anime,1);
+      fakeCorrection=1;fakeAnimeCorrection=0;
+      t=1;e=3;assert(!cat_numeracao_exibicao("tt9900001",&t,&e) && t==1 && e==3);
+      fakeCorrection=0;fakeAnimeCorrection=1;
+      t=1;e=3;assert(cat_numeracao_exibicao("tt9900001",&t,&e) && t==2 && e==1);
+      assert(!cat_numeracao_fonte("tt9900001:1:3",&t,&e));
+      fakeCorrection=1;fakeAnimeCorrection=0;
+    }
     // A more complete metadata list retains every genuinely known episode.
     fakeSimkl=0; nRotas=0; rota("catalog.nuvio.tv",extended); rota("cinemeta",base);
     limparCacheMeta(); catalogoCom("tt9900001","series","Example"); abrir();
