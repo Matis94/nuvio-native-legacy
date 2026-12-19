@@ -74,10 +74,16 @@ int main(int argc, char **argv) {
   TxtLinha cor = txt_linha_corta_enfase(est, "I", 255, 255, 255, 255, 1e9f, TXT_FAMILIA_JAKARTA, 0);
   TxtLinha suave = txt_linha_corta_enfase(est, "I", 0, 0, 0, 255, 1e9f, TXT_FAMILIA_JAKARTA, TXT_ENF_SUAVE);
   TxtLinha nitido = txt_linha_corta_enfase(est, "I", 0, 0, 0, 255, 1e9f, TXT_FAMILIA_JAKARTA, TXT_ENF_NITIDO);
-  float ms = txt_borda_margem(est, 1), mn = txt_borda_margem(est, 3), X = 900, Y = 500;
-  assert(cor.tex && suave.tex && nitido.tex && ms > 0.0f && mn > 0.0f);
-  // Distinct textures: the emphasis bit of the sharp ring is in the cache key.
-  assert(suave.tex != nitido.tex && suave.w != nitido.w);
+  TxtLinha nuvio = txt_linha_corta_enfase(est, "I", 0, 0, 0, 255, 1e9f, TXT_FAMILIA_JAKARTA, TXT_ENF_NUVIO);
+  TxtLinha grosso = txt_linha_corta_enfase(est, "I", 0, 0, 0, 255, 1e9f, TXT_FAMILIA_JAKARTA, TXT_ENF_GROSSO);
+  float margens[] = { txt_borda_margem(est, LEG_BORDA_SUAVE), txt_borda_margem(est, LEG_BORDA_NITIDA),
+                      txt_borda_margem(est, LEG_BORDA_NUVIO) };
+  float X = 900, Y = 500;
+  assert(cor.tex && suave.tex && nitido.tex && nuvio.tex && grosso.tex);
+  assert(margens[0] > margens[1] && margens[1] > margens[2] && margens[2] > 0.0f);
+  // Each outline has its own cached texture even when the text and color match.
+  assert(suave.tex != nitido.tex && nitido.tex != nuvio.tex && grosso.tex != nuvio.tex);
+  assert(nuvio.w < nitido.w && nitido.w < suave.w);
   assert(txt_borda_enfase(0) == 0 && txt_borda_enfase(2) == 0 && txt_borda_margem(est, 2) == 0.0f);
 
   // Stem bounding box: the white line alone on black (>= 128).
@@ -91,24 +97,28 @@ int main(int argc, char **argv) {
   assert(x1 > x0 && y1 > y0);
   int ym = (y0 + y1) / 2, fundo;
 
-  int s1, s4, n1, n4;
-  for (int k = 0; k < 2; k++) {
-    glClearColor(.82f, .82f, .82f, 1); glClear(GL_COLOR_BUFFER_BIT);   // bright frame
-    if (k) txt_desenhar_borda(nitido, X, Y, 3, mn, 1.0f);
-    else txt_desenhar_borda(suave, X, Y, 1, ms, 1.0f);
+  TxtLinha bordas[] = { suave, nitido, nuvio };
+  const int estilos[] = { LEG_BORDA_SUAVE, LEG_BORDA_NITIDA, LEG_BORDA_NUVIO };
+  int fora1[3], fora2[3], fora4[3];
+  for (int k = 0; k < 3; k++) {
+    glClearColor(.82f, .82f, .82f, 1); glClear(GL_COLOR_BUFFER_BIT);
+    txt_desenhar_borda(bordas[k], X, Y, estilos[k], margens[k], 1.0f);
     txt_desenhar_alpha(cor, X, Y, 1.0f);
     ler();
     fundo = px(x0 - 30, ym);
-    if (k) { n1 = px(x0 - 2, ym); n4 = px(x0 - 4, ym); }
-    else { s1 = px(x0 - 2, ym); s4 = px(x0 - 4, ym); }
+    fora1[k] = px(x0 - 1, ym);
+    fora2[k] = px(x0 - 2, ym);
+    fora4[k] = px(x0 - 4, ym);
+    fprintf(stderr, "borda %d: fundo %d, 1px %d, 2px %d, 4px %d\n",
+            estilos[k], fundo, fora1[k], fora2[k], fora4[k]);
   }
-  fprintf(stderr, "fundo %d | Outline: 2px %d, 4px %d | Outline (sharp): 2px %d, 4px %d\n", fundo, s1, s4, n1, n4);
-  // Dark right at the stem (both), hard end only for the sharp ring.
-  if (!(n1 < 40 && s1 < 60)) { printf("legenda_contorno_nitido_shot: FAIL (ring not dark at the stem)\n"); return 1; }
-  if (!(abs(n4 - fundo) <= 3 && s4 < fundo - 20)) { printf("legenda_contorno_nitido_shot: FAIL (sharp ring not hard-edged)\n"); return 1; }
+  assert(fora2[0] < 60 && fora2[1] < 40);
+  assert(fora4[0] < fundo - 20 && abs(fora4[1] - fundo) <= 3);
+  assert(fora1[2] < 60 && fora2[2] > fora2[1] + 80 && abs(fora4[2] - fundo) <= 3);
 
   linha(dir, "linha-contorno", "Gdzie byłeś całą noc? Szukałem cię wszędzie.", 1, 0x222222u);
   linha(dir, "linha-contorno-nitido", "Gdzie byłeś całą noc? Szukałem cię wszędzie.", 3, 0x000000u);
+  linha(dir, "linha-contorno-nuvio", "Gdzie byłeś całą noc? Szukałem cię wszędzie.", LEG_BORDA_NUVIO, 0x000000u);
   printf("legenda_contorno_nitido_shot: ok\n");
   return 0;
 }

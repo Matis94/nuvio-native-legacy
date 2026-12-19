@@ -6,7 +6,8 @@
 int main(void) {
   static const char *const nomes[] = { LEG_BORDA_ROTULOS };
   _Static_assert(LEG_BORDA_SUAVE == 1 && LEG_BORDA_SOMBRA == 2 &&
-                 LEG_BORDA_NITIDA == 3 && LEG_BORDA_GROSSA == 4, "saved border IDs");
+                 LEG_BORDA_NITIDA == 3 && LEG_BORDA_GROSSA == 4 &&
+                 LEG_BORDA_NUVIO == 5, "saved border IDs");
   _Static_assert(sizeof nomes / sizeof *nomes == LEG_BORDA_N, "one label per border");
   assert(leg_borda_grossa_deslocamento(24.0f) == 2.0f);
   assert(leg_borda_grossa_deslocamento(44.0f) == 2.75f);

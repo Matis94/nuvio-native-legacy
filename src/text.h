@@ -327,18 +327,19 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 #define TXT_ENF_NITIDO 8
 // OUTLINE (BOLD): eight sharp copies, with an offset based on the font size.
 #define TXT_ENF_GROSSO 16
+// OUTLINE (NUVIO): the thinner, unblurred Media3 edge.
+#define TXT_ENF_NUVIO 32
 // Outline flags affect the mask only, never the glyph raster or its measure.
-#define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO | TXT_ENF_GROSSO)
+#define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO | TXT_ENF_GROSSO | TXT_ENF_NUVIO)
 // The empty border of a TXT_ENF_SUAVE line, in layout units, for `estilo`.
 float txt_suave_margem(TxtEstilo estilo);
-// The empty border of a TXT_ENF_NITIDO line, in layout units.
-float txt_nitido_margem(TxtEstilo estilo);
 // Outline flag for a subtitle border. None and Shadow use the glyph mask.
 static inline int txt_borda_enfase(int borda) {
   switch (borda) {
     case LEG_BORDA_SUAVE: return TXT_ENF_SUAVE;
     case LEG_BORDA_NITIDA: return TXT_ENF_NITIDO;
     case LEG_BORDA_GROSSA: return TXT_ENF_GROSSO;
+    case LEG_BORDA_NUVIO: return TXT_ENF_NUVIO;
     default: return 0;
   }
 }

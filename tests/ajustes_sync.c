@@ -83,6 +83,29 @@ int main(int argc, char **argv) {
     return conta_ajustes_main();
   }
   ajustes_dir(argv[1]); fil_definir_perfil(1);
+  if (!strcmp(argv[2], "subtitle-colors")) {
+    setenv("NUVIO_DEVICE_ID", "caption-palette-test", 1);
+    char payload[512];
+    const char *device = dados_aparelho_id();
+    check(*device != 0, "test device ID");
+    snprintf(payload, sizeof payload,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_legenda2CorLocal\":13}}}}", device);
+    ajustesDeviceAplicar(payload);
+    check(video_legenda_texto_rgb(ajustes_leg2_cor()) == 0xffa500u, "old saved color restores by identity");
+
+    check(definirValorDireto(AJ_LEG2_COR, 9), "set dark gray");
+    char *backup = ajustesDeviceSnapshot();
+    check(backup && strstr(backup, "\"c_legenda2CorLocal\":16"), "dark gray uses a new sync ID");
+    free(backup);
+
+    check(definirValorDireto(AJ_LEG2_COR, 0), "clear current color");
+    snprintf(payload, sizeof payload,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_legenda2CorLocal\":16}}}}", device);
+    ajustesDeviceAplicar(payload);
+    check(video_legenda_texto_rgb(ajustes_leg2_cor()) == 0x8c8c8cu, "dark gray restores");
+    puts("PASS: subtitle-colors");
+    return 0;
+  }
   if (!strcmp(argv[2], "quota-restart")) {
     check(fil_limite_gravado() == FIL_LIMITE_PADRAO, "cloud device row quota survives process restart");
     return 0;

@@ -344,6 +344,7 @@ static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 static const struct { const char *pt, *en, *pl; } TAB_LEG[] = {
   { "Amarelo vivo", "Bright yellow", "Jaskrawożółty" },
   { "Ciano", "Cyan", "Cyjan" },
+  { "Contorno (Nuvio)", "Outline (Nuvio)", "Kontur (Nuvio)" },
   { "Laranja", "Orange", "Pomarańczowy" },
   { "Magenta", "Magenta", "Magenta" },
   { "Verde claro", "Light green", "Jasnozielony" },

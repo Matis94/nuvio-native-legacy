@@ -1357,10 +1357,9 @@ static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, dou
     s->OutlineColour = (rgb << 8) | 20u;
     return;
   }
-  if (p->border == 3) {
+  if (p->border == LEG_BORDA_NITIDA || p->border == LEG_BORDA_NUVIO) {
     double k = resY > 0 ? resY / 1080.0 : 1.0;
-    (void)fontSize;
-    s->Outline = 2.0 * k;
+    s->Outline = (p->border == LEG_BORDA_NUVIO ? LEG_BORDA_NUVIO_RAIO : 2.0) * k;
     s->Shadow = 0.0;
     s->OutlineColour = rgb << 8;
     return;

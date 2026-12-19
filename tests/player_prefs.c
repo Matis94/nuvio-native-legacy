@@ -44,8 +44,8 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "escrever")) {
     player_abrir(0, NULL);   // le o arquivo (ainda nao existe: fica no padrao)
     VideoLegendaEstilo *e = player_leg_estilo();
-    e->cor = VIDEO_LEG_NCORES - 1;    // light green retains its Build 11 saved ID
-    e->borda = 2;         // sombra
+    e->cor = 7;           // gray uses the new saved ID 15
+    e->borda = LEG_BORDA_NUVIO;
     e->tamanho = 150;
     e->opacidade = leg_opacidade_modo(65);
     player_leg_estilo_mudou();   // GRAVA — e o que estava indo para a pasta errada
@@ -60,9 +60,10 @@ int main(int argc, char **argv) {
     VideoLegendaEstilo *e = player_leg_estilo();
     FILE *fd;
     printf("[teste] lido: cor=%d borda=%d tamanho=%d opacidade=%d%%\n", e->cor, e->borda, e->tamanho, leg_opacidade_pct(e->opacidade));
-    if (video_legenda_texto_rgb(e->cor) != 0x90ee90u || e->borda != 2 || e->tamanho != 150 || leg_opacidade_pct(e->opacidade) != 65) {
+    if (video_legenda_texto_rgb(e->cor) != 0xb3b3b3u || e->borda != LEG_BORDA_NUVIO ||
+        e->tamanho != 150 || leg_opacidade_pct(e->opacidade) != 65) {
       fprintf(stderr, "FALHOU: ajuste nao sobreviveu ao processo novo "
-                       "(cor=%d borda=%d tamanho=%d opacidade=%d%%, esperava Verde claro/2/150/65%%)\n",
+                       "(cor=%d borda=%d tamanho=%d opacidade=%d%%, esperava Cinza/Nuvio/150/65%%)\n",
               e->cor, e->borda, e->tamanho, leg_opacidade_pct(e->opacidade));
       return 1;
     }
@@ -99,6 +100,18 @@ int main(int argc, char **argv) {
     assert(video_legenda_texto_rgb(e->cor) == 0xd9d9d9u);
     assert(e->borda == 2);
     assert(video_legenda_cor_ler(6) == video_legenda_cor_ler(7));
+    assert(video_legenda_texto_rgb(video_legenda_cor_ler(8)) == 0xffde30u);
+    assert(video_legenda_texto_rgb(video_legenda_cor_ler(10)) == 0x40e070u);
+    assert(video_legenda_texto_rgb(video_legenda_cor_ler(12)) == 0xff5050u);
+    assert(video_legenda_texto_rgb(video_legenda_cor_ler(14)) == 0x40e070u);
+    assert(video_legenda_texto_rgb(video_legenda_cor_ler(16)) == 0x8c8c8cu);
+    assert(video_legenda_texto_rgb(video_legenda_cor_sync_ler(8)) == 0x00ffffu);
+    assert(video_legenda_texto_rgb(video_legenda_cor_sync_ler(10)) == 0xff00ffu);
+    assert(video_legenda_texto_rgb(video_legenda_cor_sync_ler(12)) == 0xffa500u);
+    for (int i = 0; i < VIDEO_LEG_NCORES; i++) {
+      assert(video_legenda_cor_ler(video_legenda_cor_gravar(i)) == i);
+      assert(video_legenda_cor_sync_ler(video_legenda_cor_sync_gravar(i)) == i);
+    }
     assert(leg_opacidade_pct(player_leg_estilo()->opacidade)==75);
     printf("[teste] %s: leg_atraso=%d\n", argv[1], a);
     if (a != -1500) { fprintf(stderr, "FALHOU: esperava -1500, veio %d\n", a); return 1; }

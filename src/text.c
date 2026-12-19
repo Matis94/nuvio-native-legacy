@@ -1770,20 +1770,21 @@ float txt_suave_margem(TxtEstilo estilo) {
 }
 // OUTLINE (SHARP): a rounded, unblurred 2 px stroke at 1080p.
 #define NITIDO_ANEL 2.0f     // layout px (1080p)
-static float nitidoAnelPx(void) { return NITIDO_ANEL * ESC_T; }
-static int nitidoMargemPx(void) { return (int)ceilf(nitidoAnelPx()) + 1; }
-float txt_nitido_margem(TxtEstilo estilo) {
-  if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
-  camadaAtualizar();
-  return (float)nitidoMargemPx() / ESC_T;
+static float bordaArredondadaRaioPx(int borda) {
+  return (borda == LEG_BORDA_NUVIO ? LEG_BORDA_NUVIO_RAIO : NITIDO_ANEL) * ESC_T;
 }
+static int bordaArredondadaMargemPx(float raio) { return (int)ceilf(raio) + 1; }
 static float grossoDeslocamentoPx(TxtEstilo estilo) {
   return leg_borda_grossa_deslocamento(corpoAtual(estilo)) * ESC_T;
 }
 float txt_borda_margem(TxtEstilo estilo, int borda) {
   switch (borda) {
     case LEG_BORDA_SUAVE: return txt_suave_margem(estilo);
-    case LEG_BORDA_NITIDA: return txt_nitido_margem(estilo);
+    case LEG_BORDA_NITIDA:
+    case LEG_BORDA_NUVIO:
+      if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+      camadaAtualizar();
+      return bordaArredondadaMargemPx(bordaArredondadaRaioPx(borda)) / ESC_T;
     case LEG_BORDA_GROSSA:
       if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
       camadaAtualizar();
@@ -1827,15 +1828,16 @@ static void contornoNitido(SDL_Surface *src, SDL_Surface *out, int margem, float
   }
 }
 
-/* Fixed 2 px rounded stroke, with no blur. */
-static SDL_Surface *bordaNitida(SDL_Surface *src, SDL_Color cor) {
-  int m = nitidoMargemPx();
+/* Fixed rounded stroke, with no blur. */
+static SDL_Surface *bordaArredondada(SDL_Surface *src, SDL_Color cor, int borda) {
+  float raio = bordaArredondadaRaioPx(borda);
+  int m = bordaArredondadaMargemPx(raio);
   SDL_Surface *out = nv_superficie(0, src->w + 2 * m,
                                    src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
   if (!out) return src;
   SDL_FillRect(out, NULL, 0);
   SDL_LockSurface(src); SDL_LockSurface(out);
-  contornoNitido(src, out, m, nitidoAnelPx(), cor.r, cor.g, cor.b);
+  contornoNitido(src, out, m, raio, cor.r, cor.g, cor.b);
   SDL_UnlockSurface(out); SDL_UnlockSurface(src);
   SDL_FreeSurface(src);
   return out;
@@ -1958,10 +1960,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   // nao pode devolver a textura da lingua anterior.
   if (camada)
     snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.226s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
-             (int)familia, (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)familia, (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
   else
     snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.232s", pre, (int)familia,
-             (int)estilo, enfase & 15, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+             (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
 
   // Hash da chave para evitar o strcmp em quase todas as entradas: a busca
   // roda para CADA linha de CADA quadro, e comparar 288 bytes centenas de
@@ -2026,7 +2028,8 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
                         : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_ANEL);
   if (cv && !trk && (enfase & TXT_ENF_SUAVE)) cv = sombraSuave(cv, estilo);
-  else if (cv && !trk && (enfase & TXT_ENF_NITIDO)) cv = bordaNitida(cv, cor);
+  else if (cv && !trk && (enfase & (TXT_ENF_NITIDO | TXT_ENF_NUVIO)))
+    cv = bordaArredondada(cv, cor, enfase & TXT_ENF_NUVIO ? LEG_BORDA_NUVIO : LEG_BORDA_NITIDA);
   else if (cv && !trk && (enfase & TXT_ENF_GROSSO)) cv = bordaGrossa(cv, estilo, cor);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }

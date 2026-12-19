@@ -5366,7 +5366,11 @@ void ajustes_dir(const char *dir) {
       if (i == AJ_WEBOS_HLS_MODE && v >= 0 && v <= 3) v = v == 0;
       // Build 11 stored legHdrLocal as 0=Off / 1=On.
       if (i == AJ_LEG_HDR_DIM && (v == 0 || v == 1)) v = !v;
-      if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_ler(v - 1) + 1;
+      if (i == AJ_LEG2_COR && v > 0) {
+        int cor = video_legenda_cor_ler(v - 1);
+        if (cor < 0) continue;
+        v = cor + 1;
+      }
       if (i == AJ_LEG2_OPACIDADE && v == LEG_OPAC_N + 1) v = LEG_OPAC_N;
       if (i == AJ_LEG2_BORDA) viuLeg2Borda = 1;
       valor[i] = limita(i, v);

@@ -298,10 +298,10 @@ int video_dts_legenda_desenhar(double seconds, int delay, float x, float y,
 // FORA do #if do aparelho: a folha de faixas desenha os rotulos tambem no Mac,
 // onde o resto do modulo e stub. Deixa-los no lado da TV quebrava a ligacao da
 // build de desenvolvimento — que e onde a interface e conferida.
-// Light gray has no proven uMS name: subtitles the TV draws itself get white.
+// The TV pipeline uses its named colors. The app overlay uses the exact RGB.
 const char *const VIDEO_LEG_CORES[VIDEO_LEG_NCORES] = {
-  "white", "yellow", "green", "blue", "red", "black", "white",
-  "yellow", "white", "green", "white", "red", "yellow", "green"
+  "white", "yellow", "green", "blue", "red", "black",
+  "white", "white", "white", "white", "white", "yellow"
 };
 const char *const VIDEO_LEG_CORES_PT[VIDEO_LEG_NCORES] = { VIDEO_LEG_ROTULOS };
 
@@ -6420,7 +6420,7 @@ static void aplicarEstilo(void) {
   // VERIFICADO NA TELA: "uniform" desenha contorno em volta das letras.
   // "none" e o sem-borda. O retorno do uMS nao serve de prova aqui — ele
   // respondeu returnValue:true ate para valores inventados.
-  // The TV exposes one uniform edge for all three outline styles.
+  // The TV exposes one uniform edge for all outline styles.
   { const char *ed = estilo.borda == LEG_BORDA_SOMBRA ? "dropShadow"
                    : (estilo.borda > LEG_BORDA_NENHUMA && estilo.borda < LEG_BORDA_N ? "uniform" : "none");
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charEdgeType\":\"%s\"}",
