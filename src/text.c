@@ -1647,27 +1647,56 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
   return 0;
 }
 
+static SDL_Surface *renderContornoNuvio(TTF_Font *f, const char *s, SDL_Color cor, int raio) {
+  int anterior = TTF_GetFontOutline(f);
+  TTF_SetFontOutline(f, raio); // SDL_ttf strokes the FreeType glyph with round joins.
+  SDL_Surface *borda = TTF_RenderUTF8_Blended(f, s, cor);
+  TTF_SetFontOutline(f, anterior);
+  return borda;
+}
+
+// Merge the fill and stroke coverage in the edge color. The player draws
+// the foreground over this texture. Both surfaces use SDL_ttf's ARGB8888.
+static void coberturaNuvio(SDL_Surface *out, const SDL_Surface *src, int x, int y) {
+  if (!src) return;
+  int w = SDL_min(src->w, out->w - x), h = SDL_min(src->h, out->h - y);
+  for (int j = 0; j < h; j++) {
+    const Uint32 *p = (const Uint32 *)((const Uint8 *)src->pixels + j * src->pitch);
+    Uint32 *q = (Uint32 *)((Uint8 *)out->pixels + (y + j) * out->pitch) + x;
+    for (int i = 0; i < w; i++) {
+      Uint32 alpha = p[i] & 0xff000000u;
+      if (alpha > (q[i] & 0xff000000u)) q[i] = (q[i] & 0x00ffffffu) | alpha;
+    }
+  }
+}
+
 static SDL_Surface *renderCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b,
-                                   const char *s, SDL_Color cor, int extra) {
+                                   const char *s, SDL_Color cor, int extra, int raioNuvio) {
   Corrida c[TXT_CORR_MAX];
-  SDL_Surface *sf[TXT_CORR_MAX], *out;
+  SDL_Surface *sf[TXT_CORR_MAX], *bordas[TXT_CORR_MAX] = {0}, *out;
   TTF_Font *gf[TXT_CORR_MAX];
   int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, asc = 0, abaixo = 0, w = 0, x = 0;
-  if (n <= 1) return TTF_RenderUTF8_Blended(f, s, cor);
+  if (n <= 1 && !raioNuvio) return TTF_RenderUTF8_Blended(f, s, cor);
+  int margem = raioNuvio ? raioNuvio + 1 : 0;
   for (i = 0; i < n; i++) {
     char pedaco[1600];
+    const char *texto = s;
     int ant, len = c[i].fim - c[i].ini, as, ex = extra;
-    TTF_Font *g = c[i].f;
+    TTF_Font *g = n > 1 ? c[i].f : f;
     sf[i] = NULL; gf[i] = g;
-    if (len <= 0 || len >= (int)sizeof pedaco) continue;
-    memcpy(pedaco, s + c[i].ini, (size_t)len); pedaco[len] = 0;
-    if (bidi_tem_arabe(pedaco)) {
-      TTF_Font *bf = arabeBoldFace(g);
-      if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
+    if (n > 1) {
+      if (len <= 0 || len >= (int)sizeof pedaco) continue;
+      memcpy(pedaco, s + c[i].ini, (size_t)len); pedaco[len] = 0;
+      texto = pedaco;
+      if (bidi_tem_arabe(texto)) {
+        TTF_Font *bf = arabeBoldFace(g);
+        if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
+      }
     }
     gf[i] = g; as = TTF_FontAscent(g);
     ant = estiloSoma(g, f, ex);
-    sf[i] = TTF_RenderUTF8_Blended(g, pedaco, cor);
+    sf[i] = TTF_RenderUTF8_Blended(g, texto, cor);
+    if (sf[i] && raioNuvio) bordas[i] = renderContornoNuvio(g, texto, cor, raioNuvio);
     estiloVolta(g, f, ant);
     if (!sf[i]) continue;
     if (as > asc) asc = as;
@@ -1675,18 +1704,26 @@ static SDL_Surface *renderCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b,
     w += sf[i]->w;
   }
   out = w > 0 && asc + abaixo > 0
-      ? nv_superficie(0, w, asc + abaixo, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
-  if (out) SDL_FillRect(out, NULL, 0);
+      ? nv_superficie(0, w + 2 * margem, asc + abaixo + 2 * margem, 32, SDL_PIXELFORMAT_ARGB8888) : NULL;
+  if (out) SDL_FillRect(out, NULL, raioNuvio ? SDL_MapRGBA(out->format, cor.r, cor.g, cor.b, 0) : 0);
   for (i = 0; i < n; i++) {
     if (!sf[i]) continue;
     if (out) {
       SDL_Rect d = { x, asc - TTF_FontAscent(gf[i]), sf[i]->w, sf[i]->h };
-      // Copia crua (alfa incluso): as corridas nao se sobrepoem.
-      SDL_SetSurfaceBlendMode(sf[i], SDL_BLENDMODE_NONE);
-      SDL_BlitSurface(sf[i], NULL, out, &d);
+      if (raioNuvio) {
+        // Keep the fill's advances and baselines across fallback fonts.
+        // SDL_ttf pads the stroked bitmap by the radius on each side.
+        coberturaNuvio(out, bordas[i], d.x + margem - raioNuvio, d.y + margem - raioNuvio);
+        coberturaNuvio(out, sf[i], d.x + margem, d.y + margem);
+      } else {
+        // Copia crua (alfa incluso): as corridas nao se sobrepoem.
+        SDL_SetSurfaceBlendMode(sf[i], SDL_BLENDMODE_NONE);
+        SDL_BlitSurface(sf[i], NULL, out, &d);
+      }
     }
     x += sf[i]->w;
     SDL_FreeSurface(sf[i]);
+    SDL_FreeSurface(bordas[i]);
   }
   return out;
 }
@@ -1770,8 +1807,8 @@ float txt_suave_margem(TxtEstilo estilo) {
 }
 // OUTLINE (SHARP): a rounded, unblurred 2 px stroke at 1080p.
 #define NITIDO_ANEL 2.0f     // layout px (1080p)
-static float bordaArredondadaRaioPx(int borda) {
-  return (borda == LEG_BORDA_NUVIO ? LEG_BORDA_NUVIO_RAIO : NITIDO_ANEL) * ESC_T;
+static int nuvioRaioPx(void) {
+  return SDL_max(1, (int)lroundf(LEG_BORDA_NUVIO_RAIO * ESC_T));
 }
 static int bordaArredondadaMargemPx(float raio) { return (int)ceilf(raio) + 1; }
 static float grossoDeslocamentoPx(TxtEstilo estilo) {
@@ -1780,11 +1817,14 @@ static float grossoDeslocamentoPx(TxtEstilo estilo) {
 float txt_borda_margem(TxtEstilo estilo, int borda) {
   switch (borda) {
     case LEG_BORDA_SUAVE: return txt_suave_margem(estilo);
-    case LEG_BORDA_NITIDA:
     case LEG_BORDA_NUVIO:
       if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
       camadaAtualizar();
-      return bordaArredondadaMargemPx(bordaArredondadaRaioPx(borda)) / ESC_T;
+      return (float)(nuvioRaioPx() + 1) / ESC_T;
+    case LEG_BORDA_NITIDA:
+      if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
+      camadaAtualizar();
+      return bordaArredondadaMargemPx(NITIDO_ANEL * ESC_T) / ESC_T;
     case LEG_BORDA_GROSSA:
       if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
       camadaAtualizar();
@@ -1829,8 +1869,8 @@ static void contornoNitido(SDL_Surface *src, SDL_Surface *out, int margem, float
 }
 
 /* Fixed rounded stroke, with no blur. */
-static SDL_Surface *bordaArredondada(SDL_Surface *src, SDL_Color cor, int borda) {
-  float raio = bordaArredondadaRaioPx(borda);
+static SDL_Surface *bordaArredondada(SDL_Surface *src, SDL_Color cor) {
+  float raio = NITIDO_ANEL * ESC_T;
   int m = bordaArredondadaMargemPx(raio);
   SDL_Surface *out = nv_superficie(0, src->w + 2 * m,
                                    src->h + 2 * m, 32, SDL_PIXELFORMAT_ABGR8888);
@@ -2025,12 +2065,15 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   Uint64 t0 = SDL_GetPerformanceCounter();
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
   float w = 0.0f;
+  int nuvio = (enfase & (TXT_ENF_SUAVE | TXT_ENF_NUVIO)) == TXT_ENF_NUVIO;
+  int enfaseRaster = (enfase & ~TXT_ENF_ANEL) | (nuvio ? TXT_ENF_NUVIO : 0);
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
-                        : rasterLinha(estilo, s, cor, familia, enfase & ~TXT_ENF_ANEL);
-  if (cv && !trk && (enfase & TXT_ENF_SUAVE)) cv = sombraSuave(cv, estilo);
-  else if (cv && !trk && (enfase & (TXT_ENF_NITIDO | TXT_ENF_NUVIO)))
-    cv = bordaArredondada(cv, cor, enfase & TXT_ENF_NUVIO ? LEG_BORDA_NUVIO : LEG_BORDA_NITIDA);
-  else if (cv && !trk && (enfase & TXT_ENF_GROSSO)) cv = bordaGrossa(cv, estilo, cor);
+                        : rasterLinha(estilo, s, cor, familia, enfaseRaster);
+  if (cv && !trk && !nuvio) {
+    if (enfase & TXT_ENF_SUAVE) cv = sombraSuave(cv, estilo);
+    else if (enfase & TXT_ENF_NITIDO) cv = bordaArredondada(cv, cor);
+    else if (enfase & TXT_ENF_GROSSO) cv = bordaGrossa(cv, estilo, cor);
+  }
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }
 
@@ -2070,6 +2113,8 @@ static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
 // A superficie de uma linha ja limpa, no formato da textura.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
                                 TxtFamilia familia, int enfase) {
+  int raioNuvio = enfase & TXT_ENF_NUVIO ? nuvioRaioPx() : 0;
+  enfase &= ~TXT_ENF_NUVIO;
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
   if (!fonte) return NULL;
   altDe(familia, estilo, fonte, &alt1, &alt2);
@@ -2088,7 +2133,7 @@ static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
-  SDL_Surface *sf = renderCorridas(fonte, alt1, alt2, v, cor, enfaseTtf(enfase));
+  SDL_Surface *sf = renderCorridas(fonte, alt1, alt2, v, cor, enfaseTtf(enfase), raioNuvio);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (!sf) return NULL;
   SDL_Surface *cv = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ABGR8888, 0);
