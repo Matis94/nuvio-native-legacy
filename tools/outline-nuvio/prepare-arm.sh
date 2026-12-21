@@ -13,9 +13,19 @@ ar="$(command -v "${AR:-arm-webos-linux-gnueabi-ar}")"
 aosp=https://android.googlesource.com/platform/external
 mkdir -p "$src"
 
+verify_download() {
+  local file="$1" digest="$2" format="$3"
+  if [[ "$format" == source-tree ]]; then
+    # Gitiles can regenerate tar headers and compression without changing the source.
+    python3 "$tool_dir/verify-source-archive.py" "$file" "$digest"
+  else
+    printf '%s  %s\n' "$digest" "$file" | sha256sum -c
+  fi
+}
+
 fetch_checked() {
   local url="$1" digest="$2" file="$3" format="${4:-binary}"
-  if [[ -f "$file" ]] && printf '%s  %s\n' "$digest" "$file" | sha256sum --status -c; then
+  if [[ -f "$file" ]] && verify_download "$file" "$digest" "$format" >/dev/null 2>&1; then
     return
   fi
   local tmp
@@ -29,7 +39,8 @@ fetch_checked() {
     rm -f "$tmp"
     return 1
   fi
-  if ! printf '%s  %s\n' "$digest" "$tmp" | sha256sum -c; then
+  if ! verify_download "$tmp" "$digest" "$format"; then
+    printf 'Verification failed for %s\n' "$url" >&2
     rm -f "$tmp"
     return 1
   fi
@@ -44,10 +55,10 @@ fetch_checked "$aosp/noto-fonts/+/android-9.0.0_r1/other/NotoSansDevanagariUI-Re
 fetch_checked "$aosp/roboto-fonts/+/android-9.0.0_r1/Roboto-Regular.ttf?format=TEXT" \
   797e35f7f5d6020a5c6ea13b42ecd668bcfb3bbc4baa0e74773527e5b6cb3174 "$fonts/Roboto-AndroidTV-Regular.ttf" text
 
-fetch_checked "$aosp/skia/+archive/android-9.0.0_r61.tar.gz" \
-  66589fd8e5eda46438c989ca81b69003e4c1f06fb79d82b015433cea0ad2dbc1 "$src/skia.tar.gz"
-fetch_checked "$aosp/freetype/+archive/android-9.0.0_r1.tar.gz" \
-  9462ec7b968b1868b849fcbb41d813a874067325391249fdd5678cb6894171b7 "$src/freetype.tar.gz"
+fetch_checked "$aosp/skia/+archive/8b86cd71c2664b2d13fc2f0acc5b6ec7eabc10d8.tar.gz" \
+  5aeca6ddf19a0783fe0c40521ddde026af32f15a76713f3569cb0b13139c80fb "$src/skia.tar.gz" source-tree
+fetch_checked "$aosp/freetype/+archive/8501559cba844802348ad6028bcc65a3bfe1f87b.tar.gz" \
+  d2e565cda4abdd1df1a141e70447b6f52446b55190cdeea80b96333dc30eb481 "$src/freetype.tar.gz" source-tree
 fetch_checked "https://github.com/harfbuzz/harfbuzz/releases/download/10.2.0/harfbuzz-10.2.0.tar.xz" \
   620e3468faec2ea8685d32c46a58469b850ef63040b3565cde05959825b48227 "$src/harfbuzz.tar.xz"
 
@@ -74,7 +85,7 @@ fi
 digest() {
   { sha256sum "$@" ; "$cc" -dumpfullversion; } | sha256sum | cut -d' ' -f1
 }
-dep_key="$(digest "$0" "$tool_dir/skia-webos.patch" "$tool_dir/freetype-webos.patch")"
+dep_key="$(digest "$0" "$tool_dir/skia-webos.patch" "$tool_dir/freetype-webos.patch" "$tool_dir/verify-source-archive.py")"
 deps="$build/deps-$dep_key"
 skia="$deps/skia"
 ft="$deps/freetype"
