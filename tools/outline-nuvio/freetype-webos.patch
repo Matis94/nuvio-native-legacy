@@ -1,0 +1,22 @@
+--- a/include/freetype/config/ftoption.h
++++ b/include/freetype/config/ftoption.h
+@@ -264,7 +264,7 @@
+   /*   value here with the configured one.                                 */
+   /*                                                                       */
+   /* ANDROID: enabled */
+-#define FT_CONFIG_OPTION_USE_PNG
++/* PNG embedded bitmaps are unused by the outline backend. */
+ 
+ 
+   /*************************************************************************/
+--- a/src/smooth/ftgrays.c
++++ b/src/smooth/ftgrays.c
+@@ -596,6 +596,8 @@
+   }
+ 
+ 
++/* The Android TV x86 build uses the division-based scanline raster. */
++#undef FT_LONG64
+ #ifndef FT_LONG64
+ 
+   /*************************************************************************/

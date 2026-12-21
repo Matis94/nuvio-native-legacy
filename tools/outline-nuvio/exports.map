@@ -1,0 +1,4 @@
+{
+    global: legnuvio_subpixel_*; legnuvio_pie_compor;
+    local: *;
+};

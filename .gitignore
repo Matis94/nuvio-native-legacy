@@ -90,3 +90,7 @@ epg-conta-*
 tools/dv7/target/
 deploy/app/licenses/dv7/
 
+# Verified Android 9 fonts fetched by the webOS outline build.
+/deploy/app/fonts/NotoSansCJK-Regular.ttc
+/deploy/app/fonts/NotoSansDevanagariUI-Regular.ttf
+/deploy/app/fonts/Roboto-AndroidTV-Regular.ttf

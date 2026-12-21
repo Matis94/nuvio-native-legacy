@@ -2,6 +2,9 @@
 #include <unistd.h>   // access (fontes de /system/fonts)
 #endif
 #include "text.h"
+#ifdef NV_LEGNUVIO_OUTLINE
+#include "legnuvio/legnuvio_subpixel.h"
+#endif
 #include "legbordamascara.h"
 #include "legfontes.h"
 #include "sdlcompat.h"
@@ -137,11 +140,25 @@ static unsigned char *lerTudo(const char *caminho, size_t *tam) {
   *tam = (size_t)n;
   return b;
 }
+
+#ifdef NV_LEGNUVIO_OUTLINE
+typedef struct {
+  char caminho[600];
+  unsigned char *bytes;
+  size_t tam;
+  int tentada;
+} FonteNuvioSuplementar;
+
+static FonteNuvioSuplementar fontesNuvioSuplementares[LEGNUVIO_FONTE_SUPLEMENTAR_N];
+static FonteNuvioSuplementar fonteRobotoAndroid;
+#endif
+
 // Pesos de fontes legadas que não têm três faces reais usam síntese. Fontes
 // novas e Inter carregam as faces reais, uma família por vez e sob demanda.
 #define TXT_LEG_N (TXT_LEG_300 - TXT_LEG_50 + 1)
 static TTF_Font *fontesLegendaLGCam[TXT_NCAM][TXT_LEG_N];
 #define fontesLegendaLG (fontesLegendaLGCam[camada])
+static TTF_Font *fontesRobotoNuvio[TXT_NCAM][TXT_LEG_N];
 static int avisoFallback[TXT_FAMILIA_N];
 static unsigned char tentouLegendaLGCam[TXT_NCAM][TXT_LEG_N];
 #define tentouLegendaLG (tentouLegendaLGCam[camada])
@@ -561,6 +578,39 @@ static Uint32 decodifica(const unsigned char *p, int *n) {
                     (p[2] & 0x3F) << 6 | (p[3] & 0x3F)); }
   *n = 1; return *p;
 }
+
+#ifdef NV_LEGNUVIO_OUTLINE
+static const FonteNuvioSuplementar *abrirFonteNuvio(FonteNuvioSuplementar *fonte) {
+  if (!fonte->tentada) {
+    fonte->tentada = 1;
+    fonte->bytes = lerTudo(fonte->caminho, &fonte->tam);
+    if (fonte == &fonteRobotoAndroid)
+      legnuvio_subpixel_fonte_principal(fonte->bytes, fonte->tam);
+  }
+  return fonte->bytes ? fonte : NULL;
+}
+
+static const FonteNuvioSuplementar *fonteNuvioSuplementar(TxtEstilo estilo, const char *texto,
+                                                        TTF_Font *atual) {
+  if (estilo < TXT_LEG_50 || estilo > TXT_LEG_300) return NULL;
+  LegNuvioFonte id = legnuvio_subpixel_fonte_suplementar(texto);
+  if (id == LEGNUVIO_FONTE_NENHUMA) return NULL;
+  if (atual) {
+    const unsigned char *p = (const unsigned char *)texto;
+    for (; *p; ) {
+      int n;
+      Uint32 cp = decodifica(p, &n);
+      if (cp >= 0x80 && cp < 0x10000 && !decorativo(cp) &&
+          !TTF_GlyphIsProvided(atual, (Uint16)cp)) break;
+      p += n;
+    }
+    if (!*p) return NULL;
+  }
+  const FonteNuvioSuplementar *fonte = abrirFonteNuvio(&fontesNuvioSuplementares[id]);
+  if (fonte && id == LEGNUVIO_FONTE_COREANA) abrirFonteNuvio(&fonteRobotoAndroid);
+  return fonte;
+}
+#endif
 
 // Tira da linha os decorativos que a fonte principal NAO TEM, e so eles.
 //
@@ -1158,9 +1208,37 @@ static int enfaseTtf(int enfase) {
          ((enfase & TXT_ENF_ITALICO) ? TTF_STYLE_ITALIC : 0);
 }
 
+// Keep the unhinted Roboto face separate. Changing the hinting of a
+// shared face can leave HarfBuzz advances cached for the other mode.
+static TTF_Font *fonteRobotoNuvio(TTF_Font *fonte, TxtEstilo estilo, TxtFamilia familia) {
+  if (familia != TXT_FAMILIA_ROBOTO || estilo < TXT_LEG_50 || estilo > TXT_LEG_300 ||
+      fonte != fontes[familia][estilo]) return fonte;
+
+  TTF_Font **face = &fontesRobotoNuvio[camada][estilo - TXT_LEG_50];
+  if (!*face) {
+    SDL_RWops *rw = SDL_RWFromConstMem(bytesPeso[familia][PESO_REGULAR], (int)tamPeso[familia][PESO_REGULAR]);
+    if (rw) *face = TTF_OpenFontRW(rw, 1, (int)(corpoAtual(estilo) * ESC_T + 0.5f));
+    if (*face) TTF_SetFontHinting(*face, TTF_HINTING_NONE);
+  }
+  return *face ? *face : fonte;
+}
+
+static void fecharFontesRobotoNuvio(int c) {
+  for (int i = 0; i < TXT_LEG_N; i++) {
+    if (fontesRobotoNuvio[c][i]) TTF_CloseFont(fontesRobotoNuvio[c][i]);
+    fontesRobotoNuvio[c][i] = NULL;
+  }
+}
+
 static void liberarFamilia(TxtFamilia familia) {
   fdEsquecer();
-  for (int c = 0; c < TXT_NCAM; c++) fecharNegrito(c, familia);
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (familia == TXT_FAMILIA_ROBOTO) legnuvio_subpixel_fechar();
+#endif
+  for (int c = 0; c < TXT_NCAM; c++) {
+    if (familia == TXT_FAMILIA_ROBOTO) fecharFontesRobotoNuvio(c);
+    fecharNegrito(c, familia);
+  }
   for (int c = 0; c < TXT_NCAM; c++)
     for (int i = 0; i < TXT_NFONTES; i++) {
       if (fontesCam[c][familia][i]) TTF_CloseFont(fontesCam[c][familia][i]);
@@ -1275,6 +1353,7 @@ static void fecharCamadaAmpliada(int k) {
   size_t np;
   if (k <= 0 || k >= TXT_NCAM) return;
   importadasFechar(k);
+  fecharFontesRobotoNuvio(k);
   for (int f = 0; f < TXT_FAMILIA_N; f++)
     for (int i = 0; i < TXT_NFONTES; i++) {
       if (fontesCam[k][f][i]) TTF_CloseFont(fontesCam[k][f][i]);
@@ -1350,6 +1429,14 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_ROBOTO][0], 512, "%sfonts/Roboto-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_ROBOTO][1], 512, "%sfonts/Roboto-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_ROBOTO][2], 512, "%sfonts/Roboto-Bold.ttf", base);
+#ifdef NV_LEGNUVIO_OUTLINE
+  FonteNuvioSuplementar *coreana = &fontesNuvioSuplementares[LEGNUVIO_FONTE_COREANA];
+  FonteNuvioSuplementar *hindi = &fontesNuvioSuplementares[LEGNUVIO_FONTE_DEVANAGARI];
+  snprintf(coreana->caminho, sizeof coreana->caminho, "%sfonts/NotoSansCJK-Regular.ttc", base);
+  snprintf(hindi->caminho, sizeof hindi->caminho, "%sfonts/NotoSansDevanagariUI-Regular.ttf", base);
+  snprintf(fonteRobotoAndroid.caminho, sizeof fonteRobotoAndroid.caminho,
+           "%sfonts/Roboto-AndroidTV-Regular.ttf", base);
+#endif
   snprintf(caminhoPeso[TXT_FAMILIA_ATKINSON][0], 512, "%sfonts/AtkinsonHyperlegibleNext-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_ATKINSON][1], 512, "%sfonts/AtkinsonHyperlegibleNext-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_ATKINSON][2], 512, "%sfonts/AtkinsonHyperlegibleNext-Bold.ttf", base);
@@ -1496,6 +1583,14 @@ void txt_encerrar(void) {
   // ORDEM: a fonte primeiro, o RWops depois, o buffer por ultimo. A face do
   // FreeType ainda referencia o stream, e o stream, os bytes.
   for (int f = 0; f < TXT_FAMILIA_N; f++) liberarFamilia((TxtFamilia)f);
+#ifdef NV_LEGNUVIO_OUTLINE
+  for (int f = 0; f < LEGNUVIO_FONTE_SUPLEMENTAR_N; f++)
+    free(fontesNuvioSuplementares[f].bytes);
+  memset(fontesNuvioSuplementares, 0, sizeof fontesNuvioSuplementares);
+  free(fonteRobotoAndroid.bytes);
+  memset(&fonteRobotoAndroid, 0, sizeof fonteRobotoAndroid);
+  legnuvio_subpixel_fonte_principal(NULL, 0);
+#endif
   for (int i = 0; i < TXT_LEG_N; i++) {
     if (fontesLegendaLG[i]) TTF_CloseFont(fontesLegendaLG[i]);
     fontesLegendaLG[i] = NULL;
@@ -1776,7 +1871,7 @@ int txt_visual_da_linha(TxtFamilia familia, TxtEstilo estilo, const char *s,
 // redondo dividiriam a mesma textura, e qual das duas a tela mostra dependeria
 // de quem rasterizou primeiro.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
-                                TxtFamilia familia, int enfase);
+                                TxtFamilia familia, int enfase, int *filtroPonto);
 static SDL_Surface *rasterTracking(TxtEstilo estilo, const char *s, SDL_Color cor,
                                    TxtFamilia familia, float trk, float *larg);
 // `trk` != NULL: a linha de txt_tracking, letra a letra com *trk entre elas,
@@ -2067,8 +2162,9 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   float w = 0.0f;
   int nuvio = (enfase & (TXT_ENF_SUAVE | TXT_ENF_NUVIO)) == TXT_ENF_NUVIO;
   int enfaseRaster = (enfase & ~TXT_ENF_ANEL) | (nuvio ? TXT_ENF_NUVIO : 0);
+  int filtroPonto = 0;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
-                        : rasterLinha(estilo, s, cor, familia, enfaseRaster);
+                        : rasterLinha(estilo, s, cor, familia, enfaseRaster, &filtroPonto);
   if (cv && !trk && !nuvio) {
     if (enfase & TXT_ENF_SUAVE) cv = sombraSuave(cv, estilo);
     else if (enfase & TXT_ENF_NITIDO) cv = bordaArredondada(cv, cor);
@@ -2079,8 +2175,8 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
 
   GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, cv->w, cv->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, cv->pixels);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filtroPonto ? GL_NEAREST : GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filtroPonto ? GL_NEAREST : GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   gfx_tex_esquecer(0);  // o bind do upload passou por fora do gfx_rect
@@ -2110,12 +2206,41 @@ static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL);
 }
 
+#ifdef NV_LEGNUVIO_OUTLINE
+static int estiloNuvio(int enfase) {
+  return ((enfase & TXT_ENF_NEGRITO) ? LEGNUVIO_NEGRITO : 0) |
+         ((enfase & TXT_ENF_ITALICO) ? LEGNUVIO_ITALICO : 0);
+}
+
+static int usaRobotoSubpixel(TTF_Font *fonte, TxtEstilo estilo, TxtFamilia familia) {
+  return familia == TXT_FAMILIA_ROBOTO && estilo >= TXT_LEG_50 && estilo <= TXT_LEG_300 &&
+         fonte == fontes[familia][estilo];
+}
+#endif
+
 // A superficie de uma linha ja limpa, no formato da textura.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
-                                TxtFamilia familia, int enfase) {
+                                TxtFamilia familia, int enfase, int *filtroPonto) {
+  if (filtroPonto) *filtroPonto = 0;
   int raioNuvio = enfase & TXT_ENF_NUVIO ? nuvioRaioPx() : 0;
-  enfase &= ~TXT_ENF_NUVIO;
+  int glifosNuvio = enfase & TXT_ENF_NUVIO_TEXTO;
+  enfase &= ~(TXT_ENF_NUVIO | TXT_ENF_NUVIO_TEXTO);
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (glifosNuvio && !(enfase & ~(TXT_ENF_NEGRITO | TXT_ENF_ITALICO))) {
+    const FonteNuvioSuplementar *reserva = fonteNuvioSuplementar(
+        estilo, s, familiaImportada(familia) ? fonte : NULL);
+    if (reserva) {
+      int corpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
+      SDL_Surface *cv = legnuvio_subpixel_render(
+          reserva->bytes, reserva->tam, corpo, s, cor, 0, 0, raioNuvio, estiloNuvio(enfase));
+      if (cv) {
+        if (filtroPonto) *filtroPonto = 1;
+        return cv;
+      }
+    }
+  }
+#endif
   if (!fonte) return NULL;
   altDe(familia, estilo, fonte, &alt1, &alt2);
   char vis[1600];
@@ -2131,6 +2256,19 @@ static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
     // Keep synthetic bold when the bundled Bold face is unavailable.
   }
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (glifosNuvio && !enfase && usaRobotoSubpixel(fonte, estilo, familia)) {
+    const FonteNuvioSuplementar *roboto = abrirFonteNuvio(&fonteRobotoAndroid);
+    SDL_Surface *cv = roboto ? legnuvio_subpixel_render(
+        roboto->bytes, roboto->tam, arabeCorpo, v, cor, 0, 0, raioNuvio, 0) : NULL;
+    if (cv) {
+      // The texture already contains the target pixel coverage.
+      if (filtroPonto) *filtroPonto = 1;
+      return cv;
+    }
+  }
+#endif
+  if (glifosNuvio) fonte = fonteRobotoNuvio(fonte, estilo, familia);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
   SDL_Surface *sf = renderCorridas(fonte, alt1, alt2, v, cor, enfaseTtf(enfase), raioNuvio);
@@ -2165,7 +2303,7 @@ static SDL_Surface *rasterTracking(TxtEstilo estilo, const char *s, SDL_Color co
     if ((fl = fonteDe(familia, estilo, c))) {
       altDe(familia, estilo, fl, &a1, &a2);
       cs = semDecorativoSemGlifo(fl, a1, a2, c, limpo, sizeof limpo);
-      if (*cs) g = rasterLinha(estilo, cs, cor, familia, 0);
+      if (*cs) g = rasterLinha(estilo, cs, cor, familia, 0, NULL);
     }
     if (g) {
       sf[n] = g; px[n] = (int)(lx * ESC_T + 0.5f);
@@ -2258,6 +2396,8 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
 static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
                              int enfase) {
   char limpo[1024], vis[1600];
+  int glifosNuvio = enfase & TXT_ENF_NUVIO_TEXTO;
+  enfase &= ~TXT_ENF_NUVIO_TEXTO;
   TTF_Font *fl = fonteDe(familia, estilo, s), *a1, *a2;
   if (!fl) return 0;
   {
@@ -2266,6 +2406,17 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
     if (!*s) return 0;
   }
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia);
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (glifosNuvio && !(enfase & ~(TXT_ENF_NEGRITO | TXT_ENF_ITALICO))) {
+    const FonteNuvioSuplementar *reserva = fonteNuvioSuplementar(
+        estilo, s, familiaImportada(familia) ? fonte : NULL);
+    if (reserva) {
+      int corpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
+      int w = legnuvio_subpixel_largura(reserva->bytes, reserva->tam, corpo, s, estiloNuvio(enfase));
+      if (w > 0) return (int)(w / ESC_T + 0.5f);
+    }
+  }
+#endif
   if (!fonte) return 0;
   altDe(familia, estilo, fonte, &a1, &a2);
   const char *v = visualDe(fonte, s, vis, sizeof vis);
@@ -2277,6 +2428,14 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
     // Keep synthetic bold when the bundled Bold face is unavailable.
   }
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (glifosNuvio && !enfase && usaRobotoSubpixel(fonte, estilo, familia)) {
+    const FonteNuvioSuplementar *roboto = abrirFonteNuvio(&fonteRobotoAndroid);
+    int w = roboto ? legnuvio_subpixel_largura(roboto->bytes, roboto->tam, arabeCorpo, v, 0) : 0;
+    if (w > 0) return (int)(w / ESC_T + 0.5f);
+  }
+#endif
+  if (glifosNuvio) fonte = fonteRobotoNuvio(fonte, estilo, familia);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
   int w = 0;
@@ -2448,6 +2607,9 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   // e medir o portugues para desenhar o ingles poe as reticencias no lugar
   // errado — ou corta um texto que caberia inteiro.
   s = i18n(s);
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (enfase & TXT_ENF_NUVIO) enfase |= TXT_ENF_NUVIO_TEXTO;
+#endif
   const int medida = enfase & ~TXT_ENF_ANEL;   // the outline ring is cut like its text
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
   if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida) <= maxW)

@@ -1500,7 +1500,8 @@ static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo e
   char texto[768], *linha, *salva;
   TxtFamilia fam = legfontes_caminho(1) ? TXT_FAMILIA_IMPORTADA2 :
     ajustes_leg2_fonte_principal() && legfontes_caminho(0) ? TXT_FAMILIA_IMPORTADA1 : (TxtFamilia)e->familia;
-  int enf = (c->negrito || e->negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
+  int enf = (c->negrito || e->negrito ? TXT_ENF_NEGRITO : 0) |
+            (c->italico ? TXT_ENF_ITALICO : 0) | txt_borda_enfase_texto(borda);
   int enfBorda = enf | txt_borda_enfase(borda);   // Outline: Stremio's soft ring; Outline (sharp): no blur (text.h)
   int n = 0;
   snprintf(texto, sizeof texto, "%s", c->texto);

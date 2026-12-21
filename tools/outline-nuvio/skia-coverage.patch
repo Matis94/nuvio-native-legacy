@@ -1,0 +1,12 @@
+--- a/src/core/SkScalerContext.cpp
++++ b/src/core/SkScalerContext.cpp
+@@ -388,7 +388,8 @@
+     draw.fDst   = dst;
+     draw.fRC    = &clip;
+     draw.fMatrix = &matrix;
+-    draw.drawPath(path, paint);
++    // This surface stores only the geometry's coverage. Avoid the generic color pipeline.
++    draw.drawPathCoverage(path, paint);
+ 
+     switch (mask.fFormat) {
+         case SkMask::kBW_Format:

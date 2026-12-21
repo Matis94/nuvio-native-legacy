@@ -6642,7 +6642,8 @@ static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, in
 static void montarBloco(const LegendaCue *c, TxtEstilo est, int r, int g, int b, LegBloco *bl) {
   char texto[768], *linha, *salva;
   TxtFamilia fam = legfontes_caminho(0) ? TXT_FAMILIA_IMPORTADA1 : (TxtFamilia)legEstilo.familia;
-  int enf = (c->negrito || legEstilo.negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
+  int enf = (c->negrito || legEstilo.negrito ? TXT_ENF_NEGRITO : 0) |
+            (c->italico ? TXT_ENF_ITALICO : 0) | txt_borda_enfase_texto(legEstilo.borda);
   bl->n = 0; bl->w = 0; bl->h = 0; bl->est = est;
   snprintf(texto, sizeof texto, "%s", c->texto);
   linha = strtok_r(texto, "\n", &salva);

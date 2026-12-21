@@ -329,7 +329,9 @@ TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
 #define TXT_ENF_GROSSO 16
 // OUTLINE (NUVIO): the thinner, unblurred Media3 edge.
 #define TXT_ENF_NUVIO 32
-// Outline flags affect the mask only, never the glyph raster or its measure.
+// Glyph rasterization shared by both passes of Outline (Nuvio).
+#define TXT_ENF_NUVIO_TEXTO 64
+// Outline masks do not add to the measured width of a line.
 #define TXT_ENF_ANEL (TXT_ENF_SUAVE | TXT_ENF_NITIDO | TXT_ENF_GROSSO | TXT_ENF_NUVIO)
 // The empty border of a TXT_ENF_SUAVE line, in layout units, for `estilo`.
 float txt_suave_margem(TxtEstilo estilo);
@@ -342,6 +344,14 @@ static inline int txt_borda_enfase(int borda) {
     case LEG_BORDA_NUVIO: return TXT_ENF_NUVIO;
     default: return 0;
   }
+}
+static inline int txt_borda_enfase_texto(int borda) {
+#ifdef NV_LEGNUVIO_OUTLINE
+  return borda == LEG_BORDA_NUVIO ? TXT_ENF_NUVIO_TEXTO : 0;
+#else
+  (void)borda;
+  return 0;
+#endif
 }
 float txt_borda_margem(TxtEstilo estilo, int borda);
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,

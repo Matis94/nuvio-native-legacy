@@ -409,6 +409,13 @@ jobs:
         with:
           path: .build-p2p
           key: custom207-p2p-amd64-${{ hashFiles('tools/p2p-motor/build-arm.sh', 'tools/p2p-motor/pasta.sh', 'tools/p2p-motor/janela-334.patch') }}
+      - name: Build the Nuvio subtitle renderer and stage its fonts
+        run: |
+          docker run --rm --platform "$NUVIO_BUILD_PLATFORM" -e NUVIO_BUILD_JOBS \
+            -v "$GITHUB_WORKSPACE:/work" nuvio-webos-sdk bash -ec '
+              bash tools/outline-nuvio/prepare-arm.sh
+              install -D -m 755 build/outline-nuvio/libnuvio-outline.so deploy/app/lib/libnuvio-outline.so
+            '
       - name: Compile and package integrated webOS application
         run: |
           export RUSTUP_HOME="$HOME/.rustup"
@@ -417,6 +424,8 @@ jobs:
           export NUVIO_P2P_MOTOR="$GITHUB_WORKSPACE/.build-p2p"
           export NUVIO_ARES_PACKAGE="$GITHUB_WORKSPACE/.build-tools/node_modules/.bin/ares-package"
           export NUVIO_RELEASE_OUT="$GITHUB_WORKSPACE/output"
+          outline_flags='-DNV_LEGNUVIO_OUTLINE -Lbuild/outline-nuvio -lnuvio-outline -Wl,-rpath,$ORIGIN/lib -Wl,-z,origin'
+          export NUVIO_EXTRA_CFLAGS="$NUVIO_EXTRA_CFLAGS $outline_flags"
           python3 - <<'PY'
           import json, os, pathlib
           p = pathlib.Path("deploy/app/appinfo.json")
@@ -441,6 +450,14 @@ jobs:
           bash tools/arm.sh --ipk --build
           git checkout -- tools/arm.sh
           mv output/space.nuvio.native.legacy_2.0.9_arm.ipk "output/space.nuvio.native.legacy_2.0.9.4_arm-$NUVIO_BUILD_SLUG.ipk"
+      - name: Verify the renderer and fonts in the webOS package
+        run: |
+          readelf -d nuvio-proto.arm | grep -F 'Shared library: [libnuvio-outline.so]'
+          readelf -d nuvio-proto.arm | grep -F '[$ORIGIN/lib]'
+          ar p "output/space.nuvio.native.legacy_2.0.9.4_arm-$NUVIO_BUILD_SLUG.ipk" data.tar.gz | tar -tz > "$RUNNER_TEMP/nuvio-ipk-files"
+          for entry in lib/libnuvio-outline.so fonts/NotoSansCJK-Regular.ttc fonts/NotoSansDevanagariUI-Regular.ttf fonts/Roboto-AndroidTV-Regular.ttf; do
+            grep -Fx "usr/palm/applications/space.nuvio.native.legacy/$entry" "$RUNNER_TEMP/nuvio-ipk-files"
+          done
       - name: Check ARM dynamic dependencies
         run: |
           readelf -h nuvio-proto.arm | grep 'Machine:.*ARM'
