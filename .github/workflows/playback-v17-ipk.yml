@@ -411,7 +411,9 @@ jobs:
           key: custom207-p2p-amd64-${{ hashFiles('tools/p2p-motor/build-arm.sh', 'tools/p2p-motor/pasta.sh', 'tools/p2p-motor/janela-334.patch') }}
       - name: Build the Nuvio subtitle renderer and stage its fonts
         run: |
-          docker run --rm --platform "$NUVIO_BUILD_PLATFORM" -e NUVIO_BUILD_JOBS \
+          # The host-side DV7 build also writes to build/.
+          docker run --rm --platform "$NUVIO_BUILD_PLATFORM" \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e NUVIO_BUILD_JOBS \
             -v "$GITHUB_WORKSPACE:/work" nuvio-webos-sdk bash -ec '
               bash tools/outline-nuvio/prepare-arm.sh
               install -D -m 755 build/outline-nuvio/libnuvio-outline.so deploy/app/lib/libnuvio-outline.so
