@@ -1,0 +1,14 @@
+--- a/src/ports/SkFontHost_FreeType.cpp
++++ b/src/ports/SkFontHost_FreeType.cpp
+@@ -951,10 +951,9 @@
+
+         if (fRec.fFlags & SkScalerContext::kForceAutohinting_Flag) {
+             loadFlags |= FT_LOAD_FORCE_AUTOHINT;
+-#ifdef SK_BUILD_FOR_ANDROID_FRAMEWORK
+         } else {
++            // Use the Android framework's native hinting for subtitle glyphs.
+             loadFlags |= FT_LOAD_NO_AUTOHINT;
+-#endif
+         }
+
+         if ((fRec.fFlags & SkScalerContext::kEmbeddedBitmapText_Flag) == 0) {

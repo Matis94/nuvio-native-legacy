@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Android 9 subtitle backend and stage the exact system font files.
+# Build the subtitle renderers and stage their fonts and license notices.
 set -euo pipefail
 tool_dir="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$tool_dir/../.." && pwd)"
@@ -59,6 +59,12 @@ fetch_checked "$aosp/freetype/+archive/8501559cba844802348ad6028bcc65a3bfe1f87b.
   d2e565cda4abdd1df1a141e70447b6f52446b55190cdeea80b96333dc30eb481 "$src/freetype.tar.gz" source-tree
 fetch_checked "https://github.com/harfbuzz/harfbuzz/releases/download/10.2.0/harfbuzz-10.2.0.tar.xz" \
   620e3468faec2ea8685d32c46a58469b850ef63040b3565cde05959825b48227 "$src/harfbuzz.tar.xz"
+
+# Gitiles archives are pinned by the verified content of their complete trees.
+fetch_checked "$aosp/skia/+archive/android-15.0.0_r1.tar.gz" \
+  46dfe8ebabe9f73a186ad2e75c22318f358bd67699ae374a15b0c70e7c197ee3 "$src/skia-android15.tar.gz" source-tree
+fetch_checked "$aosp/freetype/+archive/android-15.0.0_r1.tar.gz" \
+  622e2796c7a4d003334363b0c9210455718c0bb4b20bd6887e15768010c7c59a "$src/freetype-android15.tar.gz" source-tree
 
 if [[ -z "${NUVIO_OUTLINE_GN:-}" ]]; then
   if [[ "$(uname -m)" == x86_64 ]]; then
@@ -131,11 +137,25 @@ if [[ ! -s "$deps/ready" ]]; then
   printf '%s\n' "$dep_key" >"$deps/ready"
 fi
 
-renderer_key="$(digest "$deps/ready" "$tool_dir/build-arm.sh" "$tool_dir/exports.map" \
+android_key="$(digest "$0" "$tool_dir/prepare-android15.sh" "$tool_dir/verify-source-archive.py" \
+  "$tool_dir/skia-android15-webos.patch" "$tool_dir/freetype-android15-webos.patch")"
+android="$build/android15-$android_key"
+if [[ ! -s "$android/ready" ]]; then
+  CC="$cc" CXX="$cxx" AR="$ar" bash "$tool_dir/prepare-android15.sh" "$src" "$android" "$gn" "$jobs"
+  printf '%s\n' "$android_key" >"$android/ready"
+fi
+
+licenses="$repo/deploy/app/licencas"
+install -D -m 644 "$android/skia/LICENSE" "$licenses/skia-android15-LICENSE.txt"
+install -D -m 644 "$android/freetype/docs/FTL.TXT" "$licenses/freetype-android15-FTL.txt"
+install -D -m 644 "$android/freetype/NOTICE" "$licenses/freetype-android15-NOTICE.txt"
+
+renderer_key="$(digest "$deps/ready" "$android/ready" "$tool_dir/build-arm.sh" "$tool_dir/exports.map" \
   "$tool_dir/skia-coverage.patch" "$repo"/src/legnuvio/*)"
-if [[ ! -s "$build/libnuvio-outline.so" || ! -f "$build/renderer-key" ||
+if [[ ! -s "$build/libnuvio-outline.so" || ! -s "$build/libnuvio-raster-android15.so" ||
+      ! -f "$build/renderer-key" ||
       "$(cat "$build/renderer-key")" != "$renderer_key" ]]; then
-  CC="$cc" CXX="$cxx" NUVIO_OUTLINE_OUT="$build" \
+  CC="$cc" CXX="$cxx" NUVIO_OUTLINE_OUT="$build" NUVIO_OUTLINE_ANDROID15="$android" \
     NUVIO_OUTLINE_SKIA="$skia" NUVIO_OUTLINE_SKIA_LIB="$skia/out/webos/libskia.a" \
     NUVIO_OUTLINE_FT_INCLUDE="$ft/include" NUVIO_OUTLINE_FT_LIB="$deps/freetype.a" \
     NUVIO_OUTLINE_HB_INCLUDE="$hb/src" NUVIO_OUTLINE_HB_LIB="$deps/harfbuzz.o" \

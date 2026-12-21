@@ -1,0 +1,15 @@
+--- a/src/smooth/ftgrays.c
++++ b/src/smooth/ftgrays.c
+@@ -1016,9 +1016,11 @@
+ #  define FT_SSE2 0
+ #endif
+
++/* Use the same conic subdivision as the 64-bit Android renderer on webOS ARMv7. */
+ #if FT_SSE2                || \
+     defined( __aarch64__ ) || \
+-    defined( _M_ARM64 )
++    defined( _M_ARM64 )    || \
++    defined( FT_CONFIG_OPTION_NUVIO_DDA )
+ #  define BEZIER_USE_DDA  1
+ #else
+ #  define BEZIER_USE_DDA  0
