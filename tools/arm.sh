@@ -354,6 +354,8 @@ if [ "$1" = "--ipk" ]; then
   echo "==> empacotando (sem credenciais)"
   PALCO=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-arm-pacote.XXXXXXXX"); LIXO="$LIXO $PALCO"
   cp -R deploy/app "$PALCO/app"
+  # Exclui a colecao CJK que pode ter sobrado de uma compilacao anterior.
+  rm -f "$PALCO/app/fonts/NotoSansCJK-Regular.ttc"
   # cache/ e cache de EXECUCAO, nao arte do pacote: sao megabytes de imagem
   # baixada que o app rebaixa sozinho.
   rm -rf "$PALCO/app/art/cache"

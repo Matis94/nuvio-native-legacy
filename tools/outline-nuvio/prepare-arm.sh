@@ -48,8 +48,6 @@ fetch_checked() {
   rm "$tmp"
 }
 
-fetch_checked "$aosp/noto-fonts/+/android-9.0.0_r1/cjk/NotoSansCJK-Regular.ttc?format=TEXT" \
-  aea63eb09eb66980e12511d9502bd9a3fc030ab8ae319afb9d43d2cc4bfbe494 "$fonts/NotoSansCJK-Regular.ttc" text
 fetch_checked "$aosp/noto-fonts/+/android-9.0.0_r1/other/NotoSansDevanagariUI-Regular.ttf?format=TEXT" \
   b019fb840603db9fa5c5de37130d4848b5f969919fa20853a85332775ae79e31 "$fonts/NotoSansDevanagariUI-Regular.ttf" text
 fetch_checked "$aosp/roboto-fonts/+/android-9.0.0_r1/Roboto-Regular.ttf?format=TEXT" \
