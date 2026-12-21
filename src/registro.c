@@ -11,6 +11,7 @@
 #include "avisos.h"
 #include "redesaude.h"
 #include "tex_cache.h"
+#include "js.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
@@ -170,6 +171,19 @@ static void aparaUtf8(char *s) {
   if ((int)(n - i + 1) < quer) s[i - 1] = 0;
 }
 
+static int respostaVideoOk(const char *payload) {
+  const char *fim, *retorno, *codigo;
+  char *depois;
+  if (*payload != '{') return 0;
+  fim = js_fim(payload);
+  if (fim[-1] != '}' || fim[strspn(fim, " \t\r")] != '\0') return 0;
+  retorno = js_valor_raiz_em(payload, fim, "returnValue");
+  if (!retorno || strncmp(retorno, "true", 4) || !strchr(",} \t\r", retorno[4])) return 0;
+  codigo = js_valor_raiz_em(payload, fim, "errorCode");
+  if (!codigo || (*codigo != '-' && (*codigo < '0' || *codigo > '9'))) return 0;
+  return strtod(codigo, &depois) == 0.0 && depois != codigo && strchr(",} \t\r", *depois);
+}
+
 // ERRO: o que o painel ja pintava de vermelho, sem mudar (heuristica, nao
 // classificacao: o C nao sabe qual printf era erro; "Homem de Ferro" sai
 // vermelho. Falso positivo custa uma linha colorida; falso negativo, o
@@ -240,7 +254,9 @@ static void classificar(RegLinha *L) {
     snprintf(L->area, sizeof L->area, "quadros");
     L->fps = 1;
   }
-  L->sev = ehFalha(s) ? 2 : ehAviso(s) ? 1 : 0;
+  // Uma confirmacao do uMS pode conter "errorCode" e "No Error".
+  if (!strcmp(L->area, "video") && respostaVideoOk(s + L->msg)) L->sev = 0;
+  else L->sev = ehFalha(s) ? 2 : ehAviso(s) ? 1 : 0;
   L->grupo = (unsigned char)(L->fps ? RG_SISTEMA : grupoDe(L->area));
 }
 
