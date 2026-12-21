@@ -457,9 +457,13 @@ jobs:
           readelf -d nuvio-proto.arm | grep -F 'Shared library: [libnuvio-outline.so]'
           readelf -d nuvio-proto.arm | grep -F '[$ORIGIN/lib]'
           ar p "output/space.nuvio.native.legacy_2.0.9.4_arm-$NUVIO_BUILD_SLUG.ipk" data.tar.gz | tar -tz > "$RUNNER_TEMP/nuvio-ipk-files"
-          for entry in lib/libnuvio-outline.so fonts/NotoSansCJK-Regular.ttc fonts/NotoSansDevanagariUI-Regular.ttf fonts/Roboto-AndroidTV-Regular.ttf; do
+          for entry in lib/libnuvio-outline.so fonts/NotoSansDevanagariUI-Regular.ttf fonts/Roboto-AndroidTV-Regular.ttf; do
             grep -Fx "usr/palm/applications/space.nuvio.native.legacy/$entry" "$RUNNER_TEMP/nuvio-ipk-files"
           done
+          if grep -Fxq "usr/palm/applications/space.nuvio.native.legacy/fonts/NotoSansCJK-Regular.ttc" "$RUNNER_TEMP/nuvio-ipk-files"; then
+            echo "Unexpected Noto CJK collection in the webOS package" >&2
+            exit 1
+          fi
       - name: Check ARM dynamic dependencies
         run: |
           readelf -h nuvio-proto.arm | grep 'Machine:.*ARM'
