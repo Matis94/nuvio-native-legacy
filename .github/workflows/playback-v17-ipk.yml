@@ -416,7 +416,9 @@ jobs:
             --user "$(id -u):$(id -g)" -e HOME=/tmp -e NUVIO_BUILD_JOBS \
             -v "$GITHUB_WORKSPACE:/work" nuvio-webos-sdk bash -ec '
               bash tools/outline-nuvio/prepare-arm.sh
-              install -D -m 755 build/outline-nuvio/libnuvio-outline.so deploy/app/lib/libnuvio-outline.so
+              for library in libnuvio-outline.so libnuvio-raster-android15.so; do
+                install -D -m 755 "build/outline-nuvio/$library" "deploy/app/lib/$library"
+              done
             '
       - name: Compile and package integrated webOS application
         run: |
@@ -426,7 +428,7 @@ jobs:
           export NUVIO_P2P_MOTOR="$GITHUB_WORKSPACE/.build-p2p"
           export NUVIO_ARES_PACKAGE="$GITHUB_WORKSPACE/.build-tools/node_modules/.bin/ares-package"
           export NUVIO_RELEASE_OUT="$GITHUB_WORKSPACE/output"
-          outline_flags='-DNV_LEGNUVIO_OUTLINE -Lbuild/outline-nuvio -lnuvio-outline -Wl,-rpath,$ORIGIN/lib -Wl,-z,origin'
+          outline_flags='-DNV_LEGNUVIO_OUTLINE -Lbuild/outline-nuvio -lnuvio-outline -Wl,-rpath-link,build/outline-nuvio -Wl,-rpath,$ORIGIN/lib -Wl,-z,origin'
           export NUVIO_EXTRA_CFLAGS="$NUVIO_EXTRA_CFLAGS $outline_flags"
           python3 - <<'PY'
           import json, os, pathlib
@@ -456,8 +458,12 @@ jobs:
         run: |
           readelf -d nuvio-proto.arm | grep -F 'Shared library: [libnuvio-outline.so]'
           readelf -d nuvio-proto.arm | grep -F '[$ORIGIN/lib]'
+          readelf -d deploy/app/lib/libnuvio-outline.so | grep -F 'Shared library: [libnuvio-raster-android15.so]'
+          readelf -d deploy/app/lib/libnuvio-outline.so | grep -F '[$ORIGIN]'
           ar p "output/space.nuvio.native.legacy_2.0.9.4_arm-$NUVIO_BUILD_SLUG.ipk" data.tar.gz | tar -tz > "$RUNNER_TEMP/nuvio-ipk-files"
-          for entry in lib/libnuvio-outline.so fonts/NotoSansDevanagariUI-Regular.ttf fonts/Roboto-AndroidTV-Regular.ttf; do
+          for entry in lib/libnuvio-outline.so lib/libnuvio-raster-android15.so \
+            fonts/NotoSansDevanagariUI-Regular.ttf fonts/Roboto-AndroidTV-Regular.ttf \
+            licencas/skia-android15-LICENSE.txt licencas/freetype-android15-FTL.txt; do
             grep -Fx "usr/palm/applications/space.nuvio.native.legacy/$entry" "$RUNNER_TEMP/nuvio-ipk-files"
           done
           if grep -Fxq "usr/palm/applications/space.nuvio.native.legacy/fonts/NotoSansCJK-Regular.ttc" "$RUNNER_TEMP/nuvio-ipk-files"; then
