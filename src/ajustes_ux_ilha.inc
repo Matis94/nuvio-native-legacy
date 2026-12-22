@@ -1226,6 +1226,15 @@ static void aj2EditorEscolha(GfxRect m) {
         logoapp_miniatura(i, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
         textoX = r.x + 110;
       }
+      if (uxOp == AJ_LEG1_COR || uxOp == AJ_LEG2_COR) {
+        int cor = uxOp == AJ_LEG1_COR ? i : i > 0 ? i - 1 : player_leg_estilo()->cor;
+        int cr, cg, cb;
+        video_legenda_componentes(video_legenda_texto_rgb(cor), &cr, &cg, &cb);
+        GfxRect corR = { textoX, r.y + (r.h - 32.0f) * 0.5f, 32.0f, 32.0f };
+        gfx_cor(corR, 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1.0f);
+        gfx_anel(corR, 0.5f, 1.0f, 1, 1, 1, 0.22f);
+        textoX += 50.0f;
+      }
       int indisp = uxOp == AJ_TEX_MB && texAcima(i);
       TxtLinha l = ajTxtC(TXT_V2_ROT, t, lw - 210 - (textoX - r.x));
       txt_desenhar_alpha(l, textoX, r.y + (r.h - l.h) * 0.5f, indisp ? 0.4f : foco ? 1.0f : 0.88f);
