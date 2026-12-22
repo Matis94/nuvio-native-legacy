@@ -43,6 +43,7 @@ typedef struct {
   GLint margem;  // uMargem do VS: 1 px de folga no quad dos modos de SDF
   GLint jan;     // uJan: janela do GFX_JANELA
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
+  GLint legPx;   // uLegPx: subtitle rect in framebuffer pixels
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint leve;    // uLeve: 1 = efeitos leves (sem dither), ver gfx_definir_efeitos_leves
   GLint sub;     // uSub do VS: o pedaco do rect desenhado (gfx_sombra_vazada)
@@ -659,8 +660,18 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  gl_FragColor = nv_dither(uPar.x > 0.5 ? uCor.rgb : vec3(0.0), a*uCor.a*m);\n"
   "}\n",
 
-  // GFX_TEXTO — a forma da letra vem do ALPHA da textura, nunca do RGB
+  // GFX_TEXTO — the negative uPar.y route uploads precomposed subtitle RGBA.
+  "uniform NV_HP vec4 uLegPx;\n"
   "void main(){\n"
+  "  if (uPar.y < 0.0) {\n"
+  "    NV_HP vec2 uv = vUv;\n"
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  // Reconstruct the sampling point from the framebuffer's pixel centre.
+  "    if (uLegPx.z > 0.0) uv = vec2(gl_FragCoord.x - uLegPx.x, uLegPx.y - gl_FragCoord.y) / uLegPx.zw;\n"
+  "#endif\n"
+  "    vec4 pm = texture2D(uTex, uv);\n"
+  "    gl_FragColor = pm * vec4(uCor.rgb * (1.0 - uFoco), 1.0) * uCor.a; return;\n"
+  "  }\n"
   // uFoco = 1 - gfx_hdr_ui (UI em HDR, esmaecer.h); 0 fora do HDR.
   "  vec4 g = texture2D(uTex, vUv);\n"
   // Negative uPar.x composes snapped faux-bold copies of the cached glyphs.
@@ -1797,6 +1808,7 @@ static int progMontar(int m) {
   progs[m].par  = glGetUniformLocation(p, "uPar");
   progs[m].raio = glGetUniformLocation(p, "uRaio");
   progs[m].peso = glGetUniformLocation(p, "uPeso");
+  progs[m].legPx = glGetUniformLocation(p, "uLegPx");
   progs[m].cor  = glGetUniformLocation(p, "uCor");
   progs[m].asp  = glGetUniformLocation(p, "uAspect");
   progs[m].texAsp = glGetUniformLocation(p, "uTexAsp");
@@ -2707,6 +2719,14 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (P->par >= 0)    glUniform2f(P->par, parx, pary);
   if (P->raio >= 0)   glUniform1f(P->raio, raio);
   if (P->peso >= 0 && parx < 0) glUniform3f(P->peso, -parx, pary, raio);
+  int legendaPremul = modo == GFX_TEXTO && pary < 0.0f;
+  if (legendaPremul && P->legPx >= 0) {
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    float sx = (float)vp[2] / uTelaW, sy = (float)vp[3] / uTelaH;
+    glUniform4f(P->legPx, vp[0] + r.x * sx, vp[1] + vp[3] - r.y * sy,
+                giroOn ? 0.0f : r.w * sx, r.h * sy);
+  }
   if (P->asp >= 0)    glUniform1f(P->asp, r.h > 0 ? r.w / r.h : 1.0f);
   if (P->texAsp >= 0) glUniform1f(P->texAsp, gfx_tex_aspect_atual);
   if (P->jan >= 0) {
@@ -2822,7 +2842,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       perftv_blur += modo == GFX_BLUR;
       perftv_glass += modo == GFX_VIDRO;
     }
+    if (legendaPremul) glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (legendaPremul) glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     if (semMistura) glEnable(GL_BLEND); }
   if (comAmb || veuAmb) {
     // Solta a luz da unidade 1: ela volta a ser ALVO em gfx_ambiente_preparar,

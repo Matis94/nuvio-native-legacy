@@ -273,7 +273,7 @@ static FT_Pos ajustarFase(FT_Pos x) {
 }
 
 static int desenharPie(hb_buffer_t *buffer, FT_Pos x, int unidades, int linhaBase,
-                       int raio, int passe, int estilo,
+                       int raio, int passe, int estilo, Uint32 frente, Uint32 borda,
                        unsigned char *rgba, int w, int h, int pitch) {
   unsigned int n;
   const hb_glyph_info_t *glifos = hb_buffer_get_glyph_infos(buffer, &n);
@@ -292,7 +292,7 @@ static int desenharPie(hb_buffer_t *buffer, FT_Pos x, int unidades, int linhaBas
     y += posicoes[i].y_advance;
   }
   int ok = android ? nv_android15_rasterize(nuvio.fonteAndroid, pos, n, raio, passe,
-                                           rgba, w, h, pitch)
+                                           frente, borda, rgba, w, h, pitch)
                    : nv_pie_rasterize(nuvio.dados, nuvio.tam, nuvio.corpo, pos, n,
                                       raio, passe, estilo, rgba, w, h, pitch);
   SDL_free(pos);
@@ -336,10 +336,43 @@ int legnuvio_pie_compor(const unsigned char *dados, size_t tam, int corpo, const
   int margem = raio + 1;
   FT_Pos x = (margem + (largura - avanco / unidades) / 2) * unidades;
   int ok = w == largura + 2 * margem &&
-           desenharPie(buffer, x, unidades, asc + margem, raio, NV_PIE_BOTH, 0, rgba, w, h, pitch);
+           desenharPie(buffer, x, unidades, asc + margem, raio, NV_PIE_BOTH, 0, 0xffffffffu, 0xff000000u, rgba, w, h, pitch);
   hb_buffer_destroy(buffer);
   return ok;
 }
+SDL_Surface *legnuvio_subpixel_compor(const unsigned char *dados, size_t tam, int corpo,
+                                     const char *texto, int raio, Uint32 frente, Uint32 borda,
+                                     int *base, int *passo) {
+  FT_Pos avanco;
+  int largura, unidades, altura, asc;
+  hb_buffer_t *buffer = moldar(dados, tam, corpo, texto, 0, &avanco, &largura, &unidades);
+  if (!buffer) return NULL;
+  SDL_Surface *out = NULL;
+  if (unidades == NV_ANDROID_UNIDADES_PX) {
+    alturaAutomatica(buffer, unidades, &altura, &asc);
+    int margem = raio + 1;
+    out = nv_superficie(0, largura + 2 * margem, altura + 2 * margem, 32, SDL_PIXELFORMAT_ABGR8888);
+    if (out) {
+      SDL_FillRect(out, NULL, 0);
+      // StaticLayout clears the low bit of each line's integer advance before centering.
+      FT_Pos x = (margem + largura / 2 - (avanco / unidades) / 2) * unidades;
+      if (!desenharPie(buffer, x, unidades, asc + margem, raio, NV_PIE_BOTH, 0,
+                       frente, borda, out->pixels, out->w, out->h, out->pitch)) {
+        SDL_FreeSurface(out);
+        out = NULL;
+      } else {
+        // StaticLayout rounds the font ascent and descent separately.
+        float escala = (float)corpo / nuvio.face->units_per_EM;
+        *base = asc + margem;
+        *passo = (int)lroundf(nuvio.face->ascender * escala) -
+                 (int)lroundf(nuvio.face->descender * escala);
+      }
+    }
+  }
+  hb_buffer_destroy(buffer);
+  return out;
+}
+
 SDL_Surface *legnuvio_subpixel_render(const unsigned char *dados, size_t tam, int corpo,
                                      const char *texto, SDL_Color cor, int altura, int asc, int raio, int estilo) {
   FT_Pos avanco;
@@ -357,7 +390,7 @@ SDL_Surface *legnuvio_subpixel_render(const unsigned char *dados, size_t tam, in
   SDL_FillRect(out, NULL, 0);
   FT_Pos x = (margem + (largura - avanco / unidades) / 2) * unidades;
   int ok = desenharPie(buffer, x, unidades, asc + margem, raio, raio ? NV_PIE_STROKE : NV_PIE_FILL, estilo,
-                       out->pixels, out->w, out->h, out->pitch);
+                       0xffffffffu, 0xff000000u, out->pixels, out->w, out->h, out->pitch);
   hb_buffer_destroy(buffer);
   if (!ok) {
     SDL_FreeSurface(out);

@@ -6616,6 +6616,12 @@ static void corLegenda(int i, int *r, int *g, int *b) {
 #define PLR_LEG_LARG   1660.0f
 typedef struct { TxtLinha cor[PLR_LEG_LINHAS], borda[PLR_LEG_LINHAS]; int n; float w, h; TxtEstilo est; } LegBloco;
 
+static float blocoPasso(TxtLinha atual, TxtLinha proxima) {
+  if (atual.passoNuvio > 0 && proxima.passoNuvio > 0)
+    return atual.passoNuvio + atual.baseNuvio - proxima.baseNuvio;
+  return atual.h + 5.0f;
+}
+
 static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, int g, int b,
                        TxtFamilia fam, int enf) {
   char visual[768];
@@ -6623,12 +6629,23 @@ static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, in
   // Arabic/Hebrew: shape + visual order of the ALREADY WRAPPED line (bidi.c).
   // Latin text comes back byte-identical.
   if (txt_bidi_legenda(fam, est, linha, visual, sizeof visual) > 0) linha = visual;
-  bl->cor[bl->n]   = txt_linha_corta_enfase(est, linha, r, g, b, 255, PLR_LEG_LARG, fam, enf);
-  { unsigned cor = ajustes_leg_borda_cor(legEstilo.corBorda, legEstilo.borda);
-    bl->borda[bl->n] = legEstilo.borda ? txt_linha_corta_enfase(est, linha, (cor >> 16) & 255, (cor >> 8) & 255, cor & 255, 255, PLR_LEG_LARG, fam,
-                                                                 enf | txt_borda_enfase(legEstilo.borda)) : (TxtLinha){0}; }
-  if (bl->cor[bl->n].w > bl->w) bl->w = bl->cor[bl->n].w;
-  bl->h += bl->cor[bl->n].h + (bl->n ? 5 : 0);
+  unsigned corBorda = ajustes_leg_borda_cor(legEstilo.corBorda, legEstilo.borda);
+  TxtLinha cor = txt_linha_nuvio_composta(est, linha, r, g, b, corBorda, PLR_LEG_LARG, fam, enf);
+  TxtLinha borda = {0};
+  if (!cor.tex) {
+    cor = txt_linha_corta_enfase(est, linha, r, g, b, 255, PLR_LEG_LARG, fam, enf);
+    if (legEstilo.borda)
+      borda = txt_linha_corta_enfase(est, linha, (corBorda >> 16) & 255, (corBorda >> 8) & 255,
+                                    corBorda & 255, 255, PLR_LEG_LARG, fam,
+                                    enf | txt_borda_enfase(legEstilo.borda));
+  }
+  bl->cor[bl->n] = cor;
+  bl->borda[bl->n] = borda;
+  if (cor.w > bl->w) bl->w = cor.w;
+  if (bl->n) {
+    TxtLinha anterior = bl->cor[bl->n - 1];
+    bl->h += blocoPasso(anterior, cor) - anterior.h + cor.h;
+  } else bl->h = cor.h;
   bl->n++;
 }
 
@@ -6700,7 +6717,8 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, in
     for (i = 0; i < bl->n; i++) {
       TxtLinha l = bl->cor[i];
       float x = blocoX(bl, i, x0, alinha);
-      gfx_cor((GfxRect){x-18,yy-6,l.w+36,l.h+12},.16f,0,0,0,fa); yy += l.h + 5;
+      gfx_cor((GfxRect){x-18,yy-6,l.w+36,l.h+12},.16f,0,0,0,fa);
+      if (i + 1 < bl->n) yy += blocoPasso(l, bl->cor[i + 1]);
     }
   }
   for (i = 0; i < bl->n; i++) {
@@ -6713,7 +6731,8 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, in
     TxtLinha l = bl->cor[i];
     float x = blocoX(bl, i, x0, alinha);
     txt_desenhar_borda(bl->borda[i], x, y, legEstilo.borda, m, a);
-    txt_desenhar_alpha(l, x, y, a); y += l.h + 5;
+    txt_desenhar_alpha(l, x, y, a);
+    if (i + 1 < bl->n) y += blocoPasso(l, bl->cor[i + 1]);
   }
   gfx_grupo_terminar(&grupo, alpha);
 }

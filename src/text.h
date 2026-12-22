@@ -215,7 +215,11 @@ typedef enum {
 
 // w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
 // so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
-typedef struct { GLuint tex; int w, h; int pw, ph; } TxtLinha;
+typedef struct {
+  GLuint tex;
+  int w, h, pw, ph;
+  float baseNuvio, passoNuvio; // layout baseline and step for premultiplied Roboto captions
+} TxtLinha;
 
 // A selecao de interface e legenda usa IDs compartilhados, mas preferencias
 // independentes. Preserve os IDs legados: ficam gravados em dados existentes.
@@ -357,6 +361,9 @@ float txt_borda_margem(TxtEstilo estilo, int borda);
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,
                                 int enfase);
+
+TxtLinha txt_linha_nuvio_composta(TxtEstilo estilo, const char *s, int r, int g, int b,
+                                   unsigned borda, float maxW, TxtFamilia familia, int enfase);
 
 // Desenha no canto superior esquerdo (x,y).
 void txt_desenhar(TxtLinha l, float x, float y);
