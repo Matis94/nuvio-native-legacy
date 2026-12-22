@@ -67,7 +67,7 @@ void nv_android15_glyph_vertical_bounds(NvAndroid15Font *font, uint16_t glyph,
 
 extern "C" __attribute__((visibility("default")))
 int nv_android15_rasterize(const NvAndroid15Font *font, const NvPieGlyph *glyphs, unsigned int count,
-                           int radius, int pass, uint32_t fill, uint32_t stroke,
+                           float radius, int pass, uint32_t fill, uint32_t stroke,
                            unsigned char *rgba, int width, int height, int pitch) {
   // Use the native 32-bit raster path for the same coverage as Android.
   const auto info = SkImageInfo::Make(width, height, kN32_SkColorType, kPremul_SkAlphaType);

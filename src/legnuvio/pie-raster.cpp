@@ -22,7 +22,7 @@ static sk_sp<SkTypeface> loaded_face(const unsigned char *font, size_t size) {
 }
 
 int nv_pie_rasterize(const unsigned char *font, size_t font_size, int size,
-                     const NvPieGlyph *glyphs, unsigned int count, int radius, int pass, int style,
+                     const NvPieGlyph *glyphs, unsigned int count, float radius, int pass, int style,
                      unsigned char *rgba, int width, int height, int pitch) {
     auto face = loaded_face(font, font_size);
     const auto info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);

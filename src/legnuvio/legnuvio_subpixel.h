@@ -18,14 +18,14 @@ void legnuvio_subpixel_fonte_principal(const unsigned char *dados, size_t tam);
 int legnuvio_subpixel_largura(const unsigned char *dados, size_t tam, int corpo, const char *texto, int estilo);
 SDL_Surface *legnuvio_subpixel_render(const unsigned char *dados, size_t tam, int corpo,
                                      const char *texto, SDL_Color cor, int altura, int asc,
-                                     int raio, int estilo);
+                                     float raio, int estilo);
 // A single premultiplied RGBA texture for regular Roboto, including its outline.
 SDL_Surface *legnuvio_subpixel_compor(const unsigned char *dados, size_t tam, int corpo,
-                                     const char *texto, int raio, Uint32 frente, Uint32 borda,
+                                     const char *texto, float raio, Uint32 frente, Uint32 borda,
                                      int *base, int *passo);
 void legnuvio_subpixel_fechar(void);
 
 int legnuvio_pie_compor(const unsigned char *dados, size_t tam, int corpo, const char *texto,
-                       int asc, int raio, unsigned char *rgba, int largura, int altura, int pitch);
+                       int asc, float raio, unsigned char *rgba, int largura, int altura, int pitch);
 
 #endif

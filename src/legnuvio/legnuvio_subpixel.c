@@ -273,7 +273,7 @@ static FT_Pos ajustarFase(FT_Pos x) {
 }
 
 static int desenharPie(hb_buffer_t *buffer, FT_Pos x, int unidades, int linhaBase,
-                       int raio, int passe, int estilo, Uint32 frente, Uint32 borda,
+                       float raio, int passe, int estilo, Uint32 frente, Uint32 borda,
                        unsigned char *rgba, int w, int h, int pitch) {
   unsigned int n;
   const hb_glyph_info_t *glifos = hb_buffer_get_glyph_infos(buffer, &n);
@@ -324,7 +324,7 @@ static void alturaAutomatica(hb_buffer_t *buffer, int unidades, int *altura, int
 }
 
 int legnuvio_pie_compor(const unsigned char *dados, size_t tam, int corpo, const char *texto,
-                       int asc, int raio, unsigned char *rgba, int w, int h, int pitch) {
+                       int asc, float raio, unsigned char *rgba, int w, int h, int pitch) {
   FT_Pos avanco;
   int largura, unidades;
   hb_buffer_t *buffer = moldar(dados, tam, corpo, texto, 0, &avanco, &largura, &unidades);
@@ -333,7 +333,7 @@ int legnuvio_pie_compor(const unsigned char *dados, size_t tam, int corpo, const
     int altura;
     alturaAutomatica(buffer, unidades, &altura, &asc);
   }
-  int margem = raio + 1;
+  int margem = (int)ceilf(raio) + 1;
   FT_Pos x = (margem + (largura - avanco / unidades) / 2) * unidades;
   int ok = w == largura + 2 * margem &&
            desenharPie(buffer, x, unidades, asc + margem, raio, NV_PIE_BOTH, 0, 0xffffffffu, 0xff000000u, rgba, w, h, pitch);
@@ -341,7 +341,7 @@ int legnuvio_pie_compor(const unsigned char *dados, size_t tam, int corpo, const
   return ok;
 }
 SDL_Surface *legnuvio_subpixel_compor(const unsigned char *dados, size_t tam, int corpo,
-                                     const char *texto, int raio, Uint32 frente, Uint32 borda,
+                                     const char *texto, float raio, Uint32 frente, Uint32 borda,
                                      int *base, int *passo) {
   FT_Pos avanco;
   int largura, unidades, altura, asc;
@@ -350,7 +350,8 @@ SDL_Surface *legnuvio_subpixel_compor(const unsigned char *dados, size_t tam, in
   SDL_Surface *out = NULL;
   if (unidades == NV_ANDROID_UNIDADES_PX) {
     alturaAutomatica(buffer, unidades, &altura, &asc);
-    int margem = raio + 1;
+    // At 1080p the antialiased 1.5 px stroke still fits in the original 2 px margin.
+    int margem = (int)floorf(raio) + 1;
     out = nv_superficie(0, largura + 2 * margem, altura + 2 * margem, 32, SDL_PIXELFORMAT_ABGR8888);
     if (out) {
       SDL_FillRect(out, NULL, 0);
@@ -374,13 +375,13 @@ SDL_Surface *legnuvio_subpixel_compor(const unsigned char *dados, size_t tam, in
 }
 
 SDL_Surface *legnuvio_subpixel_render(const unsigned char *dados, size_t tam, int corpo,
-                                     const char *texto, SDL_Color cor, int altura, int asc, int raio, int estilo) {
+                                     const char *texto, SDL_Color cor, int altura, int asc, float raio, int estilo) {
   FT_Pos avanco;
   int largura, unidades;
   hb_buffer_t *buffer = moldar(dados, tam, corpo, texto, estilo, &avanco, &largura, &unidades);
   if (!buffer) return NULL;
   if (!altura) alturaAutomatica(buffer, unidades, &altura, &asc);
-  int margem = raio ? raio + 1 : 0;
+  int margem = raio ? (int)ceilf(raio) + 1 : 0;
   SDL_Surface *out = nv_superficie(0, largura + 2 * margem,
                                   altura + 2 * margem, 32, SDL_PIXELFORMAT_ABGR8888);
   if (!out) {

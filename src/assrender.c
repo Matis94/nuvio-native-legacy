@@ -1352,7 +1352,7 @@ static void ass_borda_estilo(ASS_Style *s, const PlainAssStyle *p, int resY, dou
     double k = resY > 0 ? resY / 1080.0 : 1.0;
     // Plain text uses the eight-copy mask. An explicit authored ASS override
     // uses a native libass stroke and keeps the track's individual tags.
-    s->Outline = assTextoSimples ? 0.0 : fmax(2.0 * k, fontSize / 16.0);
+    s->Outline = assTextoSimples ? 0.0 : leg_borda_grossa_deslocamento((float)(fontSize / k)) * k;
     s->Shadow = 0.0;
     s->OutlineColour = (rgb << 8) | 20u;
     return;

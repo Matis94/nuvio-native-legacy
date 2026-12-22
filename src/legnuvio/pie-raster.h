@@ -14,7 +14,7 @@ typedef struct {
 enum { NV_PIE_FILL, NV_PIE_STROKE, NV_PIE_BOTH };
 
 int nv_pie_rasterize(const unsigned char *font, size_t font_size, int size,
-                     const NvPieGlyph *glyphs, unsigned int count, int radius, int pass, int style,
+                     const NvPieGlyph *glyphs, unsigned int count, float radius, int pass, int style,
                      unsigned char *rgba, int width, int height, int pitch);
 
 typedef struct NvAndroid15Font NvAndroid15Font;
@@ -25,7 +25,7 @@ int nv_android15_glyph_advance(NvAndroid15Font *font, uint16_t glyph);
 void nv_android15_glyph_vertical_bounds(NvAndroid15Font *font, uint16_t glyph,
                                         float *top, float *bottom);
 int nv_android15_rasterize(const NvAndroid15Font *font, const NvPieGlyph *glyphs, unsigned int count,
-                           int radius, int pass, uint32_t fill, uint32_t stroke,
+                           float radius, int pass, uint32_t fill, uint32_t stroke,
                            unsigned char *rgba, int width, int height, int pitch);
 
 #ifdef __cplusplus

@@ -1742,10 +1742,31 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
   return 0;
 }
 
-static SDL_Surface *renderContornoNuvio(TTF_Font *f, const char *s, SDL_Color cor, int raio) {
+static SDL_Surface *renderContornoNuvio(TTF_Font *f, const char *s, SDL_Color cor, float raio) {
+  int inteiro = (int)ceilf(raio);
   int anterior = TTF_GetFontOutline(f);
-  TTF_SetFontOutline(f, raio); // SDL_ttf strokes the FreeType glyph with round joins.
+  TTF_SetFontOutline(f, inteiro);
   SDL_Surface *borda = TTF_RenderUTF8_Blended(f, s, cor);
+  if (borda && inteiro > raio) {
+    // SDL_ttf only accepts integer outlines. Blend the two aligned masks.
+    TTF_SetFontOutline(f, inteiro - 1);
+    SDL_Surface *interna = TTF_RenderUTF8_Blended(f, s, cor);
+    if (interna) {
+      float peso = raio - (inteiro - 1);
+      for (int y = 0; y < borda->h; y++) {
+        Uint32 *destino = (Uint32 *)((Uint8 *)borda->pixels + y * borda->pitch);
+        const Uint32 *fonte = y > 0 && y <= interna->h
+          ? (const Uint32 *)((const Uint8 *)interna->pixels + (y - 1) * interna->pitch) : NULL;
+        for (int x = 0; x < borda->w; x++) {
+          unsigned a = destino[x] >> 24;
+          unsigned b = fonte && x > 0 && x <= interna->w ? fonte[x - 1] >> 24 : 0;
+          unsigned cobertura = (unsigned)(a * peso + b * (1.0f - peso) + 0.5f);
+          destino[x] = (destino[x] & 0x00ffffffu) | (cobertura << 24);
+        }
+      }
+      SDL_FreeSurface(interna);
+    }
+  }
   TTF_SetFontOutline(f, anterior);
   return borda;
 }
@@ -1766,13 +1787,14 @@ static void coberturaNuvio(SDL_Surface *out, const SDL_Surface *src, int x, int 
 }
 
 static SDL_Surface *renderCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b,
-                                   const char *s, SDL_Color cor, int extra, int raioNuvio) {
+                                   const char *s, SDL_Color cor, int extra, float raioNuvio) {
   Corrida c[TXT_CORR_MAX];
   SDL_Surface *sf[TXT_CORR_MAX], *bordas[TXT_CORR_MAX] = {0}, *out;
   TTF_Font *gf[TXT_CORR_MAX];
   int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, asc = 0, abaixo = 0, w = 0, x = 0;
   if (n <= 1 && !raioNuvio) return TTF_RenderUTF8_Blended(f, s, cor);
-  int margem = raioNuvio ? raioNuvio + 1 : 0;
+  int raioAcima = (int)ceilf(raioNuvio);
+  int margem = raioAcima ? raioAcima + 1 : 0;
   for (i = 0; i < n; i++) {
     char pedaco[1600];
     const char *texto = s;
@@ -1808,7 +1830,7 @@ static SDL_Surface *renderCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b,
       if (raioNuvio) {
         // Keep the fill's advances and baselines across fallback fonts.
         // SDL_ttf pads the stroked bitmap by the radius on each side.
-        coberturaNuvio(out, bordas[i], d.x + margem - raioNuvio, d.y + margem - raioNuvio);
+        coberturaNuvio(out, bordas[i], d.x + margem - raioAcima, d.y + margem - raioAcima);
         coberturaNuvio(out, sf[i], d.x + margem, d.y + margem);
       } else {
         // Copia crua (alfa incluso): as corridas nao se sobrepoem.
@@ -1902,8 +1924,8 @@ float txt_suave_margem(TxtEstilo estilo) {
 }
 // OUTLINE (SHARP): a rounded, unblurred 2 px stroke at 1080p.
 #define NITIDO_ANEL 2.0f     // layout px (1080p)
-static int nuvioRaioPx(void) {
-  return SDL_max(1, (int)lroundf(LEG_BORDA_NUVIO_RAIO * ESC_T));
+static float nuvioRaioPx(void) {
+  return fmaxf(1.0f, LEG_BORDA_NUVIO_RAIO * ESC_T);
 }
 static int bordaArredondadaMargemPx(float raio) { return (int)ceilf(raio) + 1; }
 static float grossoDeslocamentoPx(TxtEstilo estilo) {
@@ -1915,7 +1937,7 @@ float txt_borda_margem(TxtEstilo estilo, int borda) {
     case LEG_BORDA_NUVIO:
       if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
       camadaAtualizar();
-      return (float)(nuvioRaioPx() + 1) / ESC_T;
+      return (ceilf(nuvioRaioPx()) + 1.0f) / ESC_T;
     case LEG_BORDA_NITIDA:
       if ((int)estilo < 0 || estilo >= TXT_NFONTES) return 0.0f;
       camadaAtualizar();
@@ -2071,7 +2093,7 @@ static SDL_Surface *rasterNuvioComposta(TxtEstilo estilo, const char *s, SDL_Col
   char visual[1600];
   const char *v = visualDe(fonte, s, visual, sizeof visual);
   int corpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
-  int raio = nuvioRaioPx();
+  float raio = nuvioRaioPx();
   Uint32 frente = 0xff000000u | ((Uint32)cor.r << 16) | ((Uint32)cor.g << 8) | cor.b;
   SDL_Surface *cv = legnuvio_subpixel_compor(roboto->bytes, roboto->tam, corpo, v, raio,
                                             frente, 0xff000000u | corBorda, base, passo);
@@ -2251,7 +2273,7 @@ static int usaRobotoSubpixel(TTF_Font *fonte, TxtEstilo estilo, TxtFamilia famil
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
                                 TxtFamilia familia, int enfase, int *filtroPonto) {
   if (filtroPonto) *filtroPonto = 0;
-  int raioNuvio = enfase & TXT_ENF_NUVIO ? nuvioRaioPx() : 0;
+  float raioNuvio = enfase & TXT_ENF_NUVIO ? nuvioRaioPx() : 0.0f;
   int glifosNuvio = enfase & TXT_ENF_NUVIO_TEXTO;
   enfase &= ~(TXT_ENF_NUVIO | TXT_ENF_NUVIO_TEXTO);
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
