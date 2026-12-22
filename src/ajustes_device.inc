@@ -210,7 +210,10 @@ static char *ajustesDeviceSnapshot(void) {
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
   jsw_chave(&w, "values"); jsw_obj_ini(&w);
   for (int i = 0; i < AJ_N; i++) if (ajusteAparelho(i)) {
-    char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]); jsw_ci(&w, key, valor[i]);
+    char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
+    int v = valor[i];
+    if (i == AJ_LEG2_COR && v > 0) v = video_legenda_cor_sync_gravar(v - 1) + 1;
+    jsw_ci(&w, key, v);
   }
   jsw_ci(&w, "c_provider_scope", valor[AJ_PROVEDORES_ESCOPO]);
   jsw_ci(&w, "c_memory_chosen", memoriaEscolhida);
@@ -262,6 +265,11 @@ static int ajustesDeviceAplicar(const char *json) {
       if (!ajJsonGet(values, ve, key, &v, &f)) continue;
       char *tail; long num = strtol(v, &tail, 10);
       if (tail != f || num < INT_MIN || num > INT_MAX) continue;
+      if (i == AJ_LEG2_COR && num > 0) {
+        int cor = video_legenda_cor_sync_ler((int)num - 1);
+        if (cor < 0) continue;
+        num = cor + 1;
+      }
       int next = limita(i, (int)num);
       if (next != valor[i]) { valor[i] = next; changed++; }
     }

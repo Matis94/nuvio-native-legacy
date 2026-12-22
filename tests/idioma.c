@@ -98,6 +98,12 @@ int main(void) {
       return 1;
     }
   }
+  // Compact subtitle palette: localised labels and cache reuse across languages.
+  lg = IDIOMA_EN; confere("Ciano", "Cyan"); confere("Laranja", "Orange");
+  lg = IDIOMA_PL; confere("Ciano", "Cyjan"); confere("Laranja", "Pomarańczowy");
+  lg = IDIOMA_JA; confere("Ciano", "シアン"); confere("Laranja", "オレンジ"); confere("Magenta", "マゼンタ");
+  lg = IDIOMA_AR; confere("Ciano", "سماوي"); confere("Laranja", "برتقالي"); confere("Magenta", "أرجواني");
+  lg = IDIOMA_EN;
   // Uma de cada tela, incluindo as que tem acento no meio e aspas escapadas.
   confere("Continuar assistindo", "Continue Watching");
   confere("Ajustes", "Settings");
