@@ -1112,7 +1112,12 @@ static void ciclarEstilo(int linha) {
   switch (linha) {
     case EST_HDR_DIM: ajustes_leg_hdr_dim_definir(!ajustes_leg_hdr_dim()); return;
     case 4: e->fundo   = (e->fundo + 1) % 5; player_leg_estilo_tocou(PLR_LEG_FUNDO); break;
-    case 6: e->borda   = (e->borda + 1) % LEG_BORDA_N; player_leg_estilo_tocou(PLR_LEG_BORDA); break;
+    case EST_BORDA_ID: {
+      int pos = leg_borda_ordem_menu(e->borda, 0);
+      e->borda = leg_borda_ordem_menu((pos + 1) % LEG_BORDA_N, 0);
+      player_leg_estilo_tocou(PLR_LEG_BORDA);
+      break;
+    }
     case 8: e->negrito = !e->negrito; player_leg_estilo_tocou(PLR_LEG_NEGRITO); break;
     case EST_RESTAURAR:
 #if ASS_NOVO
@@ -1214,7 +1219,10 @@ static int paletaN(int controle) { return controle == EST_COR_BORDA ? VIDEO_LEG_
 static int estLer(int i) {
   const VideoLegendaEstilo *e = player_leg_estilo();
   if (i == EST2_ATRASO) return legenda2_offset_manual();
-  if (est2Op(i) >= 0) return ajustes_op_indice(est2Op(i));
+  if (est2Op(i) >= 0) {
+    int v = ajustes_op_indice(est2Op(i));
+    return i == EST2_BORDA ? leg_borda_ordem_menu(v, 1) : v;
+  }
   switch (i) {
 #if ASS_NOVO
     case EST_ASS_TAM: return assperf_get(AP_ASSTAM);
@@ -1236,6 +1244,7 @@ static void estGravar(int i, int v) {
   if (est2Op(i) >= 0) {
     int n = ajustes_op_n(est2Op(i));
     if (n > 0 && v >= n) v = n - 1;
+    if (i == EST2_BORDA) v = leg_borda_ordem_menu(v, 1);
     ajustes_op_definir(est2Op(i), v);
     return;
   }
