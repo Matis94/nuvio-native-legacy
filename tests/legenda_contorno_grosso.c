@@ -8,6 +8,16 @@ int main(void) {
   _Static_assert(LEG_BORDA_SUAVE == 1 && LEG_BORDA_SOMBRA == 2 &&
                  LEG_BORDA_NITIDA == 3 && LEG_BORDA_GROSSA == 4, "saved border IDs");
   _Static_assert(sizeof nomes / sizeof *nomes == LEG_BORDA_N, "one label per border");
+  static const int menu[] = { LEG_BORDA_NENHUMA, LEG_BORDA_SOMBRA, LEG_BORDA_SUAVE,
+                              LEG_BORDA_NITIDA, LEG_BORDA_GROSSA };
+  _Static_assert(sizeof menu / sizeof *menu == LEG_BORDA_N, "one position per border");
+  assert(leg_borda_ordem_menu(0, 1) == 0);
+  for (int pos = 0; pos < LEG_BORDA_N; pos++) {
+    assert(leg_borda_ordem_menu(pos, 0) == menu[pos]);
+    assert(leg_borda_ordem_menu(menu[pos], 0) == pos);
+    assert(leg_borda_ordem_menu(pos + 1, 1) == menu[pos] + 1);
+    assert(leg_borda_ordem_menu(menu[pos] + 1, 1) == pos + 1);
+  }
   assert(leg_borda_grossa_deslocamento(24.0f) == 2.0f);
   assert(leg_borda_grossa_deslocamento(48.0f) == 2.5f);
   assert(leg_borda_grossa_deslocamento(72.0f) == 3.75f);
