@@ -67,8 +67,9 @@ void nv_android15_glyph_vertical_bounds(NvAndroid15Font *font, uint16_t glyph,
 
 extern "C" __attribute__((visibility("default")))
 int nv_android15_rasterize(const NvAndroid15Font *font, const NvPieGlyph *glyphs, unsigned int count,
-                           int radius, int pass, unsigned char *rgba, int width, int height, int pitch) {
-  // The two paints are grayscale, so native BGRA and RGBA bytes are identical.
+                           int radius, int pass, uint32_t fill, uint32_t stroke,
+                           unsigned char *rgba, int width, int height, int pitch) {
+  // Use the native 32-bit raster path for the same coverage as Android.
   const auto info = SkImageInfo::Make(width, height, kN32_SkColorType, kPremul_SkAlphaType);
   const SkSurfaceProps props(0,kUnknown_SkPixelGeometry);
   auto surface=SkSurfaces::WrapPixels(info,rgba,pitch,&props);
@@ -85,16 +86,25 @@ int nv_android15_rasterize(const NvAndroid15Font *font, const NvPieGlyph *glyphs
   SkPaint paint;
   paint.setAntiAlias(true);
   if(pass==NV_PIE_STROKE || pass==NV_PIE_BOTH) {
-    paint.setColor(SK_ColorBLACK);
+    paint.setColor(stroke);
     paint.setStyle(SkPaint::kStrokeAndFill_Style);
     paint.setStrokeWidth(2*radius);
     paint.setStrokeJoin(SkPaint::kRound_Join);
     canvas->drawGlyphs(count,ids.data(),positions.data(),{0,0},font->font,paint);
   }
   if(pass==NV_PIE_FILL || pass==NV_PIE_BOTH) {
-    paint.setColor(SK_ColorWHITE);
+    paint.setColor(fill);
     paint.setStyle(SkPaint::kFill_Style);
     canvas->drawGlyphs(count,ids.data(),positions.data(),{0,0},font->font,paint);
   }
+#if SK_PMCOLOR_BYTE_ORDER(B,G,R,A)
+  // The cache uploads RGBA. Grayscale captions already have the same byte order.
+  if ((SkColorGetR(fill) != SkColorGetB(fill)) || (SkColorGetR(stroke) != SkColorGetB(stroke))) {
+    for (int y = 0; y < height; ++y) {
+      unsigned char *pixel = rgba + y * pitch;
+      for (int x = 0; x < width; ++x, pixel += 4) std::swap(pixel[0], pixel[2]);
+    }
+  }
+#endif
   return 1;
 }

@@ -2061,10 +2061,28 @@ static SDL_Surface *sombraSuave(SDL_Surface *src, TxtEstilo estilo) {
   return out;
 }
 
+#ifdef NV_LEGNUVIO_OUTLINE
+static SDL_Surface *rasterNuvioComposta(TxtEstilo estilo, const char *s, SDL_Color cor,
+                                        unsigned corBorda, int *base, int *passo) {
+  TTF_Font *fonte = fonteLegendaDe(estilo, s, TXT_FAMILIA_ROBOTO);
+  if (!fonte || fonte != fontes[TXT_FAMILIA_ROBOTO][estilo]) return NULL;
+  const FonteNuvioSuplementar *roboto = abrirFonteNuvio(&fonteRobotoAndroid);
+  if (!roboto) return NULL;
+  char visual[1600];
+  const char *v = visualDe(fonte, s, visual, sizeof visual);
+  int corpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
+  int raio = nuvioRaioPx();
+  Uint32 frente = 0xff000000u | ((Uint32)cor.r << 16) | ((Uint32)cor.g << 8) | cor.b;
+  SDL_Surface *cv = legnuvio_subpixel_compor(roboto->bytes, roboto->tam, corpo, v, raio,
+                                            frente, 0xff000000u | corBorda, base, passo);
+  return cv;
+}
+#endif
+
 static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
                            int a, TxtFamilia familia, int enfase,
-                           const float *trk, float *larg) {
-  TxtLinha vazia = {0, 0, 0, 0, 0};
+                           const float *trk, float *larg, int corBorda) {
+  TxtLinha vazia = {0};
   char limpo[1024], pre[16] = "";
   if (larg) *larg = 0.0f;
   camadaAtualizar();
@@ -2089,16 +2107,17 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
     if (!*s) return vazia;
   } else snprintf(pre, sizeof pre, "T%d|", (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)));
 
-  char chave[288];
+  char chave[288], bordaChave[12] = "";
+  if (corBorda >= 0) snprintf(bordaChave, sizeof bordaChave, "B%06x|", (unsigned)corBorda);
   // A VARIANTE CJK entra na chave: o mesmo hanzi tem forma de japones, de chines
   // simplificado e de tradicional (ver Escrita), e trocar o idioma da interface
   // nao pode devolver a textura da lingua anterior.
   if (camada)
-    snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.226s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
-             (int)familia, (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+    snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%s%.*s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
+             (int)familia, (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, bordaChave, corBorda >= 0 ? 218 : 226, s);
   else
-    snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.232s", pre, (int)familia,
-             (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+    snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%s%.*s", pre, (int)familia,
+             (int)estilo, enfase, (int)variacaoCjk(), r & 255, g & 255, b & 255, bordaChave, corBorda >= 0 ? 224 : 232, s);
 
   // Hash da chave para evitar o strcmp em quase todas as entradas: a busca
   // roda para CADA linha de CADA quadro, e comparar 288 bytes centenas de
@@ -2163,9 +2182,17 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   int nuvio = (enfase & (TXT_ENF_SUAVE | TXT_ENF_NUVIO)) == TXT_ENF_NUVIO;
   int enfaseRaster = (enfase & ~TXT_ENF_ANEL) | (nuvio ? TXT_ENF_NUVIO : 0);
   int filtroPonto = 0;
-  SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
-                        : rasterLinha(estilo, s, cor, familia, enfaseRaster, &filtroPonto);
-  if (cv && !trk && !nuvio) {
+  int base = 0, passo = 0;
+  SDL_Surface *cv;
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (corBorda >= 0) {
+    cv = rasterNuvioComposta(estilo, s, cor, (unsigned)corBorda, &base, &passo);
+    filtroPonto = 1;
+  } else
+#endif
+    cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
+             : rasterLinha(estilo, s, cor, familia, enfaseRaster, &filtroPonto);
+  if (cv && !trk && !nuvio && !passo) {
     if (enfase & TXT_ENF_SUAVE) cv = sombraSuave(cv, estilo);
     else if (enfase & TXT_ENF_NITIDO) cv = bordaArredondada(cv, cor);
     else if (enfase & TXT_ENF_GROSSO) cv = bordaGrossa(cv, estilo, cor);
@@ -2190,8 +2217,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   cache[slot].linha.h = (int)(cv->h / ESC_T + 0.5f);
   // Tamanho da textura, so na camada ampliada: la o quad e desenhado no pixel
   // exato do glifo (txt_desenhar_alpha), e nao em w*s arredondado.
-  cache[slot].linha.pw = camada ? cv->w : 0;
-  cache[slot].linha.ph = camada ? cv->h : 0;
+  cache[slot].linha.pw = (camada || passo) ? cv->w : 0;
+  cache[slot].linha.ph = (camada || passo) ? cv->h : 0;
+  cache[slot].linha.baseNuvio = base / ESC_T;
+  cache[slot].linha.passoNuvio = passo / ESC_T;
   cache[slot].larg = w;
   txt_rasterizadas++;
   txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
@@ -2203,7 +2232,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
 
 static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
                              int b, int a, TxtFamilia familia, int enfase) {
-  return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL);
+  return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL, -1);
 }
 
 #ifdef NV_LEGNUVIO_OUTLINE
@@ -2529,12 +2558,13 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   if (!l.tex || alpha <= 0.0f) return;
   camadaAtualizar();
   GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  if ((camada || l.passoNuvio > 0) && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
 #ifdef ESTATVIVO_TESTE
   extern void estatvivo_teste_texto(GfxRect r);
   if (alpha > 0.5f) estatvivo_teste_texto(r);
 #endif
-  gfx_rect(r, l.tex, GFX_TEXTO, 0, cr != 1 || cg != 1 || cb != 1, 0, 0.0f, cr, cg, cb, alpha);
+  gfx_rect(r, l.tex, GFX_TEXTO, 0, cr != 1 || cg != 1 || cb != 1,
+           l.passoNuvio > 0 ? -1.0f : 0.0f, 0, cr, cg, cb, alpha);
 }
 
 float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,
@@ -2547,7 +2577,7 @@ float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,
   if (temRtl(s)) {
     l = txt_linha(estilo, s, r, g, b, 255);
     larg = (float)txt_largura(estilo, s);
-  } else l = linhaCache(estilo, s, r, g, b, 255, fonteInterface, 0, &tracking, &larg);
+  } else l = linhaCache(estilo, s, r, g, b, 255, fonteInterface, 0, &tracking, &larg, -1);
   if (x >= 0.0f) txt_desenhar_alpha(l, x, y, alpha);
   return larg;
 }
@@ -2602,7 +2632,7 @@ TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
 
 static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
                              int b, int a, float maxW, TxtFamilia familia,
-                             int enfase) {
+                             int enfase, int corBorda) {
   // Traduzir ANTES de cortar: o corte mede a largura e insere as reticencias,
   // e medir o portugues para desenhar o ingles poe as reticencias no lugar
   // errado — ou corta um texto que caberia inteiro.
@@ -2613,7 +2643,7 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   const int medida = enfase & ~TXT_ENF_ANEL;   // the outline ring is cut like its text
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
   if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida) <= maxW)
-    return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+    return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL, corBorda);
   char buf[512];
   size_t n = strlen(s);
   if (n >= sizeof buf - 4) n = sizeof buf - 4;
@@ -2632,21 +2662,34 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
     char t[520];
     snprintf(t, sizeof t, "%s\xe2\x80\xa6", buf);
     if ((float)larguraLinha(estilo, t, familia, medida) <= maxW)
-      return linhaFamilia(estilo, t, r, g, b, a, familia, enfase);
+      return linhaCache(estilo, t, r, g, b, a, familia, enfase, NULL, NULL, corBorda);
   }
-  return linhaFamilia(estilo, "\xe2\x80\xa6", r, g, b, a, familia, enfase);
+  return linhaCache(estilo, "\xe2\x80\xa6", r, g, b, a, familia, enfase, NULL, NULL, corBorda);
 }
 
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
                                  int b, int a, float maxW,
                                  TxtFamilia familia) {
-  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, 0);
+  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, 0, -1);
 }
 
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,
                                 int enfase) {
-  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, enfase);
+  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, enfase, -1);
+}
+
+TxtLinha txt_linha_nuvio_composta(TxtEstilo estilo, const char *s, int r, int g, int b,
+                                   unsigned borda, float maxW, TxtFamilia familia, int enfase) {
+#ifdef NV_LEGNUVIO_OUTLINE
+  if (familia == TXT_FAMILIA_ROBOTO && estilo >= TXT_LEG_50 && estilo <= TXT_LEG_300 &&
+      enfase == TXT_ENF_NUVIO_TEXTO)
+    return cortaFamilia(estilo, s, r, g, b, 255, maxW, familia, enfase, (int)(borda & 0xffffffu));
+#else
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)borda;
+  (void)maxW; (void)familia; (void)enfase;
+#endif
+  return (TxtLinha){0};
 }
 
 static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int b,

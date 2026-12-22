@@ -25,7 +25,8 @@ int nv_android15_glyph_advance(NvAndroid15Font *font, uint16_t glyph);
 void nv_android15_glyph_vertical_bounds(NvAndroid15Font *font, uint16_t glyph,
                                         float *top, float *bottom);
 int nv_android15_rasterize(const NvAndroid15Font *font, const NvPieGlyph *glyphs, unsigned int count,
-                           int radius, int pass, unsigned char *rgba, int width, int height, int pitch);
+                           int radius, int pass, uint32_t fill, uint32_t stroke,
+                           unsigned char *rgba, int width, int height, int pitch);
 
 #ifdef __cplusplus
 }
