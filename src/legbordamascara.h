@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 static inline float leg_borda_grossa_deslocamento(float tamanho) {
-  return fmaxf(2.0f, tamanho / 16.0f);
+  return fmaxf(2.0f, 2.5f * (tamanho / 48.0f));
 }
 
 static inline int leg_borda_grossa_margem(float deslocamento) {
