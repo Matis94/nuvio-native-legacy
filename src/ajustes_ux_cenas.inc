@@ -1000,8 +1000,11 @@ static void ajcCenaLegenda(int op) {
                 || op == AJ_LEG2_FUNDO || op == AJ_LEG2_BORDA;
   ajc_video(0, 0, 640, 360, 0, 1);
   ajc_veu(0, 200, 640, 160, 0, 0.4f);
-  // a principal
-  ajc_legenda(320, 330, 1.0f, 0.45f, 1, 1, 1, 0, segunda ? 0.7f : 1);
+  // The main subtitle preview follows the pending color in the editor.
+  int pr = 255, pg = 255, pb = 255;
+  if (op == AJ_LEG1_COR)
+    video_legenda_componentes(video_legenda_texto_rgb(valor[op]), &pr, &pg, &pb);
+  ajc_legenda(320, 330, 1.0f, 0.45f, pr / 255.0f, pg / 255.0f, pb / 255.0f, 0, segunda ? 0.7f : 1);
   if (segunda) {
     float yb = 52 + (300 - 18 * 2 - 52) * junto + 24 * tam;
     if (op == AJ_LEG2_TAMANHO) tam *= 0.85f + 0.15f * ajc_onda(2.5f);

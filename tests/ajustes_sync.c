@@ -55,10 +55,10 @@ char *nuvem_rpc_com(const char *f, const char *c, const char *b, int *st) {
   }
   return strdup("[]");
 }
+void ajustes_sync_login_fixture(void);
 static void login(void) {
-  // Payload: {"sub":"settings-test","exp":4102444800}; no network/auth service.
-  dados_gravar("sessao.txt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZXR0aW5ncy10ZXN0IiwiZXhwIjo0MTAyNDQ0ODAwfQ.test\nrefresh\n0\n");
-  sessao_iniciar(); assert(sessao_logada());
+  ajustes_sync_login_fixture();
+  assert(sessao_logada());
   sync_reaplicar_ajustes();
 }
 static void cycle(void) {
@@ -83,6 +83,29 @@ int main(int argc, char **argv) {
     return conta_ajustes_main();
   }
   ajustes_dir(argv[1]); fil_definir_perfil(1);
+  if (!strcmp(argv[2], "subtitle-colors")) {
+    setenv("NUVIO_DEVICE_ID", "caption-palette-test", 1);
+    char payload[512];
+    const char *device = dados_aparelho_id();
+    check(*device != 0, "test device ID");
+    snprintf(payload, sizeof payload,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_legenda2CorLocal\":13}}}}", device);
+    ajustesDeviceAplicar(payload);
+    check(video_legenda_texto_rgb(ajustes_leg2_cor()) == 0xffa500u, "old saved color restores by identity");
+
+    check(definirValorDireto(AJ_LEG2_COR, 9), "set dark gray");
+    char *backup = ajustesDeviceSnapshot();
+    check(backup && strstr(backup, "\"c_legenda2CorLocal\":16"), "dark gray uses a new sync ID");
+    free(backup);
+
+    check(definirValorDireto(AJ_LEG2_COR, 0), "clear current color");
+    snprintf(payload, sizeof payload,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_legenda2CorLocal\":16}}}}", device);
+    ajustesDeviceAplicar(payload);
+    check(video_legenda_texto_rgb(ajustes_leg2_cor()) == 0x8c8c8cu, "dark gray restores");
+    puts("PASS: subtitle-colors");
+    return 0;
+  }
   if (!strcmp(argv[2], "quota-restart")) {
     check(fil_limite_gravado() == FIL_LIMITE_PADRAO, "cloud device row quota survives process restart");
     return 0;
@@ -97,10 +120,10 @@ int main(int argc, char **argv) {
     valor[AJ_HERO] = 1; valor[AJ_PULAR_ABERTURA] = 0;
     valor[AJ_LEG_LINGUA] = 3; valor[AJ_LEG2_COR] = 2;
     valor[AJ_FONTE_UI] = 1; valor[AJ_RESOLUCAO] = RES_4K;
-    dados_gravar("debrid.txt", "realdebrid=SECRET-DEBRID\n");
+    dados_gravar("debrid.txt", "realdebrid=fixture-debrid-value\n");
     dados_gravar("musicas-p1.txt", "tt1160419:0\tDune OST\tHans Zimmer\n");
-    dados_gravar("fanart.txt", "SECRET-FANART");
-    dados_gravar("posteres.txt", "SECRET-POSTER");
+    dados_gravar("fanart.txt", "fixture-fanart-value");
+    dados_gravar("posteres.txt", "fixture-poster-value");
     fontefalha_definir_provedores(1);
     fontefalha_provedor_definir_limite(0, 7);
     fonteregra_definir_regex("1080p|4K");
@@ -108,7 +131,7 @@ int main(int argc, char **argv) {
     fil_registrar("org.test_movie_top", "Top", "Test", "movie", 10);
     fil_registrar("org.test_series_new", "New", "Test", "series", 10);
     fil_mover(1, -1);
-    fil_registrar("https://addon.invalid/SECRET-ADDON_movie_top", "Private", "Test", "movie", 10);
+    fil_registrar("https://addon.invalid/fixture-addon_movie_top", "Private", "Test", "movie", 10);
     fil_gravar_registro();
     player_leg_estilo_carregar();
     VideoLegendaEstilo style = *player_leg_estilo(); style.tamanho = 160;

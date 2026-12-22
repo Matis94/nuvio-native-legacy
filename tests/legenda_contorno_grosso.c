@@ -9,8 +9,8 @@ int main(void) {
                  LEG_BORDA_NITIDA == 3 && LEG_BORDA_GROSSA == 4, "saved border IDs");
   _Static_assert(sizeof nomes / sizeof *nomes == LEG_BORDA_N, "one label per border");
   assert(leg_borda_grossa_deslocamento(24.0f) == 2.0f);
-  assert(leg_borda_grossa_deslocamento(44.0f) == 2.75f);
-  assert(leg_borda_grossa_deslocamento(72.0f) == 4.5f);
+  assert(leg_borda_grossa_deslocamento(48.0f) == 2.5f);
+  assert(leg_borda_grossa_deslocamento(72.0f) == 3.75f);
 
   const unsigned char glifo = 255;
   unsigned char mask[7][7] = {{0}};
