@@ -3151,12 +3151,22 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     } else if (unsupported)
       return fail(e,"Dolby Vision layer/profile unsupported",0);
     if (dv && conf->dv_profile == 7) {
-      e->dv7=1;
-      e->info.dovi_profile=8; e->info.dovi_el_present=0;
-      e->info.dovi_bl_compatibility_id=1;
-      printf("[dv7] experimental P7 -> P8.1: RPU converted, enhancement layer discarded\n");
-      printf("[dv7] RPU mapping=%s; FEL picture discarded; session snapshot\n",
-             e->preserve_p7_mapping ? "preserved" : "standard");fflush(stdout);
+#ifdef NV_FEL_TEST
+      const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
+        nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
+      if (fel_test) {
+        printf("[fel-test] input=P7 output=P7; BL, EL and RPU passed through\n");
+        fflush(stdout);
+      } else
+#endif
+      {
+        e->dv7=1;
+        e->info.dovi_profile=8; e->info.dovi_el_present=0;
+        e->info.dovi_bl_compatibility_id=1;
+        printf("[dv7] experimental P7 -> P8.1: RPU converted, enhancement layer discarded\n");
+        printf("[dv7] RPU mapping=%s; FEL picture discarded; session snapshot\n",
+               e->preserve_p7_mapping ? "preserved" : "standard");fflush(stdout);
+      }
     }
     /* mp4toannexb preserves HEVC RPU NAL units; no video re-encode occurs. */
   }

@@ -30,6 +30,11 @@ static inline int nv_dv7_profile(int profile, int el, int bl, int rpu) {
   return bl && rpu && (((profile == 5 || profile == 8) && !el) ||
                        (profile == 7 && nv_dv7_available()));
 }
+#ifdef NV_FEL_TEST
+static inline int nv_fel_test_p7(int profile, int el, int bl, int rpu) {
+  return profile == 7 && el && bl && rpu;
+}
+#endif
 static inline size_t nv_dv7_start(const uint8_t *p, size_t n, size_t i, size_t *prefix) {
   for (; i + 3 <= n; i++) {
     if (p[i] || p[i+1]) continue;

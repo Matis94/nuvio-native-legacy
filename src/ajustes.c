@@ -1949,7 +1949,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Interface em HDR (teste)", V_VIDRO_FOSCO, 2),
   ACAO("Limpar cache"),
   ESC("Reprodução em túnel", V_VIDRO_FOSCO, 2),
+#if defined(NV_WEBOS) && defined(NV_FEL_TEST)
+  ESC("Dolby Vision P7 (FEL test)", V_LIGA, 2),
+#else
   ESC("Dolby Vision P7 para P8.1", V_LIGA, 2),
+#endif
   ESC("Registro na rede local", V_LIGA, 2),                   // local: logRedeLocal
   ESC("Formato no player", V_PLR_FORMATO, 5),          // local: plrFormatoLocal
   ESC("Perfil infantil",                 V_LIGA, 2),             // local: perfilinfantil.c (por perfil)
@@ -8632,7 +8636,11 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_SOCIAL: return "Ligado (padrão): amigos, atividade deles e recomendações. Desligado: tudo isso some, com a fileira de amigos da Home, e o app para de falar com o serviço social. Salvos e Avisos continuam. Vale só para este perfil.";
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_WEBOS_HLS_MODE: return "Use HLS fMP4 or MPEG-TS for the DTS and Dolby Vision P7 conversions. HLS outputs Dolby Digital (AC-3). Can help on some devices. Use only if you have issues. Reopen the video to apply.";
+#if defined(NV_WEBOS) && defined(NV_FEL_TEST)
+    case AJ_DV7: return "Tests P7 dual-layer MKV through Starfish. Open the RAM overlay with the green button to see diagnostics. Reopen the video to apply.";
+#else
     case AJ_DV7: return "Converte MKV e MP4 Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
+#endif
     case AJ_DV_AUDIO_FIXO: return "Original audio may reload video when switching formats. AAC stereo / Dolby Digital 5.1 converts supported tracks for smoother switching. Conversion does not preserve lossless audio or Atmos/DTS:X metadata. Reopen the video to apply.";
     case AJ_MP4_BD_TEST: return "Helps play compatible Dolby Vision MP4 files that fail to open normally. Off by default. Reopen the video to apply.";
     case AJ_DV7_MAPPING: return "Test P7 to P8.1 conversion with luma/chroma mapping preserved. May alter colors or brightness; does not restore FEL. Off uses standard conversion. Reopen the video to apply.";

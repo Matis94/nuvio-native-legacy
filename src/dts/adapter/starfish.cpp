@@ -2,6 +2,9 @@
 #include "adapter.h"
 extern "C" {
 #include "js.h"
+#ifdef NV_FEL_TEST
+#include "../dv7.h"
+#endif
 #ifdef NV_HEVC_SEI_TEST
 #include "../hevc_sei.h"
 #endif
@@ -102,6 +105,10 @@ struct Pipeline {
 #ifdef NV_HEVC_SEI_TEST
   bool hevc_sei=false, sei_logged=false, sei_removed=false, sei_invalid=false, sei_dropped=false;
 #endif
+#ifdef NV_FEL_TEST
+  std::atomic<bool> fel_diagnose{false}, fel_frame_reported{false};
+  uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
+#endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
@@ -128,6 +135,39 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
     ",\"detail\":" + quote(detail) + "}}";
   p->event(p->user,j.c_str());
 }
+#ifdef NV_FEL_TEST
+/* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
+ * HEVC layer ID and an interleaved Dolby EL NAL are distinct observations. */
+static void fel_feed_accepted(Pipeline *p) {
+  const auto *data = p->pending.data();
+  const size_t size = p->pending.size();
+  const bool had_base = p->fel_base != 0, had_el = p->fel_el != 0;
+  const bool had_rpu = p->fel_rpu != 0, had_shvc = p->fel_shvc != 0;
+  size_t prefix, at = nv_dv7_start(data,size,0,&prefix);
+  while (prefix && at + prefix + 2 <= size) {
+    const size_t nal = at + prefix;
+    const unsigned type = (data[nal] >> 1) & 63;
+    const unsigned layer = ((data[nal] & 1) << 5) | (data[nal + 1] >> 3);
+    if (type <= 31) {
+      if (layer) ++p->fel_shvc;
+      else ++p->fel_base;
+    } else if (type == 62) ++p->fel_rpu;
+    else if (type == 63) ++p->fel_el;
+    at = nv_dv7_start(data,size,nal+2,&prefix);
+  }
+  ++p->fel_buffers;
+  if (p->fel_buffers == 1 || p->fel_buffers % 120 == 0 ||
+      (!had_base && p->fel_base) || (!had_el && p->fel_el) ||
+      (!had_rpu && p->fel_rpu) || (!had_shvc && p->fel_shvc)) {
+    char detail[128];
+    snprintf(detail,sizeof detail,"Feed OK: %llu | VCL0=%llu EL63=%llu RPU62=%llu VCL>0=%llu",
+      (unsigned long long)p->fel_buffers,(unsigned long long)p->fel_base,
+      (unsigned long long)p->fel_el,(unsigned long long)p->fel_rpu,
+      (unsigned long long)p->fel_shvc);
+    stage(p,"fel-feed",detail);
+  }
+}
+#endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->alive) return;
@@ -138,6 +178,11 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
   /* Seek is asynchronous. Old-segment frame clocks cannot acknowledge the
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
+#ifdef NV_FEL_TEST
+  if (type == PF_EVENT_TYPE_FRAMEREADY && p->fel_diagnose &&
+      !p->fel_frame_reported.exchange(true))
+    stage(p,"fel-state","Starfish FrameReady");
+#endif
   if (type == PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && !p->seeking.exchange(false)) return;
   if (type != PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && type != PF_EVENT_TYPE_STR_VIDEO_INFO && type != PF_EVENT_TYPE_FRAMEREADY && type != PF_EVENT_TYPE_INT_ERROR &&
       type != PF_EVENT_TYPE_STR_ERROR && type != PF_EVENT_TYPE_STR_STATE_UPDATE__LOADCOMPLETED &&
@@ -222,8 +267,14 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   auto *p = static_cast<Pipeline *>(ctx); const char *v = video_codec(m->video_codec);
   const bool ac3 = !strcmp(m->audio_codec,"ac3");
   const bool dv = m->dovi_profile != 0;
-  const bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
+  const char *track_type = "single";
+  bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
+#ifdef NV_FEL_TEST
+  const bool fel_p7 = v && !strcmp(v, "H265") &&
+    nv_fel_test_p7(m->dovi_profile, m->dovi_el_present, m->dovi_bl_present, m->dovi_rpu_present);
+  if (fel_p7) { valid_dv = true; track_type = "dual"; }
+#endif
   /* AC-3 (DTS converted to 5.1, or passed through on the Dolby Vision path)
    * and E-AC-3 (passed through). Names and the ac3PlusInfo block are the ones
    * libpf-1.0.so parses on webOS 4.10; on the LG C9 E-AC-3 5.1 was heard and
@@ -242,6 +293,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   }
 #ifdef NV_HEVC_SEI_TEST
   p->hevc_sei=!strcmp(m->video_codec,"hevc") || !strcmp(m->video_codec,"h265");
+#ifdef NV_FEL_TEST
+  if (dv) p->hevc_sei = false;  /* Preserve the test and control buffers. */
+#endif
 #endif
   std::ostringstream j;
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
@@ -250,7 +304,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     << ",\"audio\":" << quote(pass ? pass : "AAC")
     << "}";
   if (dv) j << ",\"DolbyHdrInfo\":{\"encryptionType\":\"clear\",\"profileId\":"
-    << m->dovi_profile << ",\"trackType\":\"single\"}";
+    << m->dovi_profile << ",\"trackType\":" << quote(track_type) << "}";
   j << ",\"format\":\"RAW\",\"provider\":\"Chrome\",\"esInfo\":{\"pauseAtDecodeTime\":true,\"seperatedPTS\":true,\"ptsToDecode\":"
     << target_ns(target) << ",\"videoWidth\":" << m->width << ",\"videoHeight\":" << m->height;
   if (m->fps_num > 0 && m->fps_den > 0) j << ",\"videoFpsValue\":" << m->fps_num << ",\"videoFpsScale\":" << m->fps_den;
@@ -279,9 +333,24 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     stage(p,"native-video-config",detail);
   }
 #endif
+#ifdef NV_FEL_TEST
+  p->fel_diagnose = dv;
+  if (p->fel_diagnose) {
+    char detail[128];
+    snprintf(detail, sizeof detail, "BUFFERSTREAM P%d/%s | BL=%d EL=%d RPU=%d",
+      m->dovi_profile,track_type,m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
+    stage(p,"fel-load",detail);
+  }
+#endif
   if (!p->n.load(p->sf,j.str().c_str(),callback,p)) {
+#ifdef NV_FEL_TEST
+    if (p->fel_diagnose) stage(p,"fel-state","Starfish Load refused");
+#endif
     p->error = "Starfish Load refused"; return 0;
   }
+#ifdef NV_FEL_TEST
+  if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
+#endif
   p->error.clear(); p->loaded = true;
   refresh_media(p);
   stage(p,"native-load-accepted");
@@ -376,6 +445,9 @@ static int feed(void *ctx,const DtsFrame *f) {
     return 0;
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
+#ifdef NV_FEL_TEST
+    if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p);
+#endif
     p->pending.clear();
     if (p->refused_feeds >= 500) {
       char detail[64];
@@ -389,6 +461,11 @@ static int feed(void *ctx,const DtsFrame *f) {
     if (p->want_play && p->completed && !p->play_issued && !play(p)) return -1;
     return 1;
   }
+#ifdef NV_FEL_TEST
+  if (p->fel_diagnose)
+    stage(p,"fel-state",result.find("Pending") == std::string::npos ?
+          "Starfish Feed rejected" : "Starfish Feed Pending");
+#endif
   /* No published Pending completion/ownership contract: retain until native teardown. */
   p->poisoned = true; p->error = "unrecognized/asynchronous Feed result: " + result;
   return -1;

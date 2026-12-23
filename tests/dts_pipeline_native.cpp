@@ -47,7 +47,13 @@ bool StarfishMediaAPIs::Load(const char *j,void (*cb)(int,long long,const char *
  assert(js_texto_raiz(codec,"audio",text,sizeof text) && !strcmp(text,"AAC"));
  assert(strstr(j,"\"format\":\"RAW\"")); assert(strstr(j,"\"frequency\":48"));
  assert(strstr(j,"\"channels\":2"));
- if(strstr(j,"DolbyHdrInfo")) {
+ if (const char *fel = getenv("DTS_FEL_PACKET")) {
+  char hdr[128];
+  assert(js_bruto(contents,nullptr,"DolbyHdrInfo",hdr,sizeof hdr));
+  assert(js_num(hdr,nullptr,"profileId",-1)==atoi(fel));
+  assert(js_texto_raiz(hdr,"trackType",text,sizeof text));
+  assert(!strcmp(text, *fel == '7' ? "dual" : "single"));
+ } else if(strstr(j,"DolbyHdrInfo")) {
   assert(strstr(j,"\"profileId\":8"));assert(strstr(j,"\"trackType\":\"single\""));
  }
  assert(strstr(j,"\\\"window")); callback=cb; context=ctx; loaded=true; return true;
@@ -68,6 +74,21 @@ extern "C" void dts_fixture_complete_load() {
 std::string StarfishMediaAPIs::Feed(const char *j) {
  void *address=nullptr; size_t size=0; long long pts=0; int kind=0;
  assert(sscanf(j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",&address,&size,&pts,&kind)==4);
+ if (const char *fel = getenv("DTS_FEL_PACKET")) {
+  // Synthetic Annex-B NALs. Include SEI so the test catches filtering.
+  const unsigned char p7[] = {0,0,1,2,1,0xaa,0,0,1,126,1,0xbb,0,0,1,124,1,0xcc,
+                              0,0,1,78,1,0x04,0x07,0xb5,0,0x3c,0,1,4,0xaa,0x80};
+  const unsigned char shvc[] = {0,0,1,2,1,0xaa,0,0,1,2,9,0xbb,0,0,1,124,1,0xcc};
+  const bool p7_mode = *fel == '7';
+  assert(kind==1 && pts==3000000000LL);
+  assert(size==(p7_mode ? sizeof p7 : sizeof shvc));
+  assert(!memcmp(address, p7_mode ? p7 : shvc, size));
+  static bool refused = false;
+  if (!refused) { refused = true; return "BufferFull"; }
+  if (!complete) dts_fixture_complete_load();
+  callback(PF_EVENT_TYPE_FRAMEREADY,pts,nullptr,context);
+  return "Ok";
+ }
  if(getenv("DTS_SEI_PACKET")) {
   const unsigned char expected[]={0,0,1,40,1,0xaa,0xbb,128,0,0,0,1,124,1,0x44,128};
   assert(pts==3000000000LL && (kind==1 || kind==2));

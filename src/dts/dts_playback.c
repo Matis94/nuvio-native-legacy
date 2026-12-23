@@ -2,6 +2,9 @@
 #include "dts_playback.h"
 #include "../mediaurl.h"
 #include "dts_audio_codec.h"
+#ifdef NV_FEL_TEST
+#include "dv7.h"
+#endif
 #include "dts_engine.h"
 #include "dts_pipeline.h"
 #include "dts_picture_diag.h"
@@ -383,7 +386,13 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
              reused?"source-seeked":"source-opened",(opened - began) * 1000);
     nativeEvent(p, event);
   }
-  if(p->dv && (!info || (info->dovi_profile!=5 && info->dovi_profile!=8))) {
+  int supported_dv = info && (info->dovi_profile == 5 || info->dovi_profile == 8);
+#ifdef NV_FEL_TEST
+  if (info && nv_fel_test_p7(info->dovi_profile, info->dovi_el_present,
+                            info->dovi_bl_present, info->dovi_rpu_present))
+    supported_dv = 1;
+#endif
+  if (p->dv && !supported_dv) {
     fail(p,"Dolby Vision configuration absent or unsupported");return 0;
   }
   if (hold) {

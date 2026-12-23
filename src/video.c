@@ -89,6 +89,9 @@ void video_dv_guard_reiniciar(void) {
 }
 
 static DtsPlayback *dtsSessao;
+#ifdef NV_FEL_TEST
+static char felHud[3][128];
+#endif
 #ifdef NV_WEBOS_HLS_TEST
 static atomic_int hlsActive;
 static atomic_int hlsAudioRequest;   // source audio ordinal plus one, zero when idle
@@ -3465,6 +3468,9 @@ void tbq_host_reabrir(double alvo, int audio) {
 #endif
 
 static int tocarFonte(const char *url, int modoTrailer) {
+#ifdef NV_FEL_TEST
+  memset(felHud, 0, sizeof felHud);
+#endif
   extCheckReset();
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
@@ -5006,7 +5012,14 @@ static int iniciarDts(int stream) {
       fflush(stdout);
       dts = 0;
     }
-    if (dv7 || dts) {
+    int fel_test = 0;
+#ifdef NV_FEL_TEST
+    fel_test = dv7 && nv_fel_test_p7(dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu);
+    if (fel_test) {
+      printf("[fel-test] P7 test uses Starfish BUFFERSTREAM\n"); fflush(stdout);
+    }
+#endif
+    if ((dv7 || dts) && !fel_test) {
       // A bare MKV probe has no selected native track yet. Keep the HLS
       // preference for AC-3 over a provisional first/TrueHD selection.
       int hlsOrdinal = dv7 && !nativeCount && requestedOrdinal < 0 ? -1 : ordinal;
@@ -5020,6 +5033,10 @@ static int iniciarDts(int stream) {
   snprintf(dtsLegUrlAntes, sizeof dtsLegUrlAntes, "%s", legUrlAtual);
   dtsTentou = 1;
   dvFonteAberta = 0;
+#ifdef NV_FEL_TEST
+  memset(felHud, 0, sizeof felHud);
+  if (dtsModoDv) snprintf(felHud[0], sizeof felHud[0], "FEL test: opening source");
+#endif
   pararSessao();
 #ifdef NV_NATIVE_SEEK_TEST
   // The retired URI player cannot send bufferingEnd after it is unloaded.
@@ -5320,6 +5337,14 @@ static void hlsBombear(void) {
 }
 #endif
 
+#ifdef NV_FEL_TEST
+int video_fel_hud(char lines[3][128]) {
+  if (!felHud[0][0]) return 0;
+  memcpy(lines, felHud, sizeof felHud);
+  return 3;
+}
+#endif
+
 /* Adapter diagnostics contain only stage names and bounded technical details;
  * they must not carry the source URL, authentication headers or packet addresses. */
 static int logDtsStage(const char *event) {
@@ -5332,6 +5357,16 @@ static int logDtsStage(const char *event) {
   printf("[dts] stage=%s %s\n", name, detail);
   fflush(stdout);
   if (!strcmp(name, "source-opened")) dvFonteAberta = 1;
+#ifdef NV_FEL_TEST
+  if (!strcmp(name, "fel-load")) {
+    memset(felHud, 0, sizeof felHud);
+    snprintf(felHud[0], sizeof felHud[0], "%.127s", detail);
+  } else if (!strcmp(name, "fel-feed")) {
+    snprintf(felHud[1], sizeof felHud[1], "%.127s", detail);
+  } else if (felHud[0][0] && (!strcmp(name, "fel-state") || !strcmp(name, "native-error"))) {
+    snprintf(felHud[2], sizeof felHud[2], "%.127s", detail);
+  }
+#endif
   return 1;
 }
 /* Native load callbacks can precede publication of the prepared metadata.
@@ -5432,6 +5467,9 @@ static void bombearDts(void) {
       printf("[dts] playback failed: %.159s\n", st.error); fflush(stdout);
       dtsFalhaLogada = 1;
     }
+#ifdef NV_FEL_TEST
+    if (felHud[0][0]) snprintf(felHud[2], sizeof felHud[2], "Starfish failed; fallback to TV player");
+#endif
     dtsSaida[0] = 0;
     if (extAtivo) {
       // The other source's audio could not play: back to this source alone,

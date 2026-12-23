@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 diag_flags=()
 if [[ ${NV_TEST_VIDEO_DIAG:-0} == 1 ]];then diag_flags+=(-DNV_HTTP_BUFFER_DIAG -DNV_PICTURE_DIAG);fi
 if [[ ${NV_TEST_HEVC_SEI:-0} == 1 ]];then diag_flags+=(-DNV_HEVC_SEI_TEST);fi
+if [[ ${NV_TEST_FEL:-0} == 1 ]];then diag_flags+=(-DNV_FEL_TEST);fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/good" "$tmp/bad" "$tmp/native"
@@ -21,11 +22,19 @@ cc -std=c11 -Wall -Wextra -Werror -Isrc tests/dts_pipeline.c src/dts/dts_pipelin
 if [[ ${NV_TEST_HEVC_SEI:-0} == 1 ]];then
   cc -std=c11 -Wall -Wextra -Werror -Isrc tests/hevc_sei_pipeline.c src/dts/dts_pipeline.c src/webosver.c -ldl -pthread -o "$tmp/sei-test"
 fi
+if [[ ${NV_TEST_FEL:-0} == 1 ]];then
+  cc -std=c11 -Wall -Wextra -Werror -Isrc tests/fel_pipeline.c src/dts/dts_pipeline.c src/webosver.c -ldl -pthread -o "$tmp/fel-test"
+fi
 # Each runtime exports only its real generation Feed ABI. Auto probe must fall back correctly.
 for generation in 3 4; do
   ln -sf "libplayerAPIs.so.$generation" "$tmp/native/libplayerAPIs.so"
   if [[ ${NV_TEST_HEVC_SEI:-0} == 1 ]];then
     DTS_SEI_PACKET=1 LD_LIBRARY_PATH="$tmp/native" "$tmp/sei-test" "$tmp/good"
+  fi
+  if [[ ${NV_TEST_FEL:-0} == 1 ]];then
+    for profile in 7 8; do
+      DTS_FEL_PACKET=$profile LD_LIBRARY_PATH="$tmp/native" "$tmp/fel-test" "$tmp/good" "$profile"
+    done
   fi
   # Explicit other-generation probes must reject the Feed ABI mismatch.
   LD_LIBRARY_PATH="$tmp/native" "$tmp/test" "$tmp/good" "$tmp/bad"

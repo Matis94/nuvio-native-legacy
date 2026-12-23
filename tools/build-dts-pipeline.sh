@@ -33,6 +33,9 @@ esac
 case " ${NUVIO_EXTRA_CFLAGS:-} " in
   *" -DNV_HEVC_SEI_TEST "*) diag_flags+=(-DNV_HEVC_SEI_TEST);;
 esac
+case " ${NUVIO_EXTRA_CFLAGS:-} " in
+  *" -DNV_FEL_TEST "*) diag_flags+=(-DNV_FEL_TEST);;
+esac
 "$cc" -std=c11 -D_GNU_SOURCE -O2 -fPIC -Isrc -c src/js.c -o "$tmp/js.o"
 for abi in 0 1; do
   generation=3
