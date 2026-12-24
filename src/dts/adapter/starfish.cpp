@@ -112,8 +112,10 @@ struct Pipeline {
   std::atomic<bool> fel_diagnose{false}, fel_frame_reported{false};
   std::atomic<bool> fel_frame_unconfigured{false};
   uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
+  uint64_t shvc_display_aus=0, shvc_reference_aus=0;
   FelDecoderProbe fel_probe;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
+  bool shvc_wait_logged = false, shvc_preroll_full = false;
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -172,7 +174,7 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
 
 /* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
  * HEVC layer ID and an interleaved Dolby EL NAL are distinct observations. */
-static void fel_feed_accepted(Pipeline *p) {
+static void fel_feed_accepted(Pipeline *p, const DtsFrame *f) {
   const auto *data = p->pending.data();
   const size_t size = p->pending.size();
   const bool had_base = p->fel_base != 0, had_el = p->fel_el != 0;
@@ -190,6 +192,16 @@ static void fel_feed_accepted(Pipeline *p) {
     at = nv_dv7_start(data,size,nal+2,&prefix);
   }
   ++p->fel_buffers;
+  if (p->shvc_enabled) {
+    if (f->flags & DTS_FRAME_SHVC_REFERENCE) ++p->shvc_reference_aus;
+    else ++p->shvc_display_aus;
+    if (p->fel_buffers <= 5 || p->fel_buffers % 120 == 0) {
+      printf("[fel-shvc] native Feed AU=%llu pts_ns=%lld bytes=%zu shown=%llu ref=%llu\n",
+        (unsigned long long)p->fel_buffers,(long long)f->pts_ns,size,
+        (unsigned long long)p->shvc_display_aus,(unsigned long long)p->shvc_reference_aus);
+      fflush(stdout);
+    }
+  }
   if (p->shvc_enabled && !p->fel_frame_reported && p->fel_buffers % 120 == 0) {
     char detail[112];
     snprintf(detail,sizeof detail,"SHVC preroll: %llu accepted AUs | decoder configured: %s",
@@ -436,8 +448,17 @@ static int play(void *ctx) {
   if (!p->started && (!p->audio_fed || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
 #ifdef NV_FEL_TEST
+  if (p->shvc_enabled && !p->started && !p->shvc_display_aus && !p->shvc_preroll_full) {
+    if (!p->shvc_wait_logged) {
+      stage(p,"fel-state","SHVC preroll: waiting for first display AU before Play");
+      p->shvc_wait_logged = true;
+    }
+    return 1;
+  }
   if (p->shvc_enabled && !p->shvc_play_logged) {
     p->shvc_play_logged = true;
+    stage(p,"fel-state",p->shvc_display_aus ?
+          "SHVC Play: first display AU queued" : "SHVC Play: draining full reference preroll");
     if (p->fel_probe_active && !p->fel_probe.decoder_values_match("before-Play"))
       stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
   }
@@ -512,6 +533,10 @@ static int feed(void *ctx,const DtsFrame *f) {
 #endif
   if (result.find("Pending") == std::string::npos && result.find("BufferFull") != std::string::npos) {
     p->pending.clear();
+#ifdef NV_FEL_TEST
+    if (p->shvc_enabled && f->kind == DTS_VIDEO && !p->shvc_display_aus)
+      p->shvc_preroll_full = true;
+#endif
     ++p->refused_feeds;
     /* Keep diagnostics bounded: ordinary alternating Full/Ok replies must
      * not flood the application's event queue. Sustained refusal identifies
@@ -533,7 +558,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
 #ifdef NV_FEL_TEST
-    if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p);
+    if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p, f);
 #endif
     p->pending.clear();
     if (p->poisoned) return -1;

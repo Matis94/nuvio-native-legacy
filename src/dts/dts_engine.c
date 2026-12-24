@@ -5728,8 +5728,8 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   ++e->fel_outputs;
   e->fel_outputs_with_residual += u->fel;
   if (e->fel_outputs <= 5 || e->fel_outputs % 240 == 0 || e->fel_reported_residual != u->fel) {
-    printf("[fel-shvc] output AU=%u source_AUs=%u pts_ns=%lld bytes=%zu key=%d fel=%d total_fel=%u reason=%s\n",
-           e->fel_outputs,e->fel_inputs,(long long)u->pts,u->size,u->key,u->fel,
+    printf("[fel-shvc] output AU=%u source_AUs=%u pts_ns=%lld bytes=%zu key=%d display=%d fel=%d total_fel=%u reason=%s\n",
+           e->fel_outputs,e->fel_inputs,(long long)u->pts,u->size,u->key,u->display,u->fel,
            e->fel_outputs_with_residual,felshvc_reason(e->fel_shvc));
     fflush(stdout);
     e->fel_reported_residual = u->fel;
@@ -5737,7 +5737,8 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   const int64_t duration = e->info.fps_num > 0 && e->info.fps_den > 0 ?
     av_rescale(e->info.fps_den,INT64_C(1000000000),e->info.fps_num) : 0;
   *f = (DtsFrame){ .kind=DTS_VIDEO, .stream_index=e->info.video_stream,
-    .data=u->data, .size=u->size, .pts_ns=u->pts, .dts_ns=u->pts, .duration_ns=duration };
+    .data=u->data, .size=u->size, .pts_ns=u->pts, .dts_ns=u->pts, .duration_ns=duration,
+    .flags=u->display ? 0 : DTS_FRAME_SHVC_REFERENCE };
   return 1;
 }
 #endif

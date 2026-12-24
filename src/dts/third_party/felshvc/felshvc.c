@@ -2150,7 +2150,7 @@ parse_nal (FelShvc * s, int layer, const uint8_t * nal, size_t size, int64_t pts
 /* ---- writing the new stream ---- */
 
 static FelShvcResult
-queue_unit (FelShvc * s, Buffer * b, int64_t pts, bool key, bool fel)
+queue_unit (FelShvc * s, Buffer * b, int64_t pts, bool key, bool fel, bool display)
 {
   Unit *unit = b->failed ? NULL : malloc (sizeof *unit);
 
@@ -2158,7 +2158,7 @@ queue_unit (FelShvc * s, Buffer * b, int64_t pts, bool key, bool fel)
     clear (b);
     return no_memory (s);
   }
-  *unit = (Unit) { { b->data, b->bits / 8, pts, key, fel }, NULL };
+  *unit = (Unit) { { b->data, b->bits / 8, pts, key, fel, display }, NULL };
   *s->units_end = unit;
   s->units_end = &unit->next;
   *b = (Buffer) { 0 };
@@ -2262,7 +2262,7 @@ queue_grey (FelShvc * s, int layer, int64_t poc, int64_t pts)
   }
   put_aud (&unit);
   put_grey_picture (s, &unit, layer, NAL_TRAIL_R, poc, &rps);
-  return queue_unit (s, &unit, pts, false, s->fel);
+  return queue_unit (s, &unit, pts, false, s->fel, false);
 }
 
 /* Once these are done, so is every picture before them. */
@@ -2314,7 +2314,7 @@ park (FelShvc * s, int64_t pts)
       s->key.bits = 0;
       put_bytes (&s->key, unit.data, unit.bits / 8);
     }
-    TRY (queue_unit (s, &unit, pts, !i, s->fel));
+    TRY (queue_unit (s, &unit, pts, !i, s->fel, false));
     if (!s->webos26)
       TRY (queue_spacers (s, step[0].poc + 1 + i * SPACERS, pts));
   }
@@ -2476,7 +2476,7 @@ make_picture (FelShvc * s, Held * e, Held * b)
   clear (&b->rpu);
   if (b->pts > s->last_pts)
     s->last_pts = b->pts;
-  return queue_unit (s, &unit, b->pts, false, sum);
+  return queue_unit (s, &unit, b->pts, false, sum, true);
 }
 
 /* Film frames are made in the order in which they are shown. In coding order the
@@ -2630,12 +2630,12 @@ convert (FelShvc * s, Picture ** pic)
   if (e) {
     put_picture (s, &unit, EL, e);
     if (e->poc != b->poc) {     /* the layers are coded in different orders */
-      TRY (queue_unit (s, &unit, frame_time (s, b, e->poc), false, true));
+      TRY (queue_unit (s, &unit, frame_time (s, b, e->poc), false, true, false));
       put_aud (&unit);
     }
   }
   put_picture (s, &unit, BL, b);
-  TRY (queue_unit (s, &unit, b->pts, false, s->fel && b->poc >= s->el_from));
+  TRY (queue_unit (s, &unit, b->pts, false, s->fel && b->poc >= s->el_from, false));
 
   if (b->irap) {
     s->main_key = s->main_top = b->poc;
@@ -3021,7 +3021,7 @@ felshvc_drain (FelShvc * s)
     }
   }
   if (s->key.bits)
-    TRY (queue_unit (s, &s->key, s->last_pts, true, false));
+    TRY (queue_unit (s, &s->key, s->last_pts, true, false, false));
   return s->result;
 }
 

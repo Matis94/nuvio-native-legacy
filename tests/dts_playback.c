@@ -57,7 +57,7 @@ static int64_t fed_audio_pts, fed_video_pts;
 static long fake_wall=100, fake_thread_cpu;
 static void (*native_event)(void *,const char *);
 static void *native_user;
-enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, DV_MAPPING, SUB_FLOOD };
+enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SHVC_PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, DV_MAPPING, SUB_FLOOD };
 static int timestampScenario(void) { return scenario>=TIMESTAMP_ONCE && scenario<=TIMESTAMP_CANCEL; }
 struct DtsEngine { DtsMediaInfo info; atomic_int cancelled; unsigned char packet[98304]; int serial, core, dv_audio; double base; int external; };
 struct DtsPipeline { void (*event)(void *,const char *); void *user; int loaded, completed, running, flushed, audio_ready, video_ready, generation, packets, broken_segment; double target; };
@@ -152,6 +152,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  e->info.width=1920;e->info.height=1080;e->info.audio_stream=stream<0?4:stream;e->info.channels=2;e->info.sample_rate=48000;
  e->info.duration_ns=fixture_duration;
  if((last_dv || late_dv_fixture) && !missing_dv) { e->info.dovi_profile=8;e->info.dovi_bl_present=e->info.dovi_rpu_present=1;strcpy(e->info.hdr,"DolbyVision"); }
+ if(scenario==SHVC_PACING) { e->info.dovi_shvc=1; e->info.dovi_el_present=1; }
  e->info.n_tracks=4;
  e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
  e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[1].codec,"aac");strcpy(e->info.tracks[1].language,"en");
@@ -280,6 +281,16 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
    f->pts_ns=(f->kind==DTS_AUDIO?INT64_C(7000000000):INT64_C(6100000000))+(e->serial-131)*INT64_C(100000000);
   }
  }
+ if(scenario==SHVC_PACING) {
+  const int64_t base = (int64_t)(e->base*1e9);
+  if(e->serial==1) f->pts_ns=base+INT64_C(7100000000);
+  else {
+   f->kind=DTS_VIDEO;
+   f->flags=e->serial%2==0?DTS_FRAME_SHVC_REFERENCE:0;
+   f->pts_ns=e->serial==2?base+INT64_C(7000000000):
+     base+((e->serial-3+!!f->flags)/2)*INT64_C(100000000)+(f->flags?INT64_C(400000000):0);
+  }
+ }
  if((scenario==SUBTITLES || scenario==SUB_FLOOD) && !(e->serial%2)) { f->kind=DTS_SUBTITLE;f->stream_index=20; }
  return 1;
 }
@@ -341,6 +352,11 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
   }
  }
  if(!p->completed) { p->completed=1;p->event(p->user,"{\"loadCompleted\":{}}"); }
+ if(scenario==SHVC_PACING && f->kind==DTS_VIDEO && !(f->flags&DTS_FRAME_SHVC_REFERENCE) && !p->packets++) {
+  char clock[96];
+  snprintf(clock,sizeof clock,"{\"currentTime\":{\"currentTime\":%lld}}",(long long)(f->pts_ns/1000000));
+  p->event(p->user,clock);
+ }
  if((scenario==SEEK_SEGMENT || seamless_fixture) &&
     !(mp4_seek_case && atomic_load(&mp4_no_clock) && p->flushed && p->generation==1) &&
     (!hold_fixture || (p->running && !(hold_no_clock && p->flushed && p->generation==1) &&
@@ -1064,6 +1080,24 @@ int main(int argc,char **argv) {
   before=count(&accepted);dts_playback_seek(p,35);dts_playback_pause(p,0);
   wait_count(&loads,3);wait_count(&plays,3);wait_count(&accepted,before+4);
   dts_playback_status(p,&s);assert(!s.failed);dts_playback_close(p);
+ } else if(!strcmp(argv[1],"shvc-pacing")) {
+  scenario=SHVC_PACING;
+  dts_playback_next_dv(1);
+  dts_playback_next_seamless(1);
+  p=start(0,4,NULL,0,0);
+  wait_count(&accepted,55);wait_settled();
+  dts_playback_status(p,&s);
+  assert(s.info.dovi_shvc && !s.failed && count(&accepted)==55);
+  assert(s.buffered_until==2.6); /* Reference AUs lead the displayed picture. */
+  emit("{\"currentTime\":{\"currentTime\":1000}}");
+  wait_count(&accepted,75);wait_settled();
+  assert(count(&accepted)==75);
+  dts_playback_seek(p,20);
+  wait_count(&loads,2);wait_count(&accepted,78);
+  assert(count(&seeks)==1 && count(&flushes)==0 && count(&opens)==1);
+  assert(last_load_target==20);
+  dts_playback_close(p);
+  puts("PASS SHVC pacing: reference preroll, display lead limit, clock release, and one fresh Load for seek");
  } else if(!strcmp(argv[1],"pacing")) {
   scenario=PACING;p=start(0,4,NULL,0,0);wait_count(&accepted,131);
   for(int i=0;i<40;i++)nap();

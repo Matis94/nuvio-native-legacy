@@ -5387,6 +5387,8 @@ static int logDtsStage(const char *event) {
     snprintf(felHud[2], sizeof felHud[2], "%.127s", detail);
   } else if (felHud[0][0] && !strcmp(name, "fel-probe")) {
     snprintf(felHud[3], sizeof felHud[3], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-queue")) {
+    snprintf(felHud[4], sizeof felHud[4], "%.127s", detail);
   }
 #endif
   return 1;

@@ -11,6 +11,7 @@
 #define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
 enum { NV_FEL_P7_DUAL, NV_FEL_P81_SINGLE, NV_FEL_SHVC };
+enum { DTS_FRAME_SHVC_REFERENCE = 1 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;
   char codec[24], language[16], title[64];
@@ -32,5 +33,6 @@ typedef struct {
   const unsigned char *data;
   size_t size;
   int64_t pts_ns, dts_ns, duration_ns;
+  unsigned flags; /* SHVC video: reference and priming AUs have no displayed picture. */
 } DtsFrame;
 #endif

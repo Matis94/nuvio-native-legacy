@@ -34,8 +34,8 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.3
-      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'SHVC FEL test' || 'stable build9' }}
-      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'shvc-fel-test' || 'stable-build9' }}
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'SHVC FEL pacing' || 'stable build9' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'shvc-fel-pacing' || 'stable-build9' }}
       NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && '-DNV_FEL_TEST' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -135,6 +135,10 @@ jobs:
         if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
         timeout-minutes: 3
         run: NV_TEST_FEL=1 NV_TEST_HEVC_SEI=1 bash tests/dts_pipeline.sh
+      - name: Verify SHVC display pacing and native seek reload
+        if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
+        timeout-minutes: 3
+        run: NV_TEST_SHVC_PACING=1 bash tests/dts_playback.sh
       - name: Verify LG SHVC property setup against GStreamer
         if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
         timeout-minutes: 5

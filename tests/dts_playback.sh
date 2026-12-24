@@ -17,6 +17,11 @@ if [[ $(uname -s) == Darwin ]]; then
 else
  cc "${flags[@]}" -std=c11 -D_GNU_SOURCE -DNV_DTS_WEBOS_RECOVERY -Wall -Wextra -Werror -Isrc tests/dts_playback.c src/dts/dts_playback.c src/js.c src/linguas.c src/audioinfo.c -pthread -lm -Wl,--wrap=clock_gettime -o "$tmp/test"
 fi
+if [[ ${NV_TEST_SHVC_PACING:-0} == 1 ]];then
+ "$tmp/test" shvc-pacing
+ "$tmp/test" pacing
+ exit
+fi
 for scenario in external-audio external-seamless late-dv hidden-dts-first hidden-dts-second hidden-dts-dv dv-untagged-ac3 url-limit url-limit-dv;do "$tmp/test" "$scenario";done
 if [[ ${NV_TEST_P7_MAPPING:-0} == 1 ]];then "$tmp/test" p7-mapping;exit;fi
 if [[ ${NV_TEST_MP4:-0} == 1 ]];then
