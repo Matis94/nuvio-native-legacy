@@ -10,6 +10,7 @@
 #define DTS_TRACK_MAX 192
 #define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
+enum { NV_FEL_P7_DUAL, NV_FEL_P81_SINGLE, NV_FEL_SHVC };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;
   char codec[24], language[16], title[64];
@@ -24,6 +25,7 @@ typedef struct {
   int audio_stream, video_stream;
   DtsTrack tracks[DTS_TRACK_MAX];
   int n_tracks;
+  int dovi_shvc; /* P8.1 RPU with two-layer SHVC. Requires the adapter's opt-in. */
 } DtsMediaInfo;
 typedef struct {
   int kind, stream_index;

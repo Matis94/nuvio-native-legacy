@@ -4997,9 +4997,11 @@ static int iniciarDts(int stream) {
   }
 #ifdef NV_FEL_TEST
   const int fel_test = dtsModoDv && !semDVForcado && felTesteP7();
-  const int fel_control = fel_test && ajustes_fel_p7_control();
+  const int fel_mode = fel_test ? ajustes_fel_p7_mode() : NV_FEL_P7_DUAL;
+  const char *fel_label = fel_mode == NV_FEL_SHVC ? "SHVC/FEL" :
+                          fel_mode == NV_FEL_P81_SINGLE ? "8.1/single" : "7/dual";
   if (fel_test) {
-    printf("[fel-test] mode=%s transport=BUFFERSTREAM\n", fel_control ? "8.1/single" : "7/dual");
+    printf("[fel-test] mode=%s transport=BUFFERSTREAM\n", fel_label);
     fflush(stdout);
   }
 #endif
@@ -5049,8 +5051,8 @@ static int iniciarDts(int stream) {
   dvFonteAberta = 0;
 #ifdef NV_FEL_TEST
   memset(felHud, 0, sizeof felHud);
-  if (dtsModoDv) snprintf(felHud[0], sizeof felHud[0], "FEL test: opening source%s",
-    fel_test ? (fel_control ? " (8.1/single)" : " (7/dual)") : "");
+  if (dtsModoDv) snprintf(felHud[0], sizeof felHud[0], "FEL test: opening source%s%s",
+    fel_test ? " | " : "", fel_test ? fel_label : "");
 #endif
   pararSessao();
 #ifdef NV_NATIVE_SEEK_TEST
@@ -5087,7 +5089,7 @@ static int iniciarDts(int stream) {
   dts_playback_next_p7_mapping(ajustes_dv7_mapping());
 #endif
 #ifdef NV_FEL_TEST
-  dts_playback_next_fel_p7_control(fel_control);
+  dts_playback_next_fel_p7_mode(fel_mode);
 #endif
 #ifdef NV_MP4_BD_TEST
   dts_playback_next_p7(ajustes_dv7());

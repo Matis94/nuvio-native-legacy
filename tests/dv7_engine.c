@@ -135,7 +135,7 @@ static void test_fel_compare(const char *source) {
   check(e,r);
   assert(video == 20 && el == video && rpu == video);
 
-  dts_engine_fel_p7_control(e,1);
+  dts_engine_fel_p7_mode(e,NV_FEL_P81_SINGLE);
   check(e,dts_engine_open(e,source,"",audio_stream,0,0));
   check_dv(e);
   m = dts_engine_info(e);
@@ -143,6 +143,9 @@ static void test_fel_compare(const char *source) {
   assert(drain(e) == video);
   check(e,dts_engine_seek(e,.4));
   assert(drain(e) > 0);
+  dts_engine_fel_p7_mode(e,NV_FEL_SHVC);
+  assert(dts_engine_open(e,source,"",audio_stream,0,0)<0);
+  assert(strstr(dts_engine_error(e),"3840x2160"));
   dts_engine_destroy(e);
   puts("FEL A/B: same P7 MKV and audio; native EL retained in A, converted P8.1 RPU and no EL in B.");
 }

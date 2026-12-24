@@ -198,11 +198,14 @@ ctr_run --rm --platform "$BUILD_PLATFORM" --env-file "$ENVF" \
   KEY=$( { cat /tmp/arm-flags; sha256sum tools/arm.sh tools/native-objects.mk; printf "%s" "$NUVIO_SDK_ID"; } | sha256sum | cut -d" " -f1)
   OBJDIR="build/arm-objects/$KEY"
   SOURCES=$(ls src/*.c src/dts/*.c | grep -v "^src/p2pmotor\.c$")
+  case " $NUVIO_EXTRA_CFLAGS " in
+    *" -DNV_FEL_TEST "*) SOURCES="$SOURCES src/dts/third_party/felshvc/felshvc.c";;
+  esac
   make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="$CC" \
     OBJDIR="$OBJDIR" SOURCES="$SOURCES" NATIVE_FLAGS=@/tmp/arm-flags
   if command -v ccache >/dev/null 2>&1; then ccache -s; fi
   OBJECTS=()
-  for f in $(ls src/*.c | grep -v "^src/p2pmotor\.c$") src/dts/*.c; do
+  for f in $SOURCES; do
     OBJECTS+=("$OBJDIR/${f%.c}.o")
   done
   arm-webos-linux-gnueabi-gcc "${OBJECTS[@]}" /tmp/p2pmotor.o -o nuvio-proto.arm -O2 -DNV_WEBOS $NUVIO_EXTRA_CFLAGS $ASS_CFLAGS $P2P_CFLAGS $DTS_CFLAGS \
@@ -233,7 +236,13 @@ ctr_run --rm --platform "$BUILD_PLATFORM" --env-file "$ENVF" \
   # src/dts/rt_shim.c: the LG audio sink (KADP_OSA_CreateThread) must bind to
   # our pthread_create, which retries its real-time thread with default
   # attributes instead of letting the firmware crash on EINVAL (LG C9 core).
-  rm -rf deploy/app/licenses/dv7
+  rm -rf deploy/app/licenses/dv7 deploy/app/licenses/felshvc
+  case " $NUVIO_EXTRA_CFLAGS " in
+    *" -DNV_FEL_TEST "*)
+      mkdir -p deploy/app/licenses/felshvc
+      cp src/dts/third_party/felshvc/{LGPL-2.1.txt,NOTICE.md} deploy/app/licenses/felshvc/
+      ;;
+  esac
   if [ -n "$DV7_LIBS" ]; then
     mkdir -p deploy/app/licenses/dv7
     cp build/dv7/licenses/* build/dv7/SOURCE.txt build/dv7/Cargo.lock deploy/app/licenses/dv7/

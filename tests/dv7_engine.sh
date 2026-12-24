@@ -6,7 +6,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 NV_DV7_FIXTURE_OUT="$dir" cargo test --locked --manifest-path tools/dv7/Cargo.toml
 NUVIO_DV7_ROOT="$PWD/build/dv7-host" bash tools/build-dv7.sh
-audio_extra=();truehd_opts=();test_flags=()
+audio_extra=();truehd_opts=();test_flags=();test_sources=()
 if [ "${NV_TEST_FIXED_AUDIO:-0}" = 1 ]; then export NV_TEST_TRUEHD=1; fi
 if [ "${NV_TEST_TRUEHD:-0}" = 1 ]; then
   audio_extra=(-map 1:a);truehd_opts=(-c:a:3 truehd -ac:a:3 6);test_flags=(-DNV_DV_TRUEHD_TEST)
@@ -18,7 +18,11 @@ if [ "${NV_TEST_FIXED_AUDIO:-0}" = 1 ]; then
 fi
 if [ "${NV_TEST_CACHE_REUSE:-0}" = 1 ]; then test_flags+=(-DNV_NATIVE_SEEK_TEST); fi
 if [[ ${NV_TEST_P7_MAPPING:-0} == 1 ]];then test_flags+=(-DNV_DV7_MAPPING_TEST);fi
-if [[ ${NV_TEST_FEL_COMPARE:-0} == 1 ]];then test_flags+=(-DNV_FEL_TEST);fi
+if [[ ${NV_TEST_FEL_COMPARE:-0} == 1 ]];then
+  test_flags+=(-DNV_FEL_TEST)
+  cc -std=c99 -c src/dts/third_party/felshvc/felshvc.c -o "$dir/felshvc.o"
+  test_sources+=("$dir/felshvc.o")
+fi
 ffmpeg -hide_banner -loglevel error -f lavfi -i color=size=64x64:rate=25:duration=0.8 \
   -f lavfi -i sine=frequency=300:sample_rate=48000:duration=0.8 -c:v libx265 \
   -x265-params 'bframes=0:pools=1:frame-threads=1:log-level=error:keyint=10' \
@@ -27,7 +31,7 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i color=size=64x64:rate=25:duratio
 ffprobe -v error -show_streams -show_packets -show_data -of json "$dir/plain.mkv" > "$dir/plain.json"
 python3 tests/dv7_fixture.py "$dir"
 cc -std=gnu11 -Wall -Wextra -Werror -DNV_DTS_FFMPEG ${NV_TEST_DTS_RECOVERY_CFLAGS--DNV_DTS_WEBOS_RECOVERY} -DNV_DV7_CONVERSION "${test_flags[@]}" \
-  -I"$prefix/include" src/dts/dts_engine.c tests/dv7_engine.c -o "$dir/engine" \
+  -I"$prefix/include" src/dts/dts_engine.c tests/dv7_engine.c "${test_sources[@]}" -o "$dir/engine" \
   -L"$prefix/lib" -Wl,--start-group -lavformat -lavcodec -lswresample -lavutil \
   -Wl,--end-group build/dv7-host/libnuvio_dv7.a -lm -lpthread -ldl -lz
 if [[ ${NV_TEST_FEL_COMPARE:-0} == 1 ]];then

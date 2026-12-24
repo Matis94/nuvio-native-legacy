@@ -110,9 +110,10 @@ struct Pipeline {
 #endif
 #ifdef NV_FEL_TEST
   std::atomic<bool> fel_diagnose{false}, fel_frame_reported{false};
+  std::atomic<bool> fel_frame_unconfigured{false};
   uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
   FelDecoderProbe fel_probe;
-  bool fel_probe_active = false;
+  bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -144,17 +145,30 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
   p->event(p->user,j.c_str());
 }
 #ifdef NV_FEL_TEST
-/* Keep the process-wide observer within the P7 decoder's startup window. */
+/* Observe only the selected FEL session's decoder startup. */
 static void fel_probe_progress(Pipeline *p, bool finish = false) {
   if (!p->fel_probe_active) return;
   if (finish || p->fel_frame_reported || p->fel_buffers >= 120) {
     char detail[128];
     p->fel_probe.describe(detail, sizeof detail);
     stage(p, "fel-probe", detail);
+    if (p->shvc_enabled && p->fel_frame_reported) {
+      if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
+        stage(p, "fel-probe", "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl");
+      } else {
+        stage(p, "fel-probe", "SHVC failed: decoder layers not confirmed at first frame");
+        p->error = "SHVC/FEL decoder layer configuration was not confirmed before the first frame";
+        p->poisoned = true;
+      }
+    } else if (p->shvc_enabled && p->fel_buffers >= 120) {
+      stage(p, "fel-probe", "SHVC failed: no first frame after 120 accepted AUs");
+      p->error = "SHVC/FEL decoder produced no frame after 120 units";
+      p->poisoned = true;
+    }
     p->fel_probe.stop();
     p->fel_probe_active = false;
   } else if (!p->fel_probe.watching()) {
-    p->fel_probe.start(false);
+    p->fel_probe.start(false, p->shvc_enabled);
     if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
   }
 }
@@ -180,6 +194,7 @@ static void fel_feed_accepted(Pipeline *p) {
   }
   ++p->fel_buffers;
   if (p->fel_buffers == 1 || p->fel_buffers % 120 == 0 ||
+      (p->shvc_enabled && p->fel_buffers <= 5) ||
       (!had_base && p->fel_base) || (!had_el && p->fel_el) ||
       (!had_rpu && p->fel_rpu) || (!had_shvc && p->fel_shvc)) {
     char detail[128];
@@ -203,9 +218,12 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
 #ifdef NV_FEL_TEST
-  if (type == PF_EVENT_TYPE_FRAMEREADY && p->fel_diagnose &&
-      !p->fel_frame_reported.exchange(true))
-    stage(p,"fel-state","Starfish FrameReady");
+  if (type == PF_EVENT_TYPE_FRAMEREADY && p->fel_diagnose && !p->fel_frame_reported) {
+    if (p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
+    if (!p->fel_frame_reported.exchange(true))
+      stage(p,"fel-state",p->fel_frame_unconfigured ?
+            "Starfish FrameReady before SHVC configuration" : "Starfish FrameReady");
+  }
 #endif
   if (type == PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && !p->seeking.exchange(false)) return;
   if (type != PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && type != PF_EVENT_TYPE_STR_VIDEO_INFO && type != PF_EVENT_TYPE_FRAMEREADY && type != PF_EVENT_TYPE_INT_ERROR &&
@@ -298,6 +316,11 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   const bool fel_p7 = v && !strcmp(v, "H265") &&
     nv_fel_test_p7(m->dovi_profile, m->dovi_el_present, m->dovi_bl_present, m->dovi_rpu_present);
   if (fel_p7) { valid_dv = true; track_type = "dual"; }
+  if (p->shvc_enabled) {
+    valid_dv = v && !strcmp(v, "H265") && m->dovi_profile == 8 &&
+      m->dovi_bl_compatibility_id == 1 && m->dovi_bl_present &&
+      m->dovi_el_present && m->dovi_rpu_present;
+  }
 #endif
   /* AC-3 (DTS converted to 5.1, or passed through on the Dolby Vision path)
    * and E-AC-3 (passed through). Names and the ac3PlusInfo block are the ones
@@ -362,13 +385,14 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   if (p->fel_diagnose) {
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
-    snprintf(detail, sizeof detail, "BUFFERSTREAM P%d%s/%s | BL=%d EL=%d RPU=%d",
-      m->dovi_profile,subprofile,track_type,m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
+    snprintf(detail, sizeof detail, "BUFFERSTREAM %sP%d%s/%s | BL=%d EL=%d RPU=%d",
+      p->shvc_enabled ? "SHVC/FEL " : "", m->dovi_profile,subprofile,track_type,
+      m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
-  if (fel_p7) {
+  if (fel_p7 || p->shvc_enabled) {
     p->fel_probe_active = true;
-    p->fel_probe.start(true);
+    p->fel_probe.start(true, p->shvc_enabled);
     const char *detail = p->fel_probe.watching();
     stage(p, "fel-probe", detail ? detail : "SHVC probe: waiting for GStreamer");
   }
@@ -380,11 +404,17 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #endif
     p->error = "Starfish Load refused"; return 0;
   }
+  p->error.clear(); p->loaded = true;
 #ifdef NV_FEL_TEST
   if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
+  if (p->shvc_enabled && p->fel_probe_active && !p->fel_probe.watching()) {
+    fel_probe_progress(p, true);
+    p->error = "SHVC/FEL needs an in-process decoder observer before Feed";
+    return 0;
+  }
+  if (p->poisoned) return 0;
 #endif
-  p->error.clear(); p->loaded = true;
   refresh_media(p);
   stage(p,"native-load-accepted");
   return 1;
@@ -398,6 +428,13 @@ static int play(void *ctx) {
    * Once started, pause/resume controls keep their normal immediate ordering. */
   if (!p->started && (!p->audio_fed || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
+#ifdef NV_FEL_TEST
+  if (p->shvc_enabled && !p->shvc_play_logged) {
+    p->shvc_play_logged = true;
+    if (p->fel_probe_active && !p->fel_probe.decoder_values_match("before-Play"))
+      stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
+  }
+#endif
   if (!p->n.play(p->sf)) {
 #ifdef NV_FEL_TEST
     fel_probe_progress(p, true);
@@ -418,6 +455,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
 #ifdef NV_FEL_TEST
   if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
+  if (p->poisoned) return -1;
 #endif
   try { p->pending.assign(f->data,f->data+f->size); }
   catch (...) { p->error = "packet copy allocation failed"; return -1; }
@@ -491,6 +529,7 @@ static int feed(void *ctx,const DtsFrame *f) {
     if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p);
 #endif
     p->pending.clear();
+    if (p->poisoned) return -1;
     if (p->refused_feeds >= 500) {
       char detail[64];
       snprintf(detail,sizeof detail,"retries=%llu",static_cast<unsigned long long>(p->refused_feeds));
@@ -527,6 +566,13 @@ static int pause(void *ctx) {
 static int flush(void *ctx,double target) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned || !valid_target(target)) return 0;
+#ifdef NV_FEL_TEST
+  if (p->shvc_enabled) {
+    p->error = "SHVC/FEL seek requires a new native decoder";
+    stage(p,"fel-state","SHVC seek: reloading decoder for fresh SHVC preroll");
+    return 0;
+  }
+#endif
   /* The ABI table retains its historic name "flush". A raw flush with
    * ptsToDecode does not reset the BUFFERSTREAM segment on the C5. Use the
    * public native Seek protocol instead: decimal MILLISECONDS, not JSON/ns.
@@ -561,6 +607,7 @@ static int eos(void *ctx) {
   if (!p->loaded || p->poisoned) return 0;
 #ifdef NV_FEL_TEST
   fel_probe_progress(p, true);
+  if (p->poisoned) return 0;
 #endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
   if (!p->n.eos(p->sf)) { p->error = "Starfish pushEOS refused"; return 0; }
@@ -586,3 +633,11 @@ extern "C" const DtsAdapter *nuvio_dts_adapter_v2() {
   static const DtsAdapter api = {DTS_ADAPTER_ABI,sizeof(DtsAdapter),probe,create,destroy,load,feed,play,pause,flush,eos,media_id,error,volume};
   return &api;
 }
+#ifdef NV_FEL_TEST
+extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || p->loaded) return 0;
+  p->shvc_enabled = true;
+  return 1;
+}
+#endif

@@ -832,7 +832,7 @@ static const char *V_EXT_AUDIO_MODO[] = { "Whole file", "Audio only" };
 static const char *V_EXT_AUDIO_BUFOR[] = { "8 MB", "16 MB", "32 MB" };   // the engine's 8-32 MiB ring
 static const char *V_BUFFER_CONVERSION_CONNECTIONS[] = { "Standard (1)", "Parallel - 2", "Parallel - 3", "Parallel - 4" };
 static const char *V_DV_AUDIO_FIXO[] = { "Original audio", "AAC stereo", "Dolby Digital 5.1" };
-static const char *V_FEL_P7_MODE[] = { "7/dual", "8.1/single" };
+static const char *V_FEL_P7_MODE[] = { "7/dual", "8.1/single", "SHVC/FEL" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
@@ -2008,7 +2008,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Escurecer legendas em HDR", V_LIGA, 2),
   ESC("Correção de temporadas e episódios (séries)", V_LIGA, 2),
   ESC("Correção de temporadas e episódios (anime)", V_LIGA, 2),
-  ESC("Starfish FEL test mode", V_FEL_P7_MODE, 2),
+  ESC("Starfish FEL test mode", V_FEL_P7_MODE, 3),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -4186,7 +4186,7 @@ int ajustes_dts_tpk_modo(void) {
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
 #ifdef NV_FEL_TEST
-int ajustes_fel_p7_control(void) { return valor[AJ_FEL_P7_MODE] == 1; }
+int ajustes_fel_p7_mode(void) { return valor[AJ_FEL_P7_MODE]; }
 #endif
 // HLS on: the player picks fMP4 or MPEG-TS by itself (see video.c).
 int ajustes_webos_hls(void) { return lig(AJ_WEBOS_HLS_MODE); }
@@ -8655,7 +8655,7 @@ static const char *ajudaOpcaoBase(int op) {
 #endif
     case AJ_DV_AUDIO_FIXO: return "Original audio may reload video when switching formats. AAC stereo / Dolby Digital 5.1 converts supported tracks for smoother switching. Conversion does not preserve lossless audio or Atmos/DTS:X metadata. Reopen the video to apply.";
     case AJ_MP4_BD_TEST: return "Helps play compatible Dolby Vision MP4 files that fail to open normally. Off by default. Reopen the video to apply.";
-    case AJ_FEL_P7_MODE: return "For the same Profile 7 MKV, 7/dual keeps both layers and 8.1/single converts the RPU and discards EL. Both use BUFFERSTREAM. Reopen the video to apply.";
+    case AJ_FEL_P7_MODE: return "7/dual keeps the original P7 packets. 8.1/single discards EL. SHVC/FEL repacks both layers for the LG decoder. Reopen the Profile 7 MKV to apply.";
     case AJ_DV7_MAPPING: return "Test P7 to P8.1 conversion with luma/chroma mapping preserved. May alter colors or brightness; does not restore FEL. Off uses standard conversion. Reopen the video to apply.";
     case AJ_CW_RETIDO_TAMBEM: return "Quando o título está na ilha ou em Retomar agora, mostra também na fileira Continuar assistindo.";
     case AJ_EP_TAMANHO: return "Pequeno, Médio (padrão) ou Grande. Só vale no layout Moderno, na página de séries. Vale só nesta TV.";

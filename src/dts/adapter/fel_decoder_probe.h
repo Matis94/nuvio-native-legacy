@@ -25,14 +25,28 @@ class FelDecoderProbe {
   };
   struct GSignalInvocationHint;
   using EmissionHook = int (*)(GSignalInvocationHint *, unsigned, const GValue *, void *);
+  struct GParamSpecHead {
+    void *klass;
+    const char *name;
+    unsigned flags;
+    GType value_type;
+  };
 
   struct Observation {
     void *(*get_object)(const GValue *) = nullptr;
     void *(*find_property)(void *, const char *) = nullptr;
     const char *(*type_name)(void *) = nullptr;
+    void (*set_properties)(void *, const char *, ...) = nullptr;
+    void (*get_properties)(void *, const char *, ...) = nullptr;
+    void *(*ref)(void *) = nullptr;
+    void (*unref)(void *) = nullptr;
+    void (*gfree)(void *) = nullptr;
+    GType string_type = 0;
+    bool configure = false;
     std::mutex lock;
     unsigned elements = 0;
     bool dv_layer = false;
+    void *video_decoder = nullptr;  // Owned until this startup observer is removed.
     char decoder[64] = "";
   };
 
@@ -41,6 +55,7 @@ class FelDecoderProbe {
   unsigned long hook = 0;
   void (*remove_hook)(unsigned, unsigned long) = nullptr;
   Observation *result = nullptr;  // Owned by the signal hook.
+  mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false, before_load = false;
 
@@ -48,6 +63,33 @@ class FelDecoderProbe {
   bool lookup(T &out, const char *name) {
     out = reinterpret_cast<T>(dlsym(gst, name));
     return out != nullptr;
+  }
+
+  static bool writable_string(const void *pspec, GType string_type) {
+    if (!pspec || !string_type) return false;
+    GParamSpecHead spec;
+    std::memcpy(&spec, pspec, sizeof spec);
+    // G_PARAM_READABLE | G_PARAM_WRITABLE, with G_PARAM_CONSTRUCT_ONLY clear.
+    return spec.value_type == string_type && (spec.flags & 11u) == 3u;
+  }
+
+  static bool layer_values(Observation *o, void *element, const char *type, const char *phase,
+                           bool apply = false) {
+    char *shvc = nullptr, *dv = nullptr;
+    const char *end = nullptr;
+    o->get_properties(element, "shvc-layer", &shvc, "dolby-vision-layer", &dv, end);
+    const bool match_shvc = shvc && !std::strcmp(shvc, "el");
+    const bool match_dv = dv && !std::strcmp(dv, "bl");
+    std::printf("[fel-shvc] decoder=%s phase=%s shvc-layer=%.24s dolby-vision-layer=%.24s\n",
+                type, phase, shvc ? shvc : "(unset)", dv ? dv : "(unset)");
+    std::fflush(stdout);
+    o->gfree(shvc);
+    o->gfree(dv);
+    if (apply) {
+      if (!match_dv) o->set_properties(element, "dolby-vision-layer", "bl", end);
+      if (!match_shvc) o->set_properties(element, "shvc-layer", "el", end);
+    }
+    return match_shvc && match_dv;
   }
 
   static int observe(GSignalInvocationHint *, unsigned count, const GValue *args, void *data) {
@@ -60,19 +102,37 @@ class FelDecoderProbe {
     void *object_class = nullptr;
     std::memcpy(&object_class, element, sizeof object_class);
     if (!object_class) return 1;
-    const bool shvc = observation->find_property(object_class, "shvc-layer") != nullptr;
-    const bool dolby = shvc && observation->find_property(object_class, "dolby-vision-layer");
+    const void *shvc = observation->find_property(object_class, "shvc-layer");
+    const void *dolby = shvc ? observation->find_property(object_class, "dolby-vision-layer") : nullptr;
+    const char *name = shvc ? observation->type_name(element) : nullptr;
+    const bool decoder = name && !std::strcmp(name, "GstLXVideoDec");
+    const bool dolby_bin = name && !std::strcmp(name, "GstDVBin");
+    bool configured = false;
+    if (observation->configure && (decoder || dolby_bin)) {
+      if (writable_string(shvc, observation->string_type) && writable_string(dolby, observation->string_type)) {
+        layer_values(observation, element, name, "before-set", true);
+        configured = layer_values(observation, element, name, "after-set");
+      } else {
+        std::printf("[fel-shvc] decoder=%s lacks writable string layer properties\n", name);
+        std::fflush(stdout);
+      }
+    }
     std::lock_guard<std::mutex> lock(observation->lock);
     ++observation->elements;
     if (shvc && (!observation->decoder[0] || (!observation->dv_layer && dolby))) {
-      const char *name = observation->type_name(element);
       std::snprintf(observation->decoder, sizeof observation->decoder, "%s", name ? name : "unknown type");
-      observation->dv_layer = dolby;
+      observation->dv_layer = dolby != nullptr;
     }
+    if (decoder && configured && !observation->video_decoder)
+      observation->video_decoder = observation->ref(element);
     return 1;
   }
 
-  static void release(void *data) { delete static_cast<Observation *>(data); }
+  static void release(void *data) {
+    auto *o = static_cast<Observation *>(data);
+    if (o->video_decoder) o->unref(o->video_decoder);
+    delete o;
+  }
 
   static bool pin_callback_code() {
     // An emission already in flight can release the hook after adapter teardown.
@@ -90,7 +150,7 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start(bool early) {
+  void start(bool early, bool configure = false) {
     if (hook || unavailable) return;
     if (!gst) gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE);
     if (!gst) return;
@@ -107,6 +167,20 @@ public:
     status = "GStreamer probe APIs unavailable";
     auto *observation = new (std::nothrow) Observation;
     if (!observation) return;
+    observation->configure = configure;
+    if (configure) {
+      GType (*type_from_name)(const char *);
+      if (!(lookup(type_from_name, "g_type_from_name") &&
+            lookup(observation->set_properties, "g_object_set") &&
+            lookup(observation->get_properties, "g_object_get") &&
+            lookup(observation->ref, "g_object_ref") &&
+            lookup(observation->unref, "g_object_unref") &&
+            lookup(observation->gfree, "g_free"))) {
+        delete observation;
+        return;
+      }
+      observation->string_type = type_from_name("gchararray");
+    }
     GType (*bin_type)();
     void *(*class_ref)(GType);
     void (*class_unref)(void *);
@@ -127,12 +201,31 @@ public:
       }
     }
     if (hook) {
+      std::lock_guard<std::mutex> lock(lifetime);
       result = observation;
       before_load = early;
       unavailable = false;
     } else {
       delete observation;
     }
+  }
+
+  bool decoder_configured() const {
+    std::lock_guard<std::mutex> life(lifetime);
+    if (!result) return false;
+    std::lock_guard<std::mutex> lock(result->lock);
+    return result->video_decoder != nullptr;
+  }
+
+  // Called on the adapter worker while it still owns the installed observer.
+  bool decoder_values_match(const char *phase) const {
+    if (!result) return false;
+    void *element;
+    {
+      std::lock_guard<std::mutex> lock(result->lock);
+      element = result->video_decoder;
+    }
+    return element && layer_values(result, element, "GstLXVideoDec", phase);
   }
 
   const char *watching() const {
@@ -156,9 +249,12 @@ public:
   }
 
   void stop() {
+    {
+      std::lock_guard<std::mutex> life(lifetime);
+      result = nullptr;
+    }
     if (hook) remove_hook(signal, hook);
     hook = 0;
-    result = nullptr;
     if (gst) dlclose(gst);
     gst = nullptr;
   }

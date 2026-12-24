@@ -71,7 +71,7 @@ void dts_engine_plain_mp4(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { (void)e;(void)mode; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 #ifdef NV_FEL_TEST
-void dts_engine_fel_p7_control(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+void dts_engine_fel_p7_mode(DtsEngine *e, int mode) { (void)e; (void)mode; }
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_mp4_test(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
@@ -152,6 +152,10 @@ int dts_engine_external_replace(DtsEngine *e,const char *u,const char *h,const c
 #include <libavutil/opt.h>
 #include <libavutil/dovi_meta.h>
 #include <libswresample/swresample.h>
+#ifdef NV_FEL_TEST
+#include "third_party/felshvc/felshvc.h"
+#include <dlfcn.h>
+#endif
 #define RANGE_BYTES (1024 * 1024)
 /* Dolby Vision path (dts_engine_dv): 4K sources of 25-30 Mbit/s starved on
  * 1 MiB requests that re-followed the add-on redirects every time (LG C9:
@@ -299,7 +303,11 @@ struct DtsEngine {
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported;
 #ifdef NV_FEL_TEST
-  int fel_p7_control;
+  int fel_p7_mode;
+  FelShvc *fel_shvc;
+  FelShvcUnit fel_unit; /* Returned bytes stay live until the next read or seek. */
+  unsigned fel_inputs, fel_outputs, fel_outputs_with_residual;
+  int fel_eof, fel_reported_residual;
 #endif
   int neg_audio_logged;   /* encoder priming before 0 trimmed (once per media) */
   uint8_t *dv7_buffer;
@@ -2011,7 +2019,21 @@ static int match_rank(AVStream *st);
 static void match_stop(DtsEngine *e);
 static void dc_free(struct DonorEnv *d);
 static void pf_stop(DtsEngine *e);
+#ifdef NV_FEL_TEST
+static void reset_fel_shvc(DtsEngine *e) {
+  felshvc_free(e->fel_shvc);
+  free(e->fel_unit.data);
+  e->fel_shvc = NULL;
+  e->fel_unit = (FelShvcUnit){0};
+  e->fel_inputs = e->fel_outputs = e->fel_outputs_with_residual = 0;
+  e->fel_eof = 0;
+  e->fel_reported_residual = -1;
+}
+#endif
 static void close_media(DtsEngine *e) {
+#ifdef NV_FEL_TEST
+  reset_fel_shvc(e);
+#endif
 #ifdef NV_HTTP_BUFFER_DIAG
   uint64_t httpCloseBeg=clock_ns(CLOCK_MONOTONIC);
   http_session_diag(e,"media-close-start",0);
@@ -2236,7 +2258,9 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
 #ifdef NV_FEL_TEST
-void dts_engine_fel_p7_control(DtsEngine *e, int enabled) { if (e) e->fel_p7_control = !!enabled; }
+void dts_engine_fel_p7_mode(DtsEngine *e, int mode) {
+  if (e) e->fel_p7_mode = mode == NV_FEL_P81_SINGLE || mode == NV_FEL_SHVC ? mode : NV_FEL_P7_DUAL;
+}
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
 #ifdef NV_DV7_MAPPING_TEST
@@ -3163,7 +3187,15 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
       const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
         nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
-      if (fel_test && !e->fel_p7_control) {
+      if (fel_test && e->fel_p7_mode == NV_FEL_SHVC) {
+        if (vp->width != FELSHVC_WIDTH || vp->height != FELSHVC_HEIGHT)
+          return fail(e,"SHVC/FEL test requires a 3840x2160 P7 base layer",0);
+        e->info.dovi_shvc=1;
+        e->info.dovi_profile=8;
+        e->info.dovi_bl_compatibility_id=1;
+        printf("[fel-shvc] input=P7 BL+EL+RPU output=SHVC with P8.1 RPU; demux retains EL\n");
+        fflush(stdout);
+      } else if (fel_test && e->fel_p7_mode == NV_FEL_P7_DUAL) {
         printf("[fel-test] input=P7 output=P7; BL, EL and RPU passed through\n");
         fflush(stdout);
       } else
@@ -5601,9 +5633,131 @@ static size_t dv_strip_packet(const uint8_t *p,size_t n,uint8_t *out) {
   }
   return used;
 }
+#ifdef NV_FEL_TEST
+/* Match DTS Restore's decoder-generation test. On firmware where the decoder
+ * image is unreadable, use the version of Starfish's loaded GStreamer. */
+static int fel_shvc_layout(void) {
+  static const char *const paths[] = { "/lib/firmware/vdec.bin", "/usr/lib/firmware/vdec.bin" };
+  static const char marker[] = "vx_codec";
+  for (size_t i = 0; i < sizeof paths / sizeof *paths; ++i) {
+    FILE *file = fopen(paths[i], "rb");
+    if (!file) continue;
+    unsigned char bytes[16384];
+    size_t tail = 0, count, total = 0;
+    int found = 0;
+    while ((count = fread(bytes + tail, 1, sizeof bytes - tail, file))) {
+      total += count;
+      const size_t size = count + tail;
+      for (size_t j = 0; j + sizeof marker - 1 <= size; ++j) {
+        if (!memcmp(bytes + j, marker, sizeof marker - 1)) { found = 1; break; }
+      }
+      if (found) break;
+      tail = size < sizeof marker - 2 ? size : sizeof marker - 2;
+      memmove(bytes, bytes + size - tail, tail);
+    }
+    const int usable = found || (total && !ferror(file));
+    fclose(file);
+    if (usable) {
+      printf("[fel-shvc] decoder layout=%s source=firmware marker\n", found ? "vx_codec" : "legacy");
+      return found;
+    }
+  }
+  void *gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+  if (!gst) return -1;
+  void (*version)(unsigned *, unsigned *, unsigned *, unsigned *);
+  *(void **)(&version) = dlsym(gst, "gst_version");
+  unsigned major = 0, minor = 0, micro = 0, nano = 0;
+  if (version) version(&major, &minor, &micro, &nano);
+  dlclose(gst);
+  if (!major) return -1;
+  const int newer = major > 1 || minor > 24 || (minor == 24 && micro > 0);
+  printf("[fel-shvc] decoder layout=%s source=GStreamer %u.%u.%u\n",
+         newer ? "vx_codec" : "legacy", major, minor, micro);
+  return newer;
+}
+
+static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
+  if (!e->fel_shvc) {
+    if (eos) return fail(e,"No SHVC/FEL input before EOF",0);
+    const int layout = fel_shvc_layout();
+    if (layout < 0) return fail(e,"Could not identify LG SHVC decoder layout",0);
+    e->fel_shvc = felshvc_new(0);
+    if (!e->fel_shvc) return fail(e,"SHVC converter allocation",AVERROR(ENOMEM));
+    felshvc_set_buffers(e->fel_shvc,10);
+    felshvc_set_webos26(e->fel_shvc,layout);
+    if (e->info.fps_num > 0 && e->info.fps_den > 0)
+      felshvc_set_rate(e->fel_shvc,e->info.fps_num,e->info.fps_den);
+    printf("[fel-shvc] Annex B input fps=%d/%d buffers=10 video_stream=%d\n",
+           e->info.fps_num,e->info.fps_den,e->info.video_stream);
+  }
+  FelShvcResult result;
+  if (eos) {
+    e->fel_eof = 1;
+    result = felshvc_drain(e->fel_shvc);
+    printf("[fel-shvc] drain input=%u output=%u units_with_fel=%u status=%d\n",
+           e->fel_inputs,e->fel_outputs,e->fel_outputs_with_residual,result);
+  } else {
+    ++e->fel_inputs;
+    result = felshvc_push(e->fel_shvc,FELSHVC_BL,f->data,f->size,f->pts_ns);
+    if (e->fel_inputs <= 3 || (!e->fel_outputs && e->fel_inputs % 30 == 0))
+      printf("[fel-shvc] input AU=%u pts_ns=%lld bytes=%zu status=%d\n",
+             e->fel_inputs,(long long)f->pts_ns,f->size,result);
+  }
+  if (result != FELSHVC_OK) {
+    printf("[fel-shvc] converter error status=%d input=%u output=%u reason=%s\n",
+           result,e->fel_inputs,e->fel_outputs,felshvc_reason(e->fel_shvc));
+    fflush(stdout);
+    return fail(e,"SHVC/FEL conversion failed",0);
+  }
+  if (eos || e->fel_inputs <= 3) fflush(stdout);
+  return 0;
+}
+
+static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
+  if (!e->fel_shvc || !felshvc_pull(e->fel_shvc,&e->fel_unit)) {
+    if (!e->fel_outputs && (e->fel_eof || e->fel_inputs >= 120)) {
+      printf("[fel-shvc] no paired keyframe input=%u reason=%s\n",
+             e->fel_inputs,felshvc_reason(e->fel_shvc));
+      fflush(stdout);
+      return fail(e,"SHVC/FEL produced no units",0);
+    }
+    return 0;
+  }
+  const FelShvcUnit *u = &e->fel_unit;
+  if (u->pts < 0) return fail(e,"SHVC/FEL unit without presentation timestamp",0);
+  ++e->fel_outputs;
+  e->fel_outputs_with_residual += u->fel;
+  if (e->fel_outputs <= 5 || e->fel_outputs % 240 == 0 || e->fel_reported_residual != u->fel) {
+    printf("[fel-shvc] output AU=%u source_AUs=%u pts_ns=%lld bytes=%zu key=%d fel=%d total_fel=%u reason=%s\n",
+           e->fel_outputs,e->fel_inputs,(long long)u->pts,u->size,u->key,u->fel,
+           e->fel_outputs_with_residual,felshvc_reason(e->fel_shvc));
+    fflush(stdout);
+    e->fel_reported_residual = u->fel;
+  }
+  const int64_t duration = e->info.fps_num > 0 && e->info.fps_den > 0 ?
+    av_rescale(e->info.fps_den,INT64_C(1000000000),e->info.fps_num) : 0;
+  *f = (DtsFrame){ .kind=DTS_VIDEO, .stream_index=e->info.video_stream,
+    .data=u->data, .size=u->size, .pts_ns=u->pts, .dts_ns=u->pts, .duration_ns=duration };
+  return 1;
+}
+#endif
+
 int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   int result;
+#ifdef NV_FEL_TEST
+  const int shvc = e && e->info.dovi_shvc;
+  if (shvc) {
+    free(e->fel_unit.data);
+    e->fel_unit.data = NULL;
+  }
+#endif
   for (;;) {
+#ifdef NV_FEL_TEST
+    if (shvc && !cancelled(e)) {
+      result = fel_shvc_output(e,f);
+      if (result || e->fel_eof) break;
+    }
+#endif
     result=next_frame(e,f);
     /* The AC-3 encoder primes 256 samples, so audio converted from 0:00
      * starts at -5.3 ms, and the TV pipeline refuses any packet before 0
@@ -5632,6 +5786,12 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     }
     if(result==1 && (f->kind==DTS_AUDIO || f->kind==DTS_VIDEO))
       __atomic_store_n(&e->range_live,1,__ATOMIC_RELAXED);
+#ifdef NV_FEL_TEST
+    if (shvc && (result==0 || (result==1 && f->kind==DTS_VIDEO))) {
+      if (fel_shvc_input(e,f,result==0)<0) { result=-1; break; }
+      continue;
+    }
+#endif
     if(result!=1 || !e->dv7 || f->kind!=DTS_VIDEO) break;
     size_t size=0;
     if(f->size>INT_MAX-8192) return fail(e,"DV7 packet too large",0);
@@ -5721,6 +5881,13 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
       fflush(stdout);
     } }
   if(r<0) return fail(e,"Container seek",r);
+#ifdef NV_FEL_TEST
+  if (e->info.dovi_shvc) {
+    printf("[fel-shvc] seek target=%.3f resetting converter and SHVC preroll\n",seconds);
+    reset_fel_shvc(e);
+    fflush(stdout);
+  }
+#endif
 #ifdef NV_DTS_PICTURE_DIAG
   video_diag_reset(e);
 #endif
