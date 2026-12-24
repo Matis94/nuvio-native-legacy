@@ -90,7 +90,7 @@ void video_dv_guard_reiniciar(void) {
 
 static DtsPlayback *dtsSessao;
 #ifdef NV_FEL_TEST
-static char felHud[3][128];
+static char felHud[VIDEO_FEL_HUD_ROWS][128];
 #endif
 #ifdef NV_WEBOS_HLS_TEST
 static atomic_int hlsActive;
@@ -5356,10 +5356,10 @@ static void hlsBombear(void) {
 #endif
 
 #ifdef NV_FEL_TEST
-int video_fel_hud(char lines[3][128]) {
+int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]) {
   if (!felHud[0][0]) return 0;
   memcpy(lines, felHud, sizeof felHud);
-  return 3;
+  return VIDEO_FEL_HUD_ROWS;
 }
 #endif
 
@@ -5383,6 +5383,8 @@ static int logDtsStage(const char *event) {
     snprintf(felHud[1], sizeof felHud[1], "%.127s", detail);
   } else if (felHud[0][0] && (!strcmp(name, "fel-state") || !strcmp(name, "native-error"))) {
     snprintf(felHud[2], sizeof felHud[2], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-probe")) {
+    snprintf(felHud[3], sizeof felHud[3], "%.127s", detail);
   }
 #endif
   return 1;

@@ -135,9 +135,10 @@ double video_creditos(void);
 #ifdef NV_HTTP_BUFFER_DIAG
 #include <stddef.h>
 void video_buffer_test_text(char *, size_t);
-#if defined(NV_WEBOS) && defined(NV_FEL_TEST)
-int video_fel_hud(char lines[3][128]);
 #endif
+#ifdef NV_FEL_TEST
+#define VIDEO_FEL_HUD_ROWS 4
+int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]);
 #endif
 double video_buffer_fim(void); // ate onde o buffer cobre (s); 0 se desconhecido
 // Ha quanto tempo (ms) o pipeline esta parado esperando dados, do par de

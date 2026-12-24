@@ -123,13 +123,17 @@ void ramoverlay_desenhar(uint32_t now, int enabled) {
                memory.available_kib / 1024.0, memory.total_kib / 1024.0);
     else snprintf(line2, sizeof line2, "System available: unavailable");
   }
-  TxtLinha lines[6];
+#if defined(NV_WEBOS) && defined(NV_FEL_TEST)
+  TxtLinha lines[3 + VIDEO_FEL_HUD_ROWS];
+#else
+  TxtLinha lines[2];
+#endif
   int count = 2;
   lines[0] = txt_linha(TXT_G19M, line1, 240, 240, 240, 255);
   lines[1] = txt_linha(TXT_G19M, line2, 220, 220, 220, 255);
 #if defined(NV_WEBOS) && defined(NV_FEL_TEST)
   lines[count++] = txt_linha(TXT_G19M, performance, 220, 220, 220, 255);
-  char fel[3][128];
+  char fel[VIDEO_FEL_HUD_ROWS][128];
   int rows = video_fel_hud(fel);
   for (int i = 0; i < rows; ++i)
     if (fel[i][0]) lines[count++] = txt_linha(TXT_G19M, fel[i], 220, 220, 220, 255);

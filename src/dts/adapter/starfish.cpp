@@ -25,6 +25,9 @@ extern "C" {
 #include <sstream>
 #include <string>
 #include <vector>
+#ifdef NV_FEL_TEST
+#include "fel_decoder_probe.h"
+#endif
 using SF = StarfishMediaAPIs;
 using Callback = void (*)(int, int64_t, const char *, void *);
 struct Native {
@@ -108,10 +111,15 @@ struct Pipeline {
 #ifdef NV_FEL_TEST
   std::atomic<bool> fel_diagnose{false}, fel_frame_reported{false};
   uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
+  FelDecoderProbe fel_probe;
+  bool fel_probe_active = false;
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
+#ifdef NV_FEL_TEST
+    fel_probe.stop();
+#endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
     /* Pending pointer storage survives all native teardown calls. */
   }
@@ -136,6 +144,21 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
   p->event(p->user,j.c_str());
 }
 #ifdef NV_FEL_TEST
+/* Keep the process-wide observer within the P7 decoder's startup window. */
+static void fel_probe_progress(Pipeline *p, bool finish = false) {
+  if (!p->fel_probe_active) return;
+  if (finish || p->fel_frame_reported || p->fel_buffers >= 120) {
+    char detail[128];
+    p->fel_probe.describe(detail, sizeof detail);
+    stage(p, "fel-probe", detail);
+    p->fel_probe.stop();
+    p->fel_probe_active = false;
+  } else if (!p->fel_probe.watching()) {
+    p->fel_probe.start(false);
+    if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
+  }
+}
+
 /* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
  * HEVC layer ID and an interleaved Dolby EL NAL are distinct observations. */
 static void fel_feed_accepted(Pipeline *p) {
@@ -166,6 +189,7 @@ static void fel_feed_accepted(Pipeline *p) {
       (unsigned long long)p->fel_shvc);
     stage(p,"fel-feed",detail);
   }
+  if (p->fel_frame_reported || p->fel_buffers % 30 == 0) fel_probe_progress(p);
 }
 #endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
@@ -342,15 +366,23 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
       m->dovi_profile,subprofile,track_type,m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
+  if (fel_p7) {
+    p->fel_probe_active = true;
+    p->fel_probe.start(true);
+    const char *detail = p->fel_probe.watching();
+    stage(p, "fel-probe", detail ? detail : "SHVC probe: waiting for GStreamer");
+  }
 #endif
   if (!p->n.load(p->sf,j.str().c_str(),callback,p)) {
 #ifdef NV_FEL_TEST
     if (p->fel_diagnose) stage(p,"fel-state","Starfish Load refused");
+    fel_probe_progress(p, true);
 #endif
     p->error = "Starfish Load refused"; return 0;
   }
 #ifdef NV_FEL_TEST
   if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
+  fel_probe_progress(p);
 #endif
   p->error.clear(); p->loaded = true;
   refresh_media(p);
@@ -366,7 +398,13 @@ static int play(void *ctx) {
    * Once started, pause/resume controls keep their normal immediate ordering. */
   if (!p->started && (!p->audio_fed || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
-  if (!p->n.play(p->sf)) { p->error = "Starfish Play refused"; return 0; }
+  if (!p->n.play(p->sf)) {
+#ifdef NV_FEL_TEST
+    fel_probe_progress(p, true);
+#endif
+    p->error = "Starfish Play refused";
+    return 0;
+  }
   p->play_issued = true; p->pause_issued = false; p->started = true;
   char detail[48];snprintf(detail,sizeof detail,"count=%u",++p->play_count);
   stage(p,"native-play-accepted",detail);
@@ -378,6 +416,9 @@ static int feed(void *ctx,const DtsFrame *f) {
       (f->kind != DTS_VIDEO && f->kind != DTS_AUDIO) || f->pts_ns < 0) {
     p->error = "invalid packet or unavailable pipeline"; return -1;
   }
+#ifdef NV_FEL_TEST
+  if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
+#endif
   try { p->pending.assign(f->data,f->data+f->size); }
   catch (...) { p->error = "packet copy allocation failed"; return -1; }
 #ifdef NV_DTS_PICTURE_DIAG
@@ -466,6 +507,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   if (p->fel_diagnose)
     stage(p,"fel-state",result.find("Pending") == std::string::npos ?
           "Starfish Feed rejected" : "Starfish Feed Pending");
+  fel_probe_progress(p, true);
 #endif
   /* No published Pending completion/ownership contract: retain until native teardown. */
   p->poisoned = true; p->error = "unrecognized/asynchronous Feed result: " + result;
@@ -517,6 +559,9 @@ static int flush(void *ctx,double target) {
 static int eos(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned) return 0;
+#ifdef NV_FEL_TEST
+  fel_probe_progress(p, true);
+#endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
   if (!p->n.eos(p->sf)) { p->error = "Starfish pushEOS refused"; return 0; }
   return 1;
