@@ -70,6 +70,9 @@ void dts_engine_dv(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_plain_mp4(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { (void)e;(void)mode; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+#ifdef NV_FEL_TEST
+void dts_engine_fel_p7_control(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+#endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_mp4_test(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return 0; }
@@ -295,6 +298,9 @@ struct DtsEngine {
   AVAudioFifo *fifo;
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported;
+#ifdef NV_FEL_TEST
+  int fel_p7_control;
+#endif
   int neg_audio_logged;   /* encoder priming before 0 trimmed (once per media) */
   uint8_t *dv7_buffer;
   unsigned dv7_capacity;
@@ -2229,6 +2235,9 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 #endif
 }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
+#ifdef NV_FEL_TEST
+void dts_engine_fel_p7_control(DtsEngine *e, int enabled) { if (e) e->fel_p7_control = !!enabled; }
+#endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
 #ifdef NV_DV7_MAPPING_TEST
   if(e)e->preserve_p7_mapping=!!enabled;
@@ -3154,12 +3163,18 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
       const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
         nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
-      if (fel_test) {
+      if (fel_test && !e->fel_p7_control) {
         printf("[fel-test] input=P7 output=P7; BL, EL and RPU passed through\n");
         fflush(stdout);
       } else
 #endif
       {
+#ifdef NV_FEL_TEST
+        if (fel_test) {
+          e->preserve_p7_mapping = 0;
+          printf("[fel-test] input=P7 output=P8.1; RPU converted, EL discarded (control)\n");
+        }
+#endif
         e->dv7=1;
         e->info.dovi_profile=8; e->info.dovi_el_present=0;
         e->info.dovi_bl_compatibility_id=1;

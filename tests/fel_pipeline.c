@@ -12,7 +12,7 @@ typedef struct {
 static void event(void *user, const char *json) {
   FelEvents *events = user;
   if (strstr(json, "\"name\":\"fel-load\"")) {
-    assert(strstr(json, events->profile == 7 ? "P7/dual" : "P8/single"));
+    assert(strstr(json, events->profile == 7 ? "P7/dual" : "P8.1/single"));
     ++events->loads;
   }
   if (strstr(json, "\"name\":\"fel-feed\"")) {

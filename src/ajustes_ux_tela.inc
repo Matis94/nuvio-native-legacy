@@ -60,6 +60,9 @@ static const Item TELA[] = {
       OPC(AJ_DV_MKV),
 #ifdef NV_DV7_CONVERSION
       OPC(AJ_DV7),
+#if defined(NV_FEL_TEST) && defined(NV_WEBOS)
+      OPC(AJ_FEL_P7_MODE),
+#endif
 #if defined(NV_DV7_MAPPING_TEST) && defined(NV_WEBOS)
       OPC(AJ_DV7_MAPPING),
 #endif

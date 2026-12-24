@@ -99,7 +99,62 @@ static int drain(DtsEngine *e) {
   assert(video && audio && rpu==video);
   return video;
 }
+#ifdef NV_FEL_TEST
+static void test_fel_compare(const char *source) {
+  DtsEngine *e = mapping_engine_create();
+  dts_engine_dv(e,1);
+  dts_engine_allow_p7(e,1);
+  check(e,dts_engine_open(e,source,"",-1,0,0));
+  const DtsMediaInfo *m = dts_engine_info(e);
+  assert(m->dovi_profile == 7 && m->dovi_el_present && m->dovi_rpu_present &&
+         m->dovi_bl_present && m->dovi_bl_compatibility_id == 6);
+  int audio_stream = m->audio_stream;
+  assert(!strcmp(m->audio_codec,"eac3"));
+
+  DtsFrame f;
+  int r, video = 0, el = 0, rpu = 0;
+  while ((r = dts_engine_next(e,&f)) > 0) {
+    if (f.kind != DTS_VIDEO) continue;
+    ++video;
+    size_t pre, at = nv_dv7_start(f.data,f.size,0,&pre);
+    while (at < f.size) {
+      size_t begin = at + pre, next_pre;
+      size_t end = nv_dv7_start(f.data,f.size,begin,&next_pre);
+      assert(end - begin >= 2);
+      int type = (f.data[begin] >> 1) & 63;
+      if (type == 63) {
+        const uint8_t fixture_el[] = {0x7e, 1, 0xab, 0xcd};
+        assert(end - begin == sizeof fixture_el && !memcmp(f.data+begin,fixture_el,sizeof fixture_el));
+        ++el;
+      }
+      if (type == 62) ++rpu;
+      at = end;
+      pre = next_pre;
+    }
+  }
+  check(e,r);
+  assert(video == 20 && el == video && rpu == video);
+
+  dts_engine_fel_p7_control(e,1);
+  check(e,dts_engine_open(e,source,"",audio_stream,0,0));
+  check_dv(e);
+  m = dts_engine_info(e);
+  assert(m->audio_stream == audio_stream && !strcmp(m->audio_codec,"eac3"));
+  assert(drain(e) == video);
+  check(e,dts_engine_seek(e,.4));
+  assert(drain(e) > 0);
+  dts_engine_destroy(e);
+  puts("FEL A/B: same P7 MKV and audio; native EL retained in A, converted P8.1 RPU and no EL in B.");
+}
+#endif
 int main(int argc,char **argv) {
+#ifdef NV_FEL_TEST
+  if (getenv("NV_TEST_FEL_COMPARE")) {
+    assert(argc == 2);
+    test_fel_compare(argv[1]);
+    return 0;
+  }
+#endif
   const char *workers=getenv("NV_TEST_HTTP_WORKERS");
   if(workers)dts_engine_set_http_workers(atoi(workers));
   assert(argc==4);mapping_expected_load();

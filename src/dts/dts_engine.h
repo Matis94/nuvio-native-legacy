@@ -71,6 +71,10 @@ void dts_engine_plain_mp4(DtsEngine *, int enabled);
 void dts_engine_dv_audio(DtsEngine *, int mode);
 /* Explicit opt-in before open: P7 conversion and webOS recovery. Default off. */
 void dts_engine_allow_p7(DtsEngine *, int enabled);
+#ifdef NV_FEL_TEST
+/* Use the standard 8.1 conversion for the same P7 MKV test source. */
+void dts_engine_fel_p7_control(DtsEngine *, int enabled);
+#endif
 /* Snapshot before open; P7 RPU only, no extra video or HTTP buffers. */
 void dts_engine_p7_mapping(DtsEngine *, int enabled);
 /* Strict experimental dual-track P7 MP4 open; never enabled for MKV or native

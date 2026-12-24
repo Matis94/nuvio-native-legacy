@@ -723,6 +723,9 @@ int   ajustes_amigos_estilo(void); // 0 Feed, 1 Live, 2 Stories, 3 Presence, 4 P
 int   ajustes_social(void);              // 1 = friends/social features on (per profile, default on)
 int   ajustes_dv_mkv(void);              // 1 = Dolby Vision MKV through our demux (webOS, local, default off)
 int   ajustes_dv7(void);
+#ifdef NV_FEL_TEST
+int   ajustes_fel_p7_control(void);
+#endif
 int   ajustes_webos_hls(void);
 int   ajustes_webos_hls_ts(void);   // HLS test: this TV starts HLS in MPEG-TS (learned)
 void  ajustes_webos_hls_ts_lembrar(int ts);   // the player found which format starts

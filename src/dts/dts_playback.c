@@ -1387,6 +1387,10 @@ void dts_playback_next_resume_pct(double pct) {
 void dts_playback_next_seamless(int enabled) { seamlessNext=!!enabled; }
 void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mode : 0; }
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
+#ifdef NV_FEL_TEST
+static int felP7ControlNext;
+void dts_playback_next_fel_p7_control(int enabled) { felP7ControlNext = !!enabled; }
+#endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
 static int plainMp4Next;
@@ -1400,6 +1404,10 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   int dv_audio=dvAudioNext;dvAudioNext=0;
   int plain_mp4=plainMp4Next;plainMp4Next=0;
   int mp4_test=mp4Next;mp4Next=0;
+#ifdef NV_FEL_TEST
+  const int fel_control = felP7ControlNext;
+  felP7ControlNext = 0;
+#endif
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset=extOffsetNext, ext_only=extOnlyNext, ext_track=extTrackNext, ext_speed=extSpeedNext;
   int ext_follow=extFollowNext, ext_auto=extAutoNext;
@@ -1438,6 +1446,9 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   }
   p->allow_p7 = p7Next; p7Next = 0;
   dts_engine_allow_p7(p->engine, p->allow_p7);
+#ifdef NV_FEL_TEST
+  dts_engine_fel_p7_control(p->engine, p->allow_p7 && fel_control);
+#endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_engine_p7_mapping(p->engine,p->dv && p->allow_p7 && p7_mapping);
 #endif

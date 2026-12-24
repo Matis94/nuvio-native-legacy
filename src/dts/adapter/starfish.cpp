@@ -337,8 +337,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   p->fel_diagnose = dv;
   if (p->fel_diagnose) {
     char detail[128];
-    snprintf(detail, sizeof detail, "BUFFERSTREAM P%d/%s | BL=%d EL=%d RPU=%d",
-      m->dovi_profile,track_type,m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
+    const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
+    snprintf(detail, sizeof detail, "BUFFERSTREAM P%d%s/%s | BL=%d EL=%d RPU=%d",
+      m->dovi_profile,subprofile,track_type,m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
 #endif

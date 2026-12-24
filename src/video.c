@@ -4661,6 +4661,11 @@ static void dvVoltarEntrada(void) {
 // The file decides: single-layer profile 5/8, or P7 with the experimental
 // converter built in; and audio the path can feed (E-AC-3 and
 // AC-3 pass through, DTS is converted). Anything else stays with the TV player.
+#ifdef NV_FEL_TEST
+static int felTesteP7(void) {
+  return ajustes_dv7() && nv_fel_test_p7(dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu);
+}
+#endif
 static int dvPronto(void) {
   /* Keep native DV MP4 on the TV's URI player. Moving an already playing
    * P5/P8 file to the packet experiment could fail audio mapping and reload
@@ -4717,7 +4722,11 @@ static int dvPronto(void) {
 #ifdef NV_WEBOS_HLS_TEST
   // HLS can decode and convert TrueHD and other audio the packet path rejects.
   // Only where iniciarDts will actually take the HLS route.
-  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado) return 1;
+  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado
+#ifdef NV_FEL_TEST
+      && !felTesteP7()
+#endif
+      ) return 1;
 #endif
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
@@ -4986,8 +4995,20 @@ static int iniciarDts(int stream) {
     selected.channels = dvAudioCanais[mkvAudio];
     ordinal = mkvAudio; count = dvAudios; trocada = 1;
   }
+#ifdef NV_FEL_TEST
+  const int fel_test = dtsModoDv && !semDVForcado && felTesteP7();
+  const int fel_control = fel_test && ajustes_fel_p7_control();
+  if (fel_test) {
+    printf("[fel-test] mode=%s transport=BUFFERSTREAM\n", fel_control ? "8.1/single" : "7/dual");
+    fflush(stdout);
+  }
+#endif
 #ifdef NV_WEBOS_HLS_TEST
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain) {
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain
+#ifdef NV_FEL_TEST
+      && !fel_test
+#endif
+      ) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5012,14 +5033,7 @@ static int iniciarDts(int stream) {
       fflush(stdout);
       dts = 0;
     }
-    int fel_test = 0;
-#ifdef NV_FEL_TEST
-    fel_test = dv7 && nv_fel_test_p7(dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu);
-    if (fel_test) {
-      printf("[fel-test] P7 test uses Starfish BUFFERSTREAM\n"); fflush(stdout);
-    }
-#endif
-    if ((dv7 || dts) && !fel_test) {
+    if (dv7 || dts) {
       // A bare MKV probe has no selected native track yet. Keep the HLS
       // preference for AC-3 over a provisional first/TrueHD selection.
       int hlsOrdinal = dv7 && !nativeCount && requestedOrdinal < 0 ? -1 : ordinal;
@@ -5035,7 +5049,8 @@ static int iniciarDts(int stream) {
   dvFonteAberta = 0;
 #ifdef NV_FEL_TEST
   memset(felHud, 0, sizeof felHud);
-  if (dtsModoDv) snprintf(felHud[0], sizeof felHud[0], "FEL test: opening source");
+  if (dtsModoDv) snprintf(felHud[0], sizeof felHud[0], "FEL test: opening source%s",
+    fel_test ? (fel_control ? " (8.1/single)" : " (7/dual)") : "");
 #endif
   pararSessao();
 #ifdef NV_NATIVE_SEEK_TEST
@@ -5070,6 +5085,9 @@ static int iniciarDts(int stream) {
 #endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_playback_next_p7_mapping(ajustes_dv7_mapping());
+#endif
+#ifdef NV_FEL_TEST
+  dts_playback_next_fel_p7_control(fel_control);
 #endif
 #ifdef NV_MP4_BD_TEST
   dts_playback_next_p7(ajustes_dv7());

@@ -34,8 +34,8 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.3
-      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'FEL test' || 'stable build9' }}
-      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'fel-test' || 'stable-build9' }}
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'FEL A/B test' || 'stable build9' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'fel-ab-test' || 'stable-build9' }}
       NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && '-DNV_FEL_TEST' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -333,6 +333,14 @@ jobs:
         run: |
           NUVIO_DTS_HOST=1 CC=gcc bash tools/build-dts-ffmpeg.sh
           bash tests/webos_hls.sh
+      - name: Verify both FEL modes from the same P7 MKV
+        if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
+        timeout-minutes: 8
+        env:
+          RUSTUP_TOOLCHAIN: 1.88.0
+          NUVIO_DTS_ROOT: /tmp/nuvio-webos-hls-ffmpeg
+          NV_TEST_FEL_COMPARE: '1'
+        run: bash tests/dv7_engine.sh
       - name: DV7 conversion regressions
         if: steps.tests.outputs.full == 'true'
         env:

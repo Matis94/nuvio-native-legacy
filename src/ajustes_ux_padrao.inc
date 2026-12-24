@@ -395,3 +395,4 @@
   1, // HDR subtitle dimming: Off (V_LIGA)
   1, // TV series season and episode correction: Off (V_LIGA)
   1, // Anime season and episode correction: Off (V_LIGA)
+  0, // Starfish FEL test mode: 7/dual

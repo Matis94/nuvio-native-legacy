@@ -33,6 +33,9 @@ int dts_playback_enabled(void);
 void dts_playback_next_dv(int enabled);
 /* Main thread: snapshot the P7/recovery opt-in for the next session. */
 void dts_playback_next_p7(int enabled);
+#ifdef NV_FEL_TEST
+void dts_playback_next_fel_p7_control(int enabled);
+#endif
 #ifdef NV_DV7_MAPPING_TEST
 void dts_playback_next_p7_mapping(int enabled);
 #endif

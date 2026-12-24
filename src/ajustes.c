@@ -790,6 +790,7 @@ typedef enum {
   AJ_LEG_HDR_DIM,
   AJ_EP_CORRECTION, // existing local key, now TV series only
   AJ_EP_CORRECTION_ANIME, // independent, local, opt-in; append-only
+  AJ_FEL_P7_MODE, // device-local, FEL test builds only
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -831,6 +832,7 @@ static const char *V_EXT_AUDIO_MODO[] = { "Whole file", "Audio only" };
 static const char *V_EXT_AUDIO_BUFOR[] = { "8 MB", "16 MB", "32 MB" };   // the engine's 8-32 MiB ring
 static const char *V_BUFFER_CONVERSION_CONNECTIONS[] = { "Standard (1)", "Parallel - 2", "Parallel - 3", "Parallel - 4" };
 static const char *V_DV_AUDIO_FIXO[] = { "Original audio", "AAC stereo", "Dolby Digital 5.1" };
+static const char *V_FEL_P7_MODE[] = { "7/dual", "8.1/single" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
@@ -2006,6 +2008,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Escurecer legendas em HDR", V_LIGA, 2),
   ESC("Correção de temporadas e episódios (séries)", V_LIGA, 2),
   ESC("Correção de temporadas e episódios (anime)", V_LIGA, 2),
+  ESC("Starfish FEL test mode", V_FEL_P7_MODE, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2381,6 +2384,7 @@ static const char *CHAVE[] = {
   "legHdrLocal",
   "episodeCorrectionLocal", // preserve existing TV series preference
   "episodeCorrectionAnimeLocal",
+  "starfishFelP7ModeLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4181,6 +4185,9 @@ int ajustes_dts_tpk_modo(void) {
 }
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
+#ifdef NV_FEL_TEST
+int ajustes_fel_p7_control(void) { return valor[AJ_FEL_P7_MODE] == 1; }
+#endif
 // HLS on: the player picks fMP4 or MPEG-TS by itself (see video.c).
 int ajustes_webos_hls(void) { return lig(AJ_WEBOS_HLS_MODE); }
 // ONE HLS SWITCH (owner 21/11): no MPEG-TS row any more; this keeps the
@@ -6541,6 +6548,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_JF_LIGADO:
     case AJ_AVANCADAS:      /* so a vista desta TV */
     case AJ_POSTER_PROV:    /* servico e rede desta casa: nao segue a conta */
+    case AJ_FEL_P7_MODE:
     case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: /* device-local metadata safety options */
     case AJ_DET_SO_CINEMETA: /* o web nao tem esta escolha */
     case AJ_ITENS_FILEIRA:  /* memoria desta TV: 1 GB aguenta menos */
@@ -6670,6 +6678,7 @@ static int soNaTv(int op) {
     case AJ_INTERFACE_MODO: case AJ_MIC_BUSCA: case AJ_TECLADO_ANDROID:
     case AJ_TUNNELING: case AJ_QUADROS_TAXA: case AJ_HDR_INTERFACE: case AJ_HDR_UI: case AJ_LEG_SYNC_AUTO:
     case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_VIDRO_QUALIDADE:
+    case AJ_FEL_P7_MODE:
     case AJ_EP_CORRECTION: case AJ_EP_CORRECTION_ANIME: case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA:
     case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_PRAZO:
     case AJ_ADDONS_PRINCIPAL:
@@ -7272,6 +7281,9 @@ static int foraDestaPlataforma(int op) {
 #endif
 #if !defined(NV_DV7_MAPPING_TEST) || !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION)
   if(op==AJ_DV7_MAPPING)return 1;
+#endif
+#if !defined(NV_FEL_TEST) || !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION)
+  if (op == AJ_FEL_P7_MODE) return 1;
 #endif
   if(op==AJ_MP4_BD_TEST)return 1;   // part of "Dolby Vision P7 to P8.1" (owner 27/11)
 
@@ -8637,12 +8649,13 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_WEBOS_HLS_MODE: return "Use HLS fMP4 or MPEG-TS for the DTS and Dolby Vision P7 conversions. HLS outputs Dolby Digital (AC-3). Can help on some devices. Use only if you have issues. Reopen the video to apply.";
 #if defined(NV_WEBOS) && defined(NV_FEL_TEST)
-    case AJ_DV7: return "Tests P7 dual-layer MKV through Starfish. Open the RAM overlay with the green button to see diagnostics. Reopen the video to apply.";
+    case AJ_DV7: return "Tests P7 MKV through Starfish. Choose the Starfish FEL test mode and reopen the video to apply.";
 #else
     case AJ_DV7: return "Converte MKV e MP4 Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
 #endif
     case AJ_DV_AUDIO_FIXO: return "Original audio may reload video when switching formats. AAC stereo / Dolby Digital 5.1 converts supported tracks for smoother switching. Conversion does not preserve lossless audio or Atmos/DTS:X metadata. Reopen the video to apply.";
     case AJ_MP4_BD_TEST: return "Helps play compatible Dolby Vision MP4 files that fail to open normally. Off by default. Reopen the video to apply.";
+    case AJ_FEL_P7_MODE: return "For the same Profile 7 MKV, 7/dual keeps both layers and 8.1/single converts the RPU and discards EL. Both use BUFFERSTREAM. Reopen the video to apply.";
     case AJ_DV7_MAPPING: return "Test P7 to P8.1 conversion with luma/chroma mapping preserved. May alter colors or brightness; does not restore FEL. Off uses standard conversion. Reopen the video to apply.";
     case AJ_CW_RETIDO_TAMBEM: return "Quando o título está na ilha ou em Retomar agora, mostra também na fileira Continuar assistindo.";
     case AJ_EP_TAMANHO: return "Pequeno, Médio (padrão) ou Grande. Só vale no layout Moderno, na página de séries. Vale só nesta TV.";
