@@ -1342,8 +1342,11 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   char v[900];
   memset(d, 0, sizeof *d);
   if (!js_texto(ini, fim, "name", d->titulo, sizeof d->titulo)) return 0;
-  // O poster e o unico obrigatorio: sem ele o card fica um retangulo cinza.
-  //
+  // Preserve the catalog identity used for streams and saved progress (#524).
+  // Provider mappings (including nested imdb_id fields) are not that identity.
+  if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
+    js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
+
   // ARTE DA RAIZ DO ITEM (#200). O AIOMetadata manda, no meta que sai do cache
   // dele, `_providerArt: {poster, background, logo}` (a arte do TMDB no idioma
   // configurado) ANTES do `poster` da raiz — que e o ja trocado pela URL de
@@ -1354,7 +1357,10 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   //
   // Poster comprido demais ate para NV_ARTE_URL_MAX (#361): o titulo fica, sem cartaz
   // e com a linha no registro — sumir da fileira seria o defeito calado.
-  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo))
+  // Arquivos avulsos (por exemplo, StremThru Store WebDL) podem ter apenas
+  // nome e ID. O card de um item identificado no catálogo "other" usa o título.
+  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo) &&
+      (strcmp(tipo, "other") || !d->imdb[0]))
     return 0;
   urlArteInteira(ini, fim, "background", 0, d->backdrop, sizeof d->backdrop, d->titulo);
   snprintf(d->backdropCatalogo, sizeof d->backdropCatalogo, "%s", d->backdrop);
@@ -1406,10 +1412,6 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   if (d->backdropTmdb[0] && strstr(d->backdropTmdb, "image.tmdb.org/t/p/"))
     snprintf(d->backdropTmdb, sizeof d->backdropTmdb, "%s", d->backdrop);
 
-  // Preserve the catalog identity used for streams and saved progress (#524).
-  // Provider mappings (including nested imdb_id fields) are not that identity.
-  if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
-    js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
   snprintf(d->tipo, sizeof d->tipo, "%s", tipo);
   // O TIPO DO PROPRIO ITEM VENCE O DO CATALOGO. Catalogo de anime do
   // AIOMetadata declara `type: "anime"` (simkl.trending.anime, mal.*), e o app

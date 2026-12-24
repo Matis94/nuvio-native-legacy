@@ -61,6 +61,20 @@ int main(void) {
     assert(!strcmp(d.poster, "https://p/aninhado.jpg")); }
   puts("ok  sem poster na raiz: usa o aninhado, como antes");
 
+  // O StremThru Store lista arquivos WebDL sem cartaz e com ID próprio.
+  { const char *js =
+      "{\"id\":\"st:store:tb-webdl:123\",\"type\":\"other\","
+      "\"name\":\"FEL-YES-NO-P7-FEL-AC3.mkv\",\"posterShape\":\"poster\"}";
+    assert(deMeta(js, js + strlen(js), "other", &d));
+    assert(!strcmp(d.imdb, "st:store:tb-webdl:123"));
+    assert(!strcmp(d.tipo, "other"));
+    assert(!strcmp(d.titulo, "FEL-YES-NO-P7-FEL-AC3.mkv"));
+    assert(!d.poster[0]);
+    assert(!deMeta(js, js + strlen(js), "movie", &d)); }
+  { const char *js = "{\"name\":\"Item sem ID nem cartaz\"}";
+    assert(!deMeta(js, js + strlen(js), "other", &d)); }
+  puts("ok  WebDL sem cartaz: preserva o ID e o tipo do item");
+
   // 4) A ficha (/meta) passa pelo mesmo deMeta com o ponteiro em "meta":{...}.
   { const char *js =
       "{\"meta\":{\"id\":\"tt0903747\",\"name\":\"BB\","
