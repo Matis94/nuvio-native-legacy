@@ -23,6 +23,7 @@ static atomic_int jam_native, native_full, seek_failure;
 static atomic_int timestamp_fault, timestamp_fail_open, timestamp_block_open, timestamp_open_entered;
 static int last_dv, audio_reconfigs, audio_fail_once, missing_dv;
 static int truehd_fixture, hidden_dts_fixture, late_dv_fixture;
+static int untagged_ac3_fixture;
 static atomic_int prime_block, prime_entered, prime_release;
 static int prime_serial;
 static int seamless_fixture, flush_refuse, audio_format_change, stale_clock;
@@ -156,6 +157,13 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[1].codec,"aac");strcpy(e->info.tracks[1].language,"en");
  e->info.tracks[2]=(DtsTrack){.stream_index=4,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"pt");
  e->info.tracks[3]=(DtsTrack){.stream_index=9,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[3].codec,"dts");strcpy(e->info.tracks[3].language,"ja");
+ if(untagged_ac3_fixture) {
+  e->info.n_tracks=2;
+  e->info.audio_stream=1;
+  strcpy(e->info.audio_codec,"ac3");
+  strcpy(e->info.tracks[1].codec,"ac3");
+  e->info.tracks[1].language[0]=0;
+ }
  if(hidden_dts_fixture) {
   for(int i=2;i<4;i++) {strcpy(e->info.tracks[i].language,"en");e->info.tracks[i].channels=6;}
  }
@@ -437,6 +445,22 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+ if(!strcmp(argv[1],"dv-untagged-ac3")) {
+  untagged_ac3_fixture=1;
+  DtsTrack selected={.kind=DTS_AUDIO,.channels=2};
+  strcpy(selected.codec,"A_AC3");
+  strcpy(selected.language,"und");
+  dts_playback_next_dv(1);
+  p=start(0,-1,&selected,0,1);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==1 && count(&loads)==1);
+  dts_playback_close(p);
+  strcpy(selected.language,"eng");
+  dts_playback_next_dv(1);
+  p=start(0,-1,&selected,0,1);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify") && count(&loads)==1);
+  dts_playback_close(p);
+  puts("PASS missing FFmpeg language matches MKV und, while an explicit language still requires a match");return 0;
+ }
  if(!strcmp(argv[1],"hidden-dts-first") || !strcmp(argv[1],"hidden-dts-second") ||
     !strcmp(argv[1],"hidden-dts-dv")) {
   hidden_dts_fixture=1;int second=!strcmp(argv[1],"hidden-dts-second");

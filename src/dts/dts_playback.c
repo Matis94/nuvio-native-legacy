@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define DTS_EVENTS 32
@@ -231,9 +232,12 @@ static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   // FFmpeg calls every DTS profile "dts"; keep DTS-HD/DTS:X in that family.
   if (!strncmp(selected_codec, "DTS", 3)) selected_codec = "DTS";
   if (!strncmp(track_codec, "DTS", 3)) track_codec = "DTS";
+  // The MKV header reader reports "und" where FFmpeg may omit the tag.
+  int same_language = !p->selected.language[0] || ling_casa(t->language, p->selected.language) ||
+                      (!t->language[0] && !strcasecmp(p->selected.language, "und"));
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
       (!p->selected.codec[0] || (selected_codec[0] && !strcmp(selected_codec, track_codec))) &&
-      (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
+      same_language &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
 static double clockSeconds(clockid_t clock);
