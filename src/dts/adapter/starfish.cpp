@@ -148,7 +148,8 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
 /* Observe only the selected FEL session's decoder startup. */
 static void fel_probe_progress(Pipeline *p, bool finish = false) {
   if (!p->fel_probe_active) return;
-  if (finish || p->fel_frame_reported || p->fel_buffers >= 120) {
+  const bool diagnostic_window_done = !p->shvc_enabled && p->fel_buffers >= 120;
+  if (finish || p->fel_frame_reported || diagnostic_window_done) {
     char detail[128];
     p->fel_probe.describe(detail, sizeof detail);
     stage(p, "fel-probe", detail);
@@ -160,10 +161,6 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
         p->error = "SHVC/FEL decoder layer configuration was not confirmed before the first frame";
         p->poisoned = true;
       }
-    } else if (p->shvc_enabled && p->fel_buffers >= 120) {
-      stage(p, "fel-probe", "SHVC failed: no first frame after 120 accepted AUs");
-      p->error = "SHVC/FEL decoder produced no frame after 120 units";
-      p->poisoned = true;
     }
     p->fel_probe.stop();
     p->fel_probe_active = false;
@@ -193,6 +190,12 @@ static void fel_feed_accepted(Pipeline *p) {
     at = nv_dv7_start(data,size,nal+2,&prefix);
   }
   ++p->fel_buffers;
+  if (p->shvc_enabled && !p->fel_frame_reported && p->fel_buffers % 120 == 0) {
+    char detail[112];
+    snprintf(detail,sizeof detail,"SHVC preroll: %llu accepted AUs | decoder configured: %s",
+             (unsigned long long)p->fel_buffers,p->fel_probe.decoder_configured() ? "yes" : "pending");
+    stage(p,"fel-probe",detail);
+  }
   if (p->fel_buffers == 1 || p->fel_buffers % 120 == 0 ||
       (p->shvc_enabled && p->fel_buffers <= 5) ||
       (!had_base && p->fel_base) || (!had_el && p->fel_el) ||
@@ -320,6 +323,10 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     valid_dv = v && !strcmp(v, "H265") && m->dovi_profile == 8 &&
       m->dovi_bl_compatibility_id == 1 && m->dovi_bl_present &&
       m->dovi_el_present && m->dovi_rpu_present;
+    if (!valid_dv) {
+      p->error = "SHVC/FEL requires HEVC with P8.1 RPU and both picture layers";
+      return 0;
+    }
   }
 #endif
   /* AC-3 (DTS converted to 5.1, or passed through on the Dolby Vision path)
@@ -606,7 +613,8 @@ static int eos(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned) return 0;
 #ifdef NV_FEL_TEST
-  fel_probe_progress(p, true);
+  /* The decoder can expose its first frame on drain for a short clip. */
+  fel_probe_progress(p, !p->shvc_enabled);
   if (p->poisoned) return 0;
 #endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
