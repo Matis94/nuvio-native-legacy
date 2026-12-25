@@ -22,7 +22,32 @@ struct FelTraceDigest {
 
 struct FelTracePayload {
   FelTraceDigest layer[2], rpu, ordered;
+  FelTraceDigest sets[2][3]; // [HEVC layer][VPS, SPS, PPS]
+  FelTraceDigest all;       // Parameter sets, VCL, and RPU in their original order.
   unsigned other_vcl = 0;
+
+  void add(unsigned type, unsigned layer_id, uint64_t hash) {
+    all.add(hash);
+    if (type >= 32 && type <= 34) {
+      if (layer_id < 2) sets[layer_id][type - 32].add(hash);
+      return;
+    }
+    (type == 62 ? rpu : layer[layer_id]).add(hash);
+    ordered.add(hash);
+  }
+
+  void log_sets(const char *side, unsigned id, unsigned seq) const {
+    // At most six lines per packet, only when it carries parameter sets.
+    static const char *names[] = {"VPS", "SPS", "PPS"};
+    for (unsigned l = 0; l < 2; ++l) {
+      for (unsigned kind = 0; kind < 3; ++kind) {
+        const auto &set = sets[l][kind];
+        if (set.nals)
+          std::printf("[fel-sets] id=%u side=%s seq=%u %s layer=%u nals=%u hash=%016llx\n",
+                      id, side, seq, names[kind], l, set.nals, (unsigned long long)set.hash);
+      }
+    }
+  }
 };
 
 struct FelTracePacket {
@@ -72,15 +97,14 @@ static inline FelTracePacket fel_trace_inspect(const uint8_t *data, size_t size,
       ++result.packet.other_vcl;
       ++result.cumulative.other_vcl;
     }
-    if ((vcl && layer < 2) || type == 62) {
+    const bool parameter_set = type >= 32 && type <= 34;
+    if ((vcl && layer < 2) || type == 62 || parameter_set) {
       while (end > start + 2 && !data[end - 1]) --end;
       uint64_t hash = UINT64_C(14695981039346656037);
       for (size_t i = start; i < end; ++i)
         hash = (hash ^ data[i]) * UINT64_C(1099511628211);
-      (vcl ? result.packet.layer[layer] : result.packet.rpu).add(hash);
-      (vcl ? result.cumulative.layer[layer] : result.cumulative.rpu).add(hash);
-      result.packet.ordered.add(hash);
-      result.cumulative.ordered.add(hash);
+      result.packet.add(type, layer, hash);
+      result.cumulative.add(type, layer, hash);
     }
   }
   result.valid = true;
@@ -105,22 +129,24 @@ struct FelTraceWindow {
     const auto &p = sample.packet;
     std::printf("[fel-trace] id=%u side=%s seq=%u pts_ns=%llu bytes=%zu role=%s flags=%x "
                 "v0=%u/%016llx v1=%u/%016llx rpu62=%u/%016llx other=%u order=%016llx "
-                "running=%u/%016llx\n",
+                "running=%u/%016llx full_running=%u/%016llx\n",
                 id, side, buffers, (unsigned long long)pts, size, role, flags,
                 p.layer[0].nals, (unsigned long long)p.layer[0].hash,
                 p.layer[1].nals, (unsigned long long)p.layer[1].hash,
                 p.rpu.nals, (unsigned long long)p.rpu.hash, p.other_vcl,
-                (unsigned long long)p.ordered.hash, total.ordered.nals, (unsigned long long)total.ordered.hash);
+                (unsigned long long)p.ordered.hash, total.ordered.nals, (unsigned long long)total.ordered.hash,
+                total.all.nals, (unsigned long long)total.all.hash);
+    p.log_sets(side, id, buffers);
   }
 
   void summary(const char *side, unsigned id) const {
     std::printf("[fel-trace] id=%u side=%s summary buffers=%u invalid=%u v0=%u/%016llx "
-                "v1=%u/%016llx rpu62=%u/%016llx other=%u order=%016llx\n",
+                "v1=%u/%016llx rpu62=%u/%016llx other=%u order=%016llx full=%u/%016llx\n",
                 id, side, buffers, invalid,
                 total.layer[0].nals, (unsigned long long)total.layer[0].hash,
                 total.layer[1].nals, (unsigned long long)total.layer[1].hash,
                 total.rpu.nals, (unsigned long long)total.rpu.hash, total.other_vcl,
-                (unsigned long long)total.ordered.hash);
+                (unsigned long long)total.ordered.hash, total.all.nals, (unsigned long long)total.all.hash);
     std::fflush(stdout);
   }
 };

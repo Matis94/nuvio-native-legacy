@@ -112,9 +112,16 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
   gst_segment_init(&segment,GST_FORMAT_TIME);
   assert(gst_pad_push_event(src,gst_event_new_segment(&segment)));
 
-  const std::vector<uint8_t> annexb = {0,0,0,1,2,1,17, 0,0,1,2,9,23, 0,0,0,1,124,1,31};
-  const std::vector<uint8_t> layer0 = {0,0,0,3,2,1,17};
-  const std::vector<uint8_t> layer1_rpu = {0,0,0,3,2,9,23, 0,0,0,3,124,1,31};
+  const std::vector<uint8_t> annexb = {
+    0,0,0,1,64,1,11, 0,0,1,66,1,12, 0,0,0,1,68,1,13, 0,0,0,1,2,1,17,
+    0,0,0,1,66,9,36, 0,0,1,68,9,37, 0,0,1,2,9,23, 0,0,0,1,124,1,31,
+  };
+  const std::vector<uint8_t> layer0 = {
+    0,0,0,3,64,1,11, 0,0,0,3,66,1,12, 0,0,0,3,68,1,13, 0,0,0,3,2,1,17,
+  };
+  const std::vector<uint8_t> layer1_rpu = {
+    0,0,0,3,66,9,36, 0,0,0,3,68,9,37, 0,0,0,3,2,9,23, 0,0,0,3,124,1,31,
+  };
   const auto expected = fel_trace_inspect(annexb.data(),annexb.size(),0,{});
   assert(expected.valid && expected.packet.layer[0].nals == 1 &&
          expected.packet.layer[1].nals == 1 && expected.packet.rpu.nals == 1);
@@ -133,6 +140,22 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
   assert(seen.window.total.layer[0].hash == expected.cumulative.layer[0].hash);
   assert(seen.window.total.layer[1].hash == expected.cumulative.layer[1].hash);
   assert(seen.window.total.rpu.hash == expected.cumulative.rpu.hash);
+  assert(seen.window.total.all.nals == 8 && seen.window.total.all.hash == expected.cumulative.all.hash);
+  for (unsigned layer = 0; layer < 2; ++layer) {
+    for (unsigned type = 0; type < 3; ++type) {
+      const auto &set = seen.window.total.sets[layer][type];
+      assert(set.nals == (layer == 1 && type == 0 ? 0u : 1u));
+      assert(set.hash == expected.cumulative.sets[layer][type].hash);
+    }
+  }
+  // An altered layer-1 PPS must be visible even when the picture and RPU hashes agree.
+  auto changed = layer1_rpu;
+  changed[13] ^= 1;
+  const auto base = fel_trace_inspect(layer0.data(),layer0.size(),4,{});
+  const auto edited = fel_trace_inspect(changed.data(),changed.size(),4,base.cumulative);
+  assert(edited.valid && edited.cumulative.ordered.hash == expected.cumulative.ordered.hash);
+  assert(edited.cumulative.sets[1][2].hash != expected.cumulative.sets[1][2].hash);
+  assert(edited.cumulative.all.hash != expected.cumulative.all.hash);
   if (prefixed) {
     // The following genuine buffer may repeat earlier bytes and PTS.
     // The list replay tracking must still count it as a new buffer.
@@ -156,6 +179,7 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
     const auto scene = probe.sink_samples();
     assert(!std::strcmp(scene.status,"aligned") && scene.window.buffers == 2);
     assert(scene.window.total.ordered.hash == expected.cumulative.ordered.hash);
+    assert(scene.window.total.all.hash == expected.cumulative.all.hash);
   }
 
   probe.stop();
