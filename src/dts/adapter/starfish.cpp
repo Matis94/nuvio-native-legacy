@@ -120,7 +120,7 @@ struct Pipeline {
   FelTracePacket fel_trace_pending;
   bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
   bool fel_probe_checked = false;
-  bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
+  bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false, shvc_whole_au = false;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
 #endif
   std::vector<unsigned char> pending;
@@ -129,9 +129,12 @@ struct Pipeline {
 #ifdef NV_FEL_TEST
     if (fel_trace_id && fel_trace_feed.buffers < fel_trace_limit)
       fel_trace_feed.summary("feed", fel_trace_id);
-    fel_probe.stop();
+    if (!shvc_whole_au) fel_probe.stop();
 #endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
+#ifdef NV_FEL_TEST
+    if (shvc_whole_au) fel_probe.stop();
+#endif
     /* Pending pointer storage survives all native teardown calls. */
   }
 };
@@ -188,6 +191,19 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
   }
 }
 
+static bool fel_whole_au_ok(Pipeline *p) {
+  if (!p->shvc_whole_au) return true;
+  const auto *bridge = p->fel_probe.au_bridge();
+  const char *why = bridge ? bridge->error() : "whole-AU decoder probe unavailable";
+  if (!why) return true;
+  char detail[128];
+  std::snprintf(detail, sizeof detail, "SHVC/FEL B invalid | %s", why);
+  stage(p, "fel-trace", detail);
+  p->error = detail;
+  p->poisoned = true;
+  return false;
+}
+
 static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
   auto &feed = p->fel_trace_feed;
   if (p->fel_trace_ready) {
@@ -201,8 +217,9 @@ static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
 
   const auto sink = p->fel_probe.sink_samples();
   char detail[128];
-  std::snprintf(detail,sizeof detail,"Trace #%u | Feed %u | decoder %u (%s) | V0=%u V1=%u RPU=%u%s",
-                p->fel_trace_id, feed.buffers, sink.window.buffers, sink.status,
+  std::snprintf(detail,sizeof detail,"Trace #%u | Feed %u | %s %u (%s) | V0=%u V1=%u RPU=%u%s",
+                p->fel_trace_id, feed.buffers, p->shvc_whole_au ? "decoder whole AU" : "decoder",
+                sink.window.buffers, sink.status,
                 sink.window.total.layer[0].nals, sink.window.total.layer[1].nals,
                 sink.window.total.rpu.nals, sink.window.invalid ? " | unreadable" : "");
   stage(p,"fel-trace",detail);
@@ -370,6 +387,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
 #ifdef NV_FEL_TEST
+  p->shvc_whole_au = p->shvc_enabled && m->dovi_shvc == DTS_SHVC_WHOLE_AU;
   const bool fel_p7 = v && !strcmp(v, "H265") &&
     nv_fel_test_p7(m->dovi_profile, m->dovi_el_present, m->dovi_bl_present, m->dovi_rpu_present);
   if (fel_p7) { valid_dv = true; track_type = "dual"; }
@@ -446,7 +464,8 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
     const char *shvc_label = m->dovi_shvc == DTS_SHVC_LEGACY ? "SHVC/FEL legacy " :
-                             p->shvc_enabled ? "SHVC/FEL auto " : "";
+                             p->shvc_whole_au ? "SHVC/FEL B whole AU " :
+                             p->shvc_enabled ? "SHVC/FEL A Starfish " : "";
     snprintf(detail, sizeof detail, "BUFFERSTREAM %sP%d%s/%s | BL=%d EL=%d RPU=%d",
       shvc_label, m->dovi_profile,subprofile,track_type,
       m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
@@ -454,17 +473,19 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   }
   if (p->shvc_enabled) {
     p->fel_trace_id = next_fel_trace_id();
-    std::printf("[fel-trace] id=%u begin kind=load target_ns=%lld limit=%u\n",
-                p->fel_trace_id, (long long)target_ns(target), fel_trace_limit);
+    std::printf("[fel-trace] id=%u begin kind=load mode=%s target_ns=%lld limit=%u\n",
+                p->fel_trace_id, p->shvc_whole_au ? "B" : m->dovi_shvc == DTS_SHVC_LEGACY ? "legacy" : "A",
+                (long long)target_ns(target), fel_trace_limit);
     std::fflush(stdout);
   }
   if (fel_p7 || p->shvc_enabled) {
     p->fel_probe_active = true;
-    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id);
+    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id, p->shvc_whole_au);
     const char *detail = p->fel_probe.watching();
     if (p->shvc_enabled && !detail) {
       fel_probe_progress(p, true);
-      p->error = "SHVC/FEL could not install the decoder observer before Starfish Load";
+      p->error = p->shvc_whole_au ? "SHVC/FEL B could not install the whole-AU observer before Load" :
+                 "SHVC/FEL could not install the decoder observer before Starfish Load";
       return 0;
     }
     stage(p, "fel-probe", detail ? detail : "SHVC probe: waiting for GStreamer");
@@ -482,7 +503,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #ifdef NV_FEL_TEST
   if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
-  if (p->poisoned) return 0;
+  if (p->poisoned || !fel_whole_au_ok(p)) return 0;
 #endif
   refresh_media(p);
   stage(p,"native-load-accepted");
@@ -533,7 +554,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
 #ifdef NV_FEL_TEST
   if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
-  if (p->poisoned) return -1;
+  if (p->poisoned || !fel_whole_au_ok(p)) return -1;
 #endif
   try { p->pending.assign(f->data,f->data+f->size); }
   catch (...) { p->error = "packet copy allocation failed"; return -1; }
@@ -590,6 +611,16 @@ static int feed(void *ctx,const DtsFrame *f) {
       }
     }
   }
+  uint64_t whole_id = 0;
+  auto *bridge = p->fel_probe.au_bridge();
+  if (bridge && f->kind == DTS_VIDEO) {
+    whole_id = bridge->enqueue(p->pending.data(), p->pending.size(), f->pts_ns,
+        f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX, f->flags & DTS_FRAME_SHVC_KEY);
+    if (!whole_id) {
+      fel_whole_au_ok(p);
+      return -1;
+    }
+  }
 #endif
   const std::string result = p->n.feed(p->sf,j);
 #ifdef NV_DTS_PICTURE_DIAG
@@ -604,6 +635,8 @@ static int feed(void *ctx,const DtsFrame *f) {
   if (result.find("Pending") == std::string::npos && result.find("BufferFull") != std::string::npos) {
     p->pending.clear();
 #ifdef NV_FEL_TEST
+    if (whole_id) bridge->cancel(whole_id);
+    if (!fel_whole_au_ok(p)) return -1;
     if (p->shvc_enabled && f->kind == DTS_VIDEO && !p->shvc_display_aus)
       p->shvc_preroll_full = true;
 #endif
@@ -629,6 +662,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
 #ifdef NV_FEL_TEST
     if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p, f);
+    if (!fel_whole_au_ok(p)) return -1;
 #endif
     p->pending.clear();
     if (p->poisoned) return -1;
@@ -710,7 +744,7 @@ static int eos(void *ctx) {
 #ifdef NV_FEL_TEST
   /* The decoder can expose its first frame on drain for a short clip. */
   fel_probe_progress(p, !p->shvc_enabled);
-  if (p->poisoned) return 0;
+  if (p->poisoned || !fel_whole_au_ok(p)) return 0;
 #endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
   if (!p->n.eos(p->sf)) { p->error = "Starfish pushEOS refused"; return 0; }

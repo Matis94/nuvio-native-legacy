@@ -4,6 +4,12 @@
 #include <vector>
 
 static_assert(offsetof(fel_gst::BufferHead, pts) == offsetof(GstBuffer, pts), "GstBuffer PTS");
+static_assert(offsetof(fel_gst::BufferHead, dts) == offsetof(GstBuffer, dts) &&
+              offsetof(fel_gst::BufferHead, duration) == offsetof(GstBuffer, duration), "GstBuffer clocks");
+static_assert(offsetof(fel_gst::ProbeInfo, data) == offsetof(GstPadProbeInfo, data), "GstPadProbeInfo data");
+static_assert(fel_gst::discont == GST_BUFFER_FLAG_DISCONT &&
+              fel_gst::delta_unit == GST_BUFFER_FLAG_DELTA_UNIT &&
+              fel_gst::probe_drop == GST_PAD_PROBE_DROP, "Gst flags and drop ABI");
 static_assert(sizeof(fel_gst::MapInfo) == sizeof(GstMapInfo), "GstMapInfo ABI");
 static_assert(offsetof(fel_gst::MapInfo, data) == offsetof(GstMapInfo, data), "GstMapInfo data");
 static_assert(offsetof(fel_gst::MapInfo, size) == offsetof(GstMapInfo, size), "GstMapInfo size");
@@ -190,6 +196,88 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
   assert(gst_bin_remove(bin,decoder));
 }
 
+struct WholeAuCheck {
+  std::vector<uint8_t> expected;
+  unsigned received;
+};
+
+static GstFlowReturn check_decoder_au(GstPad *sink, GstObject *, GstBuffer *buffer) {
+  auto *check = static_cast<WholeAuCheck *>(g_object_get_data(G_OBJECT(sink), "whole-au-check"));
+  assert(gst_buffer_get_size(buffer) == check->expected.size());
+  assert(gst_buffer_memcmp(buffer, 0, check->expected.data(), check->expected.size()) == 0);
+  assert(GST_BUFFER_PTS(buffer) == 9 * GST_MSECOND && GST_BUFFER_DTS(buffer) == GST_CLOCK_TIME_NONE);
+  assert(GST_BUFFER_DURATION(buffer) == 41 * GST_MSECOND);
+  assert(bool(GST_BUFFER_FLAG_IS_SET(buffer, GST_BUFFER_FLAG_DISCONT)) == (check->received == 0));
+  assert(bool(GST_BUFFER_FLAG_IS_SET(buffer, GST_BUFFER_FLAG_DELTA_UNIT)) == (check->received != 0));
+  ++check->received;
+  gst_buffer_unref(buffer);
+  return GST_FLOW_OK;
+}
+
+static void check_whole_au(FelDecoderProbe &probe, GstBin *bin) {
+  probe.start(true, true, 3, true);
+  auto *bridge = probe.au_bridge();
+  assert(bridge);
+  auto *decoder = GST_ELEMENT(g_object_new(gst_lx_video_dec_get_type(), nullptr));
+  assert(gst_bin_add(bin, decoder));
+  assert(probe.decoder_configured());
+  auto *sink = gst_element_get_static_pad(decoder, "sink");
+  auto *src = gst_pad_new("src", GST_PAD_SRC);
+  const std::vector<uint8_t> bl = {0,0,0,1,2,1,11, 0,0,0,1,2,1,12};
+  const std::vector<uint8_t> el = {0,0,0,1,2,9,23, 0,0,0,1,124,1,31};
+  WholeAuCheck check{bl, 0};
+  check.expected.insert(check.expected.end(), el.begin(), el.end());
+  g_object_set_data(G_OBJECT(sink), "whole-au-check", &check);
+  gst_pad_set_chain_function(sink, check_decoder_au);
+  assert(gst_pad_set_active(src,TRUE) && gst_pad_set_active(sink,TRUE));
+  assert(gst_pad_link(src,sink) == GST_PAD_LINK_OK);
+  assert(gst_pad_push_event(src,gst_event_new_stream_start("fel-whole-au")));
+  auto *caps = gst_caps_new_simple("video/x-h265",
+    "stream-format", G_TYPE_STRING, "byte-stream", "alignment", G_TYPE_STRING, "au", nullptr);
+  assert(gst_pad_push_event(src,gst_event_new_caps(caps)));
+  gst_caps_unref(caps);
+  GstSegment segment;
+  gst_segment_init(&segment,GST_FORMAT_TIME);
+  assert(gst_pad_push_event(src,gst_event_new_segment(&segment)));
+
+  auto enqueue = [&](bool key) {
+    auto id = bridge->enqueue(check.expected.data(), check.expected.size(), 9 * GST_MSECOND, 41 * GST_MSECOND, key);
+    assert(id);
+    return id;
+  };
+  enqueue(true);
+  bridge->cancel(enqueue(false)); // BufferFull must not leave the retry or clear the in-flight AU.
+  assert(gst_pad_push(src,make_buffer(bl)) == GST_FLOW_OK && check.received == 0);
+  auto *end_first = make_buffer(el);
+  GST_BUFFER_PTS(end_first) = GST_CLOCK_TIME_NONE;
+  assert(gst_pad_push(src,end_first) == GST_FLOW_OK && check.received == 1);
+
+  probe.stop_observing();
+  enqueue(false);
+  enqueue(false);
+  auto *list = gst_buffer_list_new();
+  gst_buffer_list_add(list,make_buffer(bl));
+  gst_buffer_list_add(list,make_buffer(el));
+  gst_buffer_list_add(list,make_buffer(check.expected));
+  assert(gst_pad_push_list(src,list) == GST_FLOW_OK && check.received == 3);
+  assert(!bridge->error());
+  const auto seen = probe.sink_samples();
+  assert(seen.window.buffers == 3 && !seen.window.invalid);
+  assert(seen.window.total.layer[0].nals == 6 && seen.window.total.layer[1].nals == 3);
+
+  enqueue(false);
+  auto changed = bl;
+  changed.back() ^= 1;
+  assert(gst_pad_push(src,make_buffer(changed)) == GST_FLOW_OK);
+  assert(bridge->error() && check.received == 3); // Never forward unverified fragments in B.
+  probe.stop();
+  gst_pad_unlink(src,sink);
+  assert(gst_pad_set_active(src,FALSE) && gst_pad_set_active(sink,FALSE));
+  gst_object_unref(src);
+  gst_object_unref(sink);
+  assert(gst_bin_remove(bin,decoder));
+}
+
 extern "C" int check_fel_shvc_properties() {
   assert(!gst_is_initialized());
   FelDecoderProbe probe;
@@ -219,6 +307,7 @@ extern "C" int check_fel_shvc_properties() {
   probe.stop();
   check_packet_trace(probe,bin,1,false);
   check_packet_trace(probe,bin,2,true);
+  check_whole_au(probe,bin);
   gst_object_unref(bin);
   return 0;
 }

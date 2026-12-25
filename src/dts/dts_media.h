@@ -10,9 +10,9 @@
 #define DTS_TRACK_MAX 192
 #define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
-enum { NV_FEL_P7_DUAL, NV_FEL_P81_SINGLE, NV_FEL_SHVC, NV_FEL_SHVC_LEGACY };
-enum { DTS_SHVC_OFF, DTS_SHVC_AUTO, DTS_SHVC_LEGACY };
-enum { DTS_FRAME_SHVC_REFERENCE = 1 };
+enum { NV_FEL_P7_DUAL, NV_FEL_P81_SINGLE, NV_FEL_SHVC, NV_FEL_SHVC_LEGACY, NV_FEL_SHVC_WHOLE_AU };
+enum { DTS_SHVC_OFF, DTS_SHVC_AUTO, DTS_SHVC_LEGACY, DTS_SHVC_WHOLE_AU };
+enum { DTS_FRAME_SHVC_REFERENCE = 1, DTS_FRAME_SHVC_KEY = 2 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;
   char codec[24], language[16], title[64];
@@ -34,6 +34,6 @@ typedef struct {
   const unsigned char *data;
   size_t size;
   int64_t pts_ns, dts_ns, duration_ns;
-  unsigned flags; /* SHVC video: reference and priming AUs have no displayed picture. */
+  unsigned flags; /* SHVC video: display role and converter key status. */
 } DtsFrame;
 #endif

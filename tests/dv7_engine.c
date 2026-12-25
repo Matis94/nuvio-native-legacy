@@ -143,7 +143,7 @@ static void test_fel_compare(const char *source) {
   assert(drain(e) == video);
   check(e,dts_engine_seek(e,.4));
   assert(drain(e) > 0);
-  const int shvc_modes[] = { NV_FEL_SHVC, NV_FEL_SHVC_LEGACY };
+  const int shvc_modes[] = { NV_FEL_SHVC, NV_FEL_SHVC_LEGACY, NV_FEL_SHVC_WHOLE_AU };
   for (size_t i = 0; i < sizeof shvc_modes / sizeof *shvc_modes; ++i) {
     dts_engine_fel_p7_mode(e,shvc_modes[i]);
     assert(dts_engine_open(e,source,"",audio_stream,0,0)<0);

@@ -2259,7 +2259,7 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
 #ifdef NV_FEL_TEST
 void dts_engine_fel_p7_mode(DtsEngine *e, int mode) {
-  if (e) e->fel_p7_mode = mode >= NV_FEL_P7_DUAL && mode <= NV_FEL_SHVC_LEGACY ? mode : NV_FEL_P7_DUAL;
+  if (e) e->fel_p7_mode = mode >= NV_FEL_P7_DUAL && mode <= NV_FEL_SHVC_WHOLE_AU ? mode : NV_FEL_P7_DUAL;
 }
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
@@ -3187,10 +3187,11 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
       const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
         nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
-      if (fel_test && (e->fel_p7_mode == NV_FEL_SHVC || e->fel_p7_mode == NV_FEL_SHVC_LEGACY)) {
+      if (fel_test && e->fel_p7_mode >= NV_FEL_SHVC) {
         if (vp->width != FELSHVC_WIDTH || vp->height != FELSHVC_HEIGHT)
           return fail(e,"SHVC/FEL test requires a 3840x2160 P7 base layer",0);
-        e->info.dovi_shvc=e->fel_p7_mode == NV_FEL_SHVC_LEGACY ? DTS_SHVC_LEGACY : DTS_SHVC_AUTO;
+        e->info.dovi_shvc = e->fel_p7_mode == NV_FEL_SHVC_LEGACY ? DTS_SHVC_LEGACY :
+                           e->fel_p7_mode == NV_FEL_SHVC_WHOLE_AU ? DTS_SHVC_WHOLE_AU : DTS_SHVC_AUTO;
         e->info.dovi_profile=8;
         e->info.dovi_bl_compatibility_id=1;
         printf("[fel-shvc] input=P7 BL+EL+RPU output=SHVC with P8.1 RPU; demux retains EL\n");
@@ -3452,7 +3453,7 @@ static int encode_fifo(DtsEngine *e,int final) {
  * Automatic SHVC loads hvcC into the converter once per startup/seek instead. */
 static int hevc_annexb_packet(DtsEngine *e) {
   AVPacket *p=e->in; size_t size=0; int mode=0;
-  const int prepend_config = e->info.dovi_shvc != DTS_SHVC_AUTO;
+  const int prepend_config = e->info.dovi_shvc == DTS_SHVC_OFF || e->info.dovi_shvc == DTS_SHVC_LEGACY;
   if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,NULL,0,&size,&mode)<0)
     return AVERROR_INVALIDDATA;
   if(size>(size_t)(INT_MAX-AV_INPUT_BUFFER_PADDING_SIZE)) return AVERROR_INVALIDDATA;
@@ -5693,7 +5694,7 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     felshvc_set_webos26(e->fel_shvc,layout);
     if (e->info.fps_num > 0 && e->info.fps_den > 0)
       felshvc_set_rate(e->fel_shvc,e->info.fps_num,e->info.fps_den);
-    if (e->info.dovi_shvc == DTS_SHVC_AUTO && e->hevc_annexb.sets) {
+    if (!force_legacy && e->hevc_annexb.sets) {
       const size_t size = e->hevc_annexb.sets_size;
       // Like dovifel, seed container sets before the first AU. Later in-band
       // SPS/PPS can replace them without being overwritten at the next IRAP.
@@ -5759,7 +5760,7 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
     av_rescale(e->info.fps_den,INT64_C(1000000000),e->info.fps_num) : 0;
   *f = (DtsFrame){ .kind=DTS_VIDEO, .stream_index=e->info.video_stream,
     .data=u->data, .size=u->size, .pts_ns=u->pts, .dts_ns=u->pts, .duration_ns=duration,
-    .flags=u->display ? 0 : DTS_FRAME_SHVC_REFERENCE };
+    .flags=(u->display ? 0 : DTS_FRAME_SHVC_REFERENCE) | (u->key ? DTS_FRAME_SHVC_KEY : 0) };
   return 1;
 }
 #endif

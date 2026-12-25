@@ -9,6 +9,7 @@
 #include <mutex>
 #include <new>
 #include "fel_sink_trace.h"
+#include "fel_au_bridge.h"
 
 /* The adapter uses the TV's libraries at runtime. These are the public
  * GType/GValue ABI fields needed to examine GstBin signal arguments. */
@@ -50,6 +51,7 @@ class FelDecoderProbe {
     void *video_decoder = nullptr;  // Owned until this startup observer is removed.
     char decoder[64] = "";
     std::shared_ptr<FelSinkTrace> sink;
+    std::shared_ptr<FelAuBridge> whole_au;
   };
 
   void *gst = nullptr;
@@ -58,6 +60,7 @@ class FelDecoderProbe {
   void (*remove_hook)(unsigned, unsigned long) = nullptr;
   Observation *result = nullptr;  // Owned by the signal hook.
   std::shared_ptr<FelSinkTrace> sink;
+  std::shared_ptr<FelAuBridge> whole_au;
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false, before_load = false;
@@ -128,6 +131,8 @@ class FelDecoderProbe {
     }
     if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
+      // The passive tracer must observe the buffers after the B rewrite.
+      if (observation->whole_au) observation->whole_au->attach(element);
       if (observation->sink) observation->sink->attach(element);
     }
     return 1;
@@ -155,7 +160,7 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start(bool early, bool configure = false, unsigned trace_id = 0) {
+  void start(bool early, bool configure = false, unsigned trace_id = 0, bool reassemble = false) {
     if (hook || unavailable) return;
     if (!gst) {
       const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
@@ -200,6 +205,17 @@ public:
         return;
       }
       observation->string_type = type_from_name("gchararray");
+      if (reassemble) {
+        try { whole_au = std::make_shared<FelAuBridge>(); }
+        catch (const std::bad_alloc &) { /* Report the unavailable experiment below. */ }
+        if (!whole_au || !whole_au->init(gst)) {
+          whole_au.reset();
+          status = "whole-AU GStreamer APIs unavailable";
+          delete observation;
+          return;
+        }
+        observation->whole_au = whole_au;
+      }
       if (trace_id) {
         try { sink = std::make_shared<FelSinkTrace>(); }
         catch (const std::bad_alloc &) { /* Setup still works without trace storage. */ }
@@ -237,6 +253,8 @@ public:
       delete observation;
     }
   }
+
+  FelAuBridge *au_bridge() const { return whole_au.get(); }
 
   FelSinkStats sink_samples() const {
     return sink ? sink->samples() : FelSinkStats("unavailable", true);
@@ -295,6 +313,7 @@ public:
   void stop() {
     stop_observing();
     sink.reset();
+    whole_au.reset();
     if (gst) dlclose(gst);
     gst = nullptr;
   }
