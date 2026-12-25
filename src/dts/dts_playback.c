@@ -31,7 +31,6 @@
 #define DTS_FEED_AHEAD_SECONDS 6.0
 /* Use the SHVC budget from Load onward, including while its clock is starting. */
 #define DTS_SHVC_FEED_AHEAD_SECONDS 2.5
-#define DTS_SHVC_PROBE_AHEAD_SECONDS 3.25
 #define DTS_SHVC_PROBE_WAIT_SECONDS 1.25
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
@@ -564,12 +563,12 @@ typedef struct {
 } DtsRate;
 typedef struct {
   double position, changed_at, full_since;
-  double shvc_paced_since;
-  int advanced, shvc_probe;
+  double shvc_paced_since, shvc_probe_from;
+  int advanced;
 } DtsStall;
 static void resetStall(DtsStall *stall, double position) {
   *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC),
-    .full_since = -1, .shvc_paced_since = -1};
+    .full_since = -1, .shvc_paced_since = -1, .shvc_probe_from = -1};
 }
 static int stalled(const DtsStall *s, double now, double limit) {
   return s->advanced && s->full_since >= 0 && now >= 0 &&
@@ -835,7 +834,18 @@ static void *run(void *user) {
     if (clock_seen && presented > stall.position + 0.001) {
       stall.advanced = 1; stall.position = presented; stall.changed_at = wall;
       stall.shvc_paced_since = -1;
-      stall.shvc_probe = 0;
+      /* A few late callbacks do not establish that the SHVC queue is
+       * draining again. Stay at the recovery budget until the clock has
+       * consumed the extra lead we allowed. */
+      if (stall.shvc_probe_from >= 0 &&
+          presented - stall.shvc_probe_from >= DTS_FEED_AHEAD_SECONDS - DTS_SHVC_FEED_AHEAD_SECONDS) {
+        stall.shvc_probe_from = -1;
+        char event[192];
+        snprintf(event,sizeof event,
+          "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue recovered at %.3f | normal limit %.2fs\"}}",
+          presented,DTS_SHVC_FEED_AHEAD_SECONDS);
+        nativeEvent(p,event);
+      }
       native_unhealthy = 0;
       recovery_waiting = 0;
     }
@@ -843,8 +853,8 @@ static void *run(void *user) {
     if (pause || dv_audio_hold || network_hold || (!recovery_waiting && (!complete || !clock_seen || seek_preroll)) || eof) stall.full_since = -1;
     const int shvc = dts_engine_info(p->engine)->dovi_shvc;
     if (pause || dv_audio_hold || network_hold) stall.shvc_paced_since = -1;
-    const double feed_ahead = !shvc ? DTS_FEED_AHEAD_SECONDS :
-      stall.shvc_probe ? DTS_SHVC_PROBE_AHEAD_SECONDS : DTS_SHVC_FEED_AHEAD_SECONDS;
+    const double feed_ahead = shvc && stall.shvc_probe_from < 0 ?
+      DTS_SHVC_FEED_AHEAD_SECONDS : DTS_FEED_AHEAD_SECONDS;
     reportRate(p, &rate, presented, fed_audio, fed_video, clock_seen,
                pause || network_hold, complete, seek_preroll, shvc ? feed_ahead : 0,
                clock_seen ? wall-stall.changed_at : 0);
@@ -1257,16 +1267,16 @@ static void *run(void *user) {
       const double pace_from = shvc ? fmax(presented,preroll) : presented;
       if (complete && fed_audio - pace_from > feed_ahead + 0.000001 &&
           fed_video - pace_from > feed_ahead + 0.000001) {
-        /* Probe whether the decoder is waiting for more coded units. Expand
-         * once per clock stop, and only when our own limit is the blocker. */
-        if (shvc && !stall.shvc_probe && !pause && !dv_audio_hold && !network_hold) {
+        /* Probe only when our time limit is the blocker. The ordinary A/V
+         * ceiling and the native byte limits still bound recovery. */
+        if (shvc && stall.shvc_probe_from < 0 && !pause && !dv_audio_hold && !network_hold) {
           if (stall.shvc_paced_since < 0) stall.shvc_paced_since = wall;
           if (wall - stall.shvc_paced_since >= DTS_SHVC_PROBE_WAIT_SECONDS) {
-            stall.shvc_probe = 1;
+            stall.shvc_probe_from = pace_from;
             char event[280];
             snprintf(event,sizeof event,
               "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue probe %.2fs -> %.2fs | %s %.3f | A %.2fs V %.2fs\"}}",
-              feed_ahead,DTS_SHVC_PROBE_AHEAD_SECONDS,clock_seen?"clock":"target",pace_from,
+              feed_ahead,DTS_FEED_AHEAD_SECONDS,clock_seen?"clock":"target",pace_from,
               fed_audio-pace_from,fed_video-pace_from);
             nativeEvent(p,event);
             continue;

@@ -1102,14 +1102,20 @@ int main(int argc,char **argv) {
   assert(count(&seeks)==1 && count(&flushes)==0 && count(&opens)==1);
   assert(last_load_target==20);
   atomic_fetch_add(&hold_wall_offset,INT64_C(2000000000));
-  wait_count(&accepted,144);wait_settled();
-  assert(count(&accepted)==144); /* Allow one bounded probe while the clock is quiet. */
+  wait_count(&accepted,200);wait_settled();
+  assert(count(&accepted)==200); /* Recovery can fill up to the normal 6s A/V ceiling. */
   atomic_fetch_add(&hold_wall_offset,INT64_C(2000000000));
-  wait_settled();assert(count(&accepted)==144);
+  wait_settled();assert(count(&accepted)==200);
   emit("{\"currentTime\":{\"currentTime\":21000}}");
-  wait_count(&accepted,150);wait_settled();assert(count(&accepted)==150);
+  wait_count(&accepted,220);wait_settled();assert(count(&accepted)==220);
+  while (dts_playback_event(p,event,sizeof event)) assert(!strstr(event,"SHVC queue recovered"));
+  emit("{\"currentTime\":{\"currentTime\":23600}}");
+  wait_settled();assert(count(&accepted)==220);
+  int recovered=0;
+  while (dts_playback_event(p,event,sizeof event)) recovered |= strstr(event,"SHVC queue recovered")!=NULL;
+  assert(recovered);
   dts_playback_close(p);
-  puts("PASS SHVC pacing: reject backwards clocks, bound seek preroll and probe, restore normal pacing on progress");
+  puts("PASS SHVC pacing: reject backwards clocks, bound recovery and wait for the extra lead to drain");
  } else if(!strcmp(argv[1],"pacing")) {
   scenario=PACING;p=start(0,4,NULL,0,0);wait_count(&accepted,131);
   for(int i=0;i<40;i++)nap();
