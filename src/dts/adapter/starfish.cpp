@@ -114,6 +114,10 @@ struct Pipeline {
   uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
   uint64_t shvc_display_aus=0, shvc_reference_aus=0;
   FelDecoderProbe fel_probe;
+  unsigned fel_trace_id = 0;
+  FelTraceWindow fel_trace_feed;
+  FelTracePacket fel_trace_pending;
+  bool fel_trace_ready = false, fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
 #endif
@@ -121,6 +125,8 @@ struct Pipeline {
   ~Pipeline() {
     alive = false;
 #ifdef NV_FEL_TEST
+    if (fel_trace_id && fel_trace_feed.buffers < fel_trace_limit)
+      fel_trace_feed.summary("feed", fel_trace_id);
     fel_probe.stop();
 #endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
@@ -151,11 +157,13 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
 static void fel_probe_progress(Pipeline *p, bool finish = false) {
   if (!p->fel_probe_active) return;
   const bool diagnostic_window_done = !p->shvc_enabled && p->fel_buffers >= 120;
-  if (finish || p->fel_frame_reported || diagnostic_window_done) {
+  const bool first_frame = p->fel_frame_reported && !p->fel_probe_checked;
+  if (finish || first_frame || diagnostic_window_done) {
+    p->fel_probe_checked = true;
     char detail[128];
     p->fel_probe.describe(detail, sizeof detail);
     stage(p, "fel-probe", detail);
-    if (p->shvc_enabled && p->fel_frame_reported) {
+    if (p->shvc_enabled && first_frame) {
       if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
         stage(p, "fel-probe", "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl");
       } else {
@@ -164,11 +172,39 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
         p->poisoned = true;
       }
     }
+    if (finish || !p->shvc_enabled || p->poisoned) {
+      p->fel_probe.stop();
+      p->fel_probe_active = false;
+    }
+  } else if (!p->fel_probe.watching()) {
+    p->fel_probe.start(false, p->shvc_enabled, p->fel_trace_id);
+    if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
+  }
+}
+
+static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
+  auto &feed = p->fel_trace_feed;
+  if (p->fel_trace_ready) {
+    feed.record("feed", p->fel_trace_id, f->pts_ns, p->pending.size(),
+                f->flags & DTS_FRAME_SHVC_REFERENCE ? "ref" : "display", f->flags, p->fel_trace_pending);
+    p->fel_trace_ready = false;
+    if (feed.buffers == fel_trace_limit) feed.summary("feed", p->fel_trace_id);
+  }
+  if (!p->fel_probe_active ||
+      (p->fel_buffers != 1 && p->fel_buffers != fel_trace_limit && p->fel_buffers % 30 != 0)) return;
+
+  const auto sink = p->fel_probe.sink_samples();
+  char detail[128];
+  std::snprintf(detail,sizeof detail,"Trace #%u | Feed %u | decoder %u (%s) | V0=%u V1=%u RPU=%u%s",
+                p->fel_trace_id, feed.buffers, sink.window.buffers, sink.status,
+                sink.window.total.layer[0].nals, sink.window.total.layer[1].nals,
+                sink.window.total.rpu.nals, sink.window.invalid ? " | unreadable" : "");
+  stage(p,"fel-trace",detail);
+  std::fflush(stdout);
+  if (p->fel_probe_checked &&
+      (sink.window.buffers >= fel_trace_limit || p->fel_buffers >= 3 * fel_trace_limit)) {
     p->fel_probe.stop();
     p->fel_probe_active = false;
-  } else if (!p->fel_probe.watching()) {
-    p->fel_probe.start(false, p->shvc_enabled);
-    if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
   }
 }
 
@@ -222,6 +258,7 @@ static void fel_feed_accepted(Pipeline *p, const DtsFrame *f) {
     stage(p,"fel-feed",detail);
   }
   if (p->fel_frame_reported || p->fel_buffers % 30 == 0) fel_probe_progress(p);
+  if (p->shvc_enabled) fel_trace_accepted(p, f);
 }
 #endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
@@ -413,9 +450,16 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
       m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
+  if (p->shvc_enabled) {
+    static std::atomic<unsigned> next_trace_id{1};
+    p->fel_trace_id = next_trace_id.fetch_add(1, std::memory_order_relaxed);
+    std::printf("[fel-trace] id=%u begin target_ns=%lld limit=%u\n",
+                p->fel_trace_id, (long long)target_ns(target), fel_trace_limit);
+    std::fflush(stdout);
+  }
   if (fel_p7 || p->shvc_enabled) {
     p->fel_probe_active = true;
-    p->fel_probe.start(true, p->shvc_enabled);
+    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id);
     const char *detail = p->fel_probe.watching();
     stage(p, "fel-probe", detail ? detail : "SHVC probe: waiting for GStreamer");
   }
@@ -525,6 +569,14 @@ static int feed(void *ctx,const DtsFrame *f) {
   char j[256];
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
     p->pending.data(),p->pending.size(),static_cast<long long>(f->pts_ns),f->kind);
+#ifdef NV_FEL_TEST
+  if (p->shvc_enabled && f->kind == DTS_VIDEO && p->fel_trace_feed.buffers < fel_trace_limit && !p->fel_trace_ready) {
+    /* The worker retries the same AU on BufferFull. Fingerprint it once,
+     * before Feed, and add it to the accepted sequence only on Ok. */
+    p->fel_trace_pending = fel_trace_inspect(p->pending.data(), p->pending.size(), 0, p->fel_trace_feed.total);
+    p->fel_trace_ready = true;
+  }
+#endif
   const std::string result = p->n.feed(p->sf,j);
 #ifdef NV_DTS_PICTURE_DIAG
   const bool accepted=result.find("Pending")==std::string::npos && result.find("Ok")!=std::string::npos;

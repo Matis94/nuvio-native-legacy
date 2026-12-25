@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include "fel_sink_trace.h"
 
 /* The adapter uses the TV's libraries at runtime. These are the public
  * GType/GValue ABI fields needed to examine GstBin signal arguments. */
@@ -48,6 +49,7 @@ class FelDecoderProbe {
     bool dv_layer = false;
     void *video_decoder = nullptr;  // Owned until this startup observer is removed.
     char decoder[64] = "";
+    FelSinkTrace sink;
   };
 
   void *gst = nullptr;
@@ -123,8 +125,10 @@ class FelDecoderProbe {
       std::snprintf(observation->decoder, sizeof observation->decoder, "%s", name ? name : "unknown type");
       observation->dv_layer = dolby != nullptr;
     }
-    if (decoder && configured && !observation->video_decoder)
+    if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
+      observation->sink.attach(element);
+    }
     return 1;
   }
 
@@ -150,7 +154,7 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start(bool early, bool configure = false) {
+  void start(bool early, bool configure = false, unsigned trace_id = 0) {
     if (hook || unavailable) return;
     if (!gst) gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE);
     if (!gst) return;
@@ -180,6 +184,7 @@ public:
         return;
       }
       observation->string_type = type_from_name("gchararray");
+      if (trace_id) observation->sink.init(trace_id, gst);
     }
     GType (*bin_type)();
     void *(*class_ref)(GType);
@@ -208,6 +213,11 @@ public:
     } else {
       delete observation;
     }
+  }
+
+  FelSinkStats sink_samples() const {
+    std::lock_guard<std::mutex> life(lifetime);
+    return result ? result->sink.samples() : FelSinkStats("unavailable");
   }
 
   bool decoder_configured() const {

@@ -1,6 +1,17 @@
 #include "fel_decoder_probe.h"
 #include <gst/gst.h>
 #include <cassert>
+#include <vector>
+
+static_assert(offsetof(fel_gst::BufferHead, pts) == offsetof(GstBuffer, pts), "GstBuffer PTS");
+static_assert(sizeof(fel_gst::MapInfo) == sizeof(GstMapInfo), "GstMapInfo ABI");
+static_assert(offsetof(fel_gst::MapInfo, data) == offsetof(GstMapInfo, data), "GstMapInfo data");
+static_assert(offsetof(fel_gst::MapInfo, size) == offsetof(GstMapInfo, size), "GstMapInfo size");
+static_assert(offsetof(GstPadProbeInfo, type) == 0, "GstPadProbeInfo type");
+static_assert(fel_gst::buffer == GST_PAD_PROBE_TYPE_BUFFER &&
+              fel_gst::buffer_list == GST_PAD_PROBE_TYPE_BUFFER_LIST &&
+              fel_gst::event_downstream == GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM &&
+              fel_gst::probe_ok == GST_PAD_PROBE_OK, "GstPad probe ABI");
 
 typedef struct {
   GstBin parent;
@@ -54,9 +65,81 @@ static void gst_lx_video_dec_class_init(GstLXVideoDecClass *klass) {
     "dolby-vision-layer", "Dolby Vision layer", "Dolby Vision layer", "off", G_PARAM_READWRITE));
 }
 
+static GstFlowReturn discard_buffer(GstPad *, GstObject *, GstBuffer *buffer) {
+  gst_buffer_unref(buffer);
+  return GST_FLOW_OK;
+}
+
 static void gst_lx_video_dec_init(GstLXVideoDec *decoder) {
   decoder->shvc = g_strdup("off");
   decoder->dv = g_strdup("off");
+  auto *sink = gst_pad_new("sink", GST_PAD_SINK);
+  gst_pad_set_chain_function(sink, discard_buffer);
+  assert(gst_element_add_pad(GST_ELEMENT(decoder), sink));
+}
+
+static GstBuffer *make_buffer(const std::vector<uint8_t> &data) {
+  auto *buffer = gst_buffer_new_allocate(nullptr, data.size(), nullptr);
+  assert(gst_buffer_fill(buffer,0,data.data(),data.size()) == data.size());
+  GST_BUFFER_PTS(buffer) = 78 * GST_SECOND;
+  return buffer;
+}
+
+static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id, bool prefixed) {
+  probe.start(true, true, id);
+  auto *decoder = GST_ELEMENT(g_object_new(gst_lx_video_dec_get_type(), nullptr));
+  assert(gst_bin_add(bin, decoder));
+  assert(probe.decoder_configured());
+  auto *src = gst_pad_new("src", GST_PAD_SRC);
+  auto *sink = gst_element_get_static_pad(decoder, "sink");
+  assert(gst_pad_set_active(src,TRUE) && gst_pad_set_active(sink,TRUE));
+  assert(gst_pad_link(src,sink) == GST_PAD_LINK_OK);
+  assert(gst_pad_push_event(src,gst_event_new_stream_start("fel-test")));
+
+  GstCaps *caps = gst_caps_new_simple("video/x-h265",
+    "stream-format", G_TYPE_STRING, prefixed ? "hvc1" : "byte-stream",
+    "alignment", G_TYPE_STRING, "au", nullptr);
+  if (prefixed) {
+    std::vector<uint8_t> hvcc(22);
+    hvcc[21] = 3;
+    GstBuffer *config = make_buffer(hvcc);
+    gst_caps_set_simple(caps,"codec_data",GST_TYPE_BUFFER,config,nullptr);
+    gst_buffer_unref(config);
+  }
+  assert(gst_pad_push_event(src,gst_event_new_caps(caps)));
+  gst_caps_unref(caps);
+  GstSegment segment;
+  gst_segment_init(&segment,GST_FORMAT_TIME);
+  assert(gst_pad_push_event(src,gst_event_new_segment(&segment)));
+
+  const std::vector<uint8_t> annexb = {0,0,0,1,2,1,17, 0,0,1,2,9,23, 0,0,0,1,124,1,31};
+  const std::vector<uint8_t> layer0 = {0,0,0,3,2,1,17};
+  const std::vector<uint8_t> layer1_rpu = {0,0,0,3,2,9,23, 0,0,0,3,124,1,31};
+  const auto expected = fel_trace_inspect(annexb.data(),annexb.size(),0,{});
+  assert(expected.valid && expected.packet.layer[0].nals == 1 &&
+         expected.packet.layer[1].nals == 1 && expected.packet.rpu.nals == 1);
+  if (prefixed) {
+    auto *list = gst_buffer_list_new();
+    gst_buffer_list_add(list,make_buffer(layer0));
+    gst_buffer_list_add(list,make_buffer(layer1_rpu));
+    assert(gst_pad_push_list(src,list) == GST_FLOW_OK);
+  } else {
+    assert(gst_pad_push(src,make_buffer(annexb)) == GST_FLOW_OK);
+  }
+  const auto seen = probe.sink_samples();
+  assert(!std::strcmp(seen.status,"attached"));
+  assert(seen.window.buffers == (prefixed ? 2u : 1u) && seen.window.invalid == 0);
+  assert(seen.window.total.ordered.nals == 3 && seen.window.total.ordered.hash == expected.cumulative.ordered.hash);
+  assert(seen.window.total.layer[0].hash == expected.cumulative.layer[0].hash);
+  assert(seen.window.total.layer[1].hash == expected.cumulative.layer[1].hash);
+  assert(seen.window.total.rpu.hash == expected.cumulative.rpu.hash);
+
+  probe.stop();
+  gst_pad_unlink(src,sink);
+  assert(gst_pad_set_active(src,FALSE) && gst_pad_set_active(sink,FALSE));
+  gst_object_unref(src);
+  gst_object_unref(sink);
+  assert(gst_bin_remove(bin,decoder));
 }
 
 extern "C" int check_fel_shvc_properties() {
@@ -83,6 +166,8 @@ extern "C" int check_fel_shvc_properties() {
   g_object_set(shvc, "dolby-vision-layer", "off", nullptr);
   assert(!probe.decoder_values_match("overwritten"));
   probe.stop();
+  check_packet_trace(probe,bin,1,false);
+  check_packet_trace(probe,bin,2,true);
   gst_object_unref(bin);
   return 0;
 }
