@@ -2,6 +2,8 @@
 #define NV_FEL_SINK_TRACE_H
 
 #include "fel_packet_trace.h"
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <dlfcn.h>
 #include <memory>
@@ -67,6 +69,7 @@ class FelSinkTrace {
     size_t (*extract)(void *, size_t, void *, size_t) = nullptr;
     int (*map)(void *, fel_gst::MapInfo *, int) = nullptr;
     void (*unmap)(void *, fel_gst::MapInfo *) = nullptr;
+    void (*weak_ref)(void *, void (*)(void *, void *), void *) = nullptr;
     size_t (*buffer_size)(void *) = nullptr;
     unsigned (*buffer_flags)(void *) = nullptr;
   };
@@ -77,6 +80,9 @@ class FelSinkTrace {
     const unsigned id;
     size_t buffer_type = 0;
     bool closed = false;
+    std::shared_ptr<std::atomic<bool>> list_live;
+    std::array<void *, fel_trace_limit> list_members{};
+    unsigned list_next = 0, list_count = 0;
     int length_width = 0; // Default to Annex B before caps are observed.
     explicit State(unsigned id) : id(id) {}
   };
@@ -134,6 +140,51 @@ class FelSinkTrace {
     if (window.buffers == fel_trace_limit) window.summary("sink", s.id);
   }
 
+  static void list_finalized(void *data, void *) {
+    std::unique_ptr<std::shared_ptr<std::atomic<bool>>> live(
+        static_cast<std::shared_ptr<std::atomic<bool>> *>(data));
+    (*live)->store(false, std::memory_order_release);
+  }
+
+  static void inspect_list(State &s, void *list) {
+    /* GstPad's default chain-list function calls the same sink probes again
+     * for each member. Observe the list once, then ignore that replay while
+     * the list still owns the original buffers. A weak notification avoids
+     * retaining the list or changing the buffers' writability. */
+    s.list_live.reset();
+    s.list_count = s.list_next = 0;
+    try {
+      s.list_live = std::make_shared<std::atomic<bool>>(true);
+    } catch (const std::bad_alloc &) {
+      s.stats.status = "list trace unavailable";
+      return;
+    }
+    auto *live = new (std::nothrow) std::shared_ptr<std::atomic<bool>>(s.list_live);
+    if (!live) {
+      s.list_live.reset();
+      s.stats.status = "list trace unavailable";
+      return;
+    }
+    s.api.weak_ref(list, list_finalized, live);
+    const unsigned length = s.api.list_length(list);
+    for (unsigned i = 0; i < length && s.stats.window.buffers < fel_trace_limit; ++i) {
+      if (void *buffer = s.api.list_buffer(list, i)) {
+        s.list_members[s.list_count++] = buffer;
+        inspect_buffer(s, buffer);
+      }
+    }
+  }
+
+  static bool repeats_list_member(State &s, void *buffer) {
+    if (s.list_live && s.list_live->load(std::memory_order_acquire) &&
+        s.list_next < s.list_count && s.list_members[s.list_next] == buffer) {
+      if (++s.list_next == s.list_count) s.list_live.reset();
+      return true;
+    }
+    s.list_live.reset();
+    return false;
+  }
+
   static int observe(void *, void *info, void *data) {
     auto &s = **static_cast<std::shared_ptr<State> *>(data);
     std::lock_guard<std::mutex> lock(s.lock);
@@ -143,12 +194,10 @@ class FelSinkTrace {
     if (type & fel_gst::event_downstream) {
       if (void *event = s.api.get_event(info)) inspect_caps(s, event);
     } else if (type & fel_gst::buffer) {
-      if (void *buffer = s.api.get_buffer(info)) inspect_buffer(s, buffer);
+      if (void *buffer = s.api.get_buffer(info))
+        if (!repeats_list_member(s, buffer)) inspect_buffer(s, buffer);
     } else if (type & fel_gst::buffer_list) {
-      void *list = s.api.get_buffer_list(info);
-      if (!list) return fel_gst::probe_ok;
-      for (unsigned i = 0; i < s.api.list_length(list) && s.stats.window.buffers < fel_trace_limit; ++i)
-        if (void *buffer = s.api.list_buffer(list, i)) inspect_buffer(s, buffer);
+      if (void *list = s.api.get_buffer_list(info)) inspect_list(s, list);
     }
     return fel_gst::probe_ok;
   }
@@ -194,6 +243,7 @@ public:
           lookup(gst, a.structure_value, "gst_structure_get_value") && lookup(gst, a.boxed, "g_value_get_boxed") &&
           lookup(gst, buffer_type, "gst_buffer_get_type") && lookup(gst, a.extract, "gst_buffer_extract") &&
           lookup(gst, a.map, "gst_buffer_map") && lookup(gst, a.unmap, "gst_buffer_unmap") &&
+          lookup(gst, a.weak_ref, "gst_mini_object_weak_ref") &&
           lookup(gst, a.buffer_size, "gst_buffer_get_size") && lookup(gst, a.buffer_flags, "gst_buffer_get_flags"))) {
       s.stats.status = "APIs unavailable";
       return;

@@ -133,6 +133,15 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
   assert(seen.window.total.layer[0].hash == expected.cumulative.layer[0].hash);
   assert(seen.window.total.layer[1].hash == expected.cumulative.layer[1].hash);
   assert(seen.window.total.rpu.hash == expected.cumulative.rpu.hash);
+  if (prefixed) {
+    // The following genuine buffer may repeat earlier bytes and PTS.
+    // The list replay tracking must still count it as a new buffer.
+    assert(gst_pad_push(src,make_buffer(layer0)) == GST_FLOW_OK);
+    const auto after = probe.sink_samples();
+    const auto next = fel_trace_inspect(layer0.data(),layer0.size(),4,expected.cumulative);
+    assert(after.window.buffers == 3 && after.window.total.ordered.nals == 4);
+    assert(after.window.total.ordered.hash == next.cumulative.ordered.hash);
+  }
 
   probe.stop();
   gst_pad_unlink(src,sink);
