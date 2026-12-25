@@ -2259,7 +2259,7 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
 #ifdef NV_FEL_TEST
 void dts_engine_fel_p7_mode(DtsEngine *e, int mode) {
-  if (e) e->fel_p7_mode = mode == NV_FEL_P81_SINGLE || mode == NV_FEL_SHVC ? mode : NV_FEL_P7_DUAL;
+  if (e) e->fel_p7_mode = mode >= NV_FEL_P7_DUAL && mode <= NV_FEL_SHVC_LEGACY ? mode : NV_FEL_P7_DUAL;
 }
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
@@ -3187,10 +3187,10 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
       const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
         nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
-      if (fel_test && e->fel_p7_mode == NV_FEL_SHVC) {
+      if (fel_test && (e->fel_p7_mode == NV_FEL_SHVC || e->fel_p7_mode == NV_FEL_SHVC_LEGACY)) {
         if (vp->width != FELSHVC_WIDTH || vp->height != FELSHVC_HEIGHT)
           return fail(e,"SHVC/FEL test requires a 3840x2160 P7 base layer",0);
-        e->info.dovi_shvc=1;
+        e->info.dovi_shvc=e->fel_p7_mode == NV_FEL_SHVC_LEGACY ? DTS_SHVC_LEGACY : DTS_SHVC_AUTO;
         e->info.dovi_profile=8;
         e->info.dovi_bl_compatibility_id=1;
         printf("[fel-shvc] input=P7 BL+EL+RPU output=SHVC with P8.1 RPU; demux retains EL\n");
@@ -5658,7 +5658,8 @@ static int fel_shvc_layout(void) {
     const int usable = found || (total && !ferror(file));
     fclose(file);
     if (usable) {
-      printf("[fel-shvc] decoder layout=%s source=firmware marker\n", found ? "vx_codec" : "legacy");
+      printf("[fel-shvc] decoder layout=%s source=firmware marker path=%s\n",
+             found ? "vx_codec" : "legacy", paths[i]);
       return found;
     }
   }
@@ -5679,7 +5680,10 @@ static int fel_shvc_layout(void) {
 static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
   if (!e->fel_shvc) {
     if (eos) return fail(e,"No SHVC/FEL input before EOF",0);
-    const int layout = fel_shvc_layout();
+    const int force_legacy = e->info.dovi_shvc == DTS_SHVC_LEGACY;
+    const int layout = force_legacy ? 0 : fel_shvc_layout();
+    if (force_legacy)
+      printf("[fel-shvc] decoder layout=legacy source=Starfish FEL test mode override\n");
     if (layout < 0) return fail(e,"Could not identify LG SHVC decoder layout",0);
     e->fel_shvc = felshvc_new(0);
     if (!e->fel_shvc) return fail(e,"SHVC converter allocation",AVERROR(ENOMEM));

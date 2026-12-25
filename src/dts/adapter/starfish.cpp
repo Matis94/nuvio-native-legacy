@@ -193,9 +193,11 @@ static void fel_feed_accepted(Pipeline *p, const DtsFrame *f) {
   }
   ++p->fel_buffers;
   if (p->shvc_enabled) {
-    if (f->flags & DTS_FRAME_SHVC_REFERENCE) ++p->shvc_reference_aus;
+    const bool reference = f->flags & DTS_FRAME_SHVC_REFERENCE;
+    if (reference) ++p->shvc_reference_aus;
     else ++p->shvc_display_aus;
-    if (p->fel_buffers <= 5 || p->fel_buffers % 120 == 0) {
+    const bool first_display = !reference && p->shvc_display_aus == 1;
+    if (p->fel_buffers <= 5 || first_display || p->fel_buffers % 120 == 0) {
       printf("[fel-shvc] native Feed AU=%llu pts_ns=%lld bytes=%zu shown=%llu ref=%llu\n",
         (unsigned long long)p->fel_buffers,(long long)f->pts_ns,size,
         (unsigned long long)p->shvc_display_aus,(unsigned long long)p->shvc_reference_aus);
@@ -404,8 +406,10 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   if (p->fel_diagnose) {
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
+    const char *shvc_label = m->dovi_shvc == DTS_SHVC_LEGACY ? "SHVC/FEL legacy " :
+                             p->shvc_enabled ? "SHVC/FEL auto " : "";
     snprintf(detail, sizeof detail, "BUFFERSTREAM %sP%d%s/%s | BL=%d EL=%d RPU=%d",
-      p->shvc_enabled ? "SHVC/FEL " : "", m->dovi_profile,subprofile,track_type,
+      shvc_label, m->dovi_profile,subprofile,track_type,
       m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
