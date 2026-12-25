@@ -18,6 +18,8 @@
  *  - VPS, SPS and PPS all present: nothing from hvcC is added;
  *  - only some of them present: the hvcC sets go to the START of the access
  *    unit (after a leading AUD), so the stream's own sets come later and win.
+ * With prepend_config disabled, only the start codes change. The caller
+ * supplies the container configuration separately to the decoder/converter.
  * Same 4-byte start codes and same rejection of malformed packets as FFmpeg.
  * Pure C, no libav dependency, so it can be tested on its own. */
 #include <stddef.h>
@@ -26,7 +28,7 @@
 #include <string.h>
 
 enum {
-  NV_HEVC_ANNEXB_NO_IRAP = 0,   /* no IRAP slice: start codes only */
+  NV_HEVC_ANNEXB_NO_IRAP = 0,   /* start codes only */
   NV_HEVC_ANNEXB_CONTAINER = 1, /* IRAP without own sets: hvcC before IRAP (as FFmpeg) */
   NV_HEVC_ANNEXB_INBAND = 2,    /* IRAP with own VPS+SPS+PPS: hvcC not added */
   NV_HEVC_ANNEXB_MIXED = 3      /* IRAP with some own sets: hvcC first, own sets after */
@@ -86,7 +88,7 @@ static inline int nv_hevc_annexb_open(NvHevcAnnexB *h,const uint8_t *x,size_t n)
  * (and *mode when not NULL), or -1 for a packet FFmpeg's filter rejects too
  * (truncated length, NAL shorter than 2 bytes or past the end). */
 static inline int nv_hevc_annexb_packet(const NvHevcAnnexB *h,const uint8_t *d,size_t n,
-                                        uint8_t *out,size_t cap,size_t *size,int *mode) {
+                                        int prepend_config,uint8_t *out,size_t cap,size_t *size,int *mode) {
   size_t i,first_irap=(size_t)-1,start=0,insert=(size_t)-1,total=0,k=0;
   int have=0,ls=h->length_size,m;
   for(i=0;i<n;) {   /* pass 1: validate, find the first IRAP and the sets before it */
@@ -96,7 +98,7 @@ static inline int nv_hevc_annexb_packet(const NvHevcAnnexB *h,const uint8_t *d,s
     for(int b=0;b<ls;b++)l=(l<<8)|d[i+b];
     if(l<2 || l>n-i-(size_t)ls)return -1;
     t=(d[i+(size_t)ls]>>1)&0x3f;
-    if(first_irap==(size_t)-1) {
+    if(prepend_config && first_irap==(size_t)-1) {
       if(t>=16 && t<=23)first_irap=i;
       else if(t>=32 && t<=34)have|=1<<(t-32);
     }

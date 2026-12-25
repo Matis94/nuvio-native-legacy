@@ -3448,15 +3448,17 @@ static int encode_fifo(DtsEngine *e,int final) {
 }
 /* Video packet in e->in -> Annex B in place (new buffer, same props and side
  * data). Same output and same rejections as hevc_mp4toannexb, except that an
- * IRAP packet's own VPS/SPS/PPS are never followed by older hvcC copies. */
+ * IRAP packet's own VPS/SPS/PPS are never followed by older hvcC copies.
+ * Automatic SHVC loads hvcC into the converter once per startup/seek instead. */
 static int hevc_annexb_packet(DtsEngine *e) {
   AVPacket *p=e->in; size_t size=0; int mode=0;
-  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,NULL,0,&size,&mode)<0)
+  const int prepend_config = e->info.dovi_shvc != DTS_SHVC_AUTO;
+  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,NULL,0,&size,&mode)<0)
     return AVERROR_INVALIDDATA;
   if(size>(size_t)(INT_MAX-AV_INPUT_BUFFER_PADDING_SIZE)) return AVERROR_INVALIDDATA;
   AVBufferRef *b=av_buffer_alloc(size+AV_INPUT_BUFFER_PADDING_SIZE);
   if(!b) return AVERROR(ENOMEM);
-  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,b->data,size,&size,NULL)<0) {
+  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,b->data,size,&size,NULL)<0) {
     av_buffer_unref(&b); return AVERROR_INVALIDDATA;
   }
   memset(b->data+size,0,AV_INPUT_BUFFER_PADDING_SIZE);
@@ -5691,6 +5693,21 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     felshvc_set_webos26(e->fel_shvc,layout);
     if (e->info.fps_num > 0 && e->info.fps_den > 0)
       felshvc_set_rate(e->fel_shvc,e->info.fps_num,e->info.fps_den);
+    if (e->info.dovi_shvc == DTS_SHVC_AUTO && e->hevc_annexb.sets) {
+      const size_t size = e->hevc_annexb.sets_size;
+      // Like dovifel, seed container sets before the first AU. Later in-band
+      // SPS/PPS can replace them without being overwritten at the next IRAP.
+      const FelShvcResult seed = size ?
+        felshvc_push(e->fel_shvc,FELSHVC_BL,e->hevc_annexb.sets,size,-1) : FELSHVC_OK;
+      printf("[fel-shvc] input config=hvcC-once setBytes=%zu nalLength=%d status=%d reason=%s\n",
+             size,e->hevc_annexb.length_size,seed,felshvc_reason(e->fel_shvc));
+      fflush(stdout);
+      if (seed != FELSHVC_OK) return fail(e,"Invalid SHVC/FEL container configuration",0);
+    } else {
+      printf("[fel-shvc] input config=%s setBytes=%zu\n",
+             e->hevc_annexb.sets ? "legacy-injection" : "FFmpeg",
+             e->hevc_annexb.sets_size);
+    }
     printf("[fel-shvc] Annex B input fps=%d/%d buffers=10 video_stream=%d\n",
            e->info.fps_num,e->info.fps_den,e->info.video_stream);
   }

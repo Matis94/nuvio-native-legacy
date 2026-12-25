@@ -32,13 +32,17 @@ static Buf hvcc(int ls) {
   return x;
 }
 static void sets(Buf *o) { ab(o,32,0xA0,10);ab(o,33,0xA0,11);ab(o,34,0xA0,12); }
-static void expect(const NvHevcAnnexB *h,const Buf *in,const Buf *want,int want_mode) {
+static void expect_packet(const NvHevcAnnexB *h,const Buf *in,const Buf *want,int want_mode,
+                          int prepend_config) {
   size_t size=0;int mode=-1;uint8_t out[4096];
-  assert(nv_hevc_annexb_packet(h,in->b,in->n,NULL,0,&size,&mode)==0);
+  assert(nv_hevc_annexb_packet(h,in->b,in->n,prepend_config,NULL,0,&size,&mode)==0);
   assert(size==want->n && mode==want_mode);
-  assert(nv_hevc_annexb_packet(h,in->b,in->n,out,size,&size,NULL)==0);
+  assert(nv_hevc_annexb_packet(h,in->b,in->n,prepend_config,out,size,&size,NULL)==0);
   assert(!memcmp(out,want->b,size));
-  if(size)assert(nv_hevc_annexb_packet(h,in->b,in->n,out,size-1,&size,NULL)==-1);
+  if(size)assert(nv_hevc_annexb_packet(h,in->b,in->n,prepend_config,out,size-1,&size,NULL)==-1);
+}
+static void expect(const NvHevcAnnexB *h,const Buf *in,const Buf *want,int want_mode) {
+  expect_packet(h,in,want,want_mode,1);
 }
 
 int main(void) {
@@ -67,6 +71,18 @@ int main(void) {
     lp(&in,4,35,5,3);lp(&in,4,34,6,12);lp(&in,4,19,8,50);
     ab(&w,35,5,3);sets(&w);ab(&w,34,6,12);ab(&w,19,8,50);
     expect(&h,&in,&w,NV_HEVC_ANNEXB_MIXED); }
+  /* SHVC already received hvcC: a new in-band PPS must survive this IRAP
+   * and the next IRAP, which carries only VCL and both Dolby NAL types. */
+  { Buf in={{0},0},w={{0},0};
+    lp(&in,4,34,6,12);lp(&in,4,19,8,50);
+    ab(&w,34,6,12);ab(&w,19,8,50);
+    expect_packet(&h,&in,&w,NV_HEVC_ANNEXB_NO_IRAP,0);
+    in.n=w.n=0;
+    lp(&in,4,19,5,50);lp(&in,4,63,7,24);lp(&in,4,62,9,20);
+    ab(&w,19,5,50);ab(&w,63,7,24);ab(&w,62,9,20);
+    expect_packet(&h,&in,&w,NV_HEVC_ANNEXB_NO_IRAP,0);
+    Buf original={{0},0};sets(&original);
+    assert(h.sets_size==original.n && !memcmp(h.sets,original.b,original.n)); }
   /* Own SPS+PPS without AUD: hvcC at the very start. */
   { Buf in={{0},0},w={{0},0};
     lp(&in,4,33,6,11);lp(&in,4,34,6,12);lp(&in,4,16,8,50);
@@ -86,9 +102,10 @@ int main(void) {
   { Buf in={{0},0},w={{0},0};expect(&h,&in,&w,NV_HEVC_ANNEXB_NO_IRAP); }
   /* Malformed: rejected like FFmpeg. */
   { size_t s;const uint8_t a[]={0,0,0,1,0x26},b[]={0,0,0,9,0x26,1},c[]={0,0,0};
-    assert(nv_hevc_annexb_packet(&h,a,sizeof a,NULL,0,&s,NULL)==-1);
-    assert(nv_hevc_annexb_packet(&h,b,sizeof b,NULL,0,&s,NULL)==-1);
-    assert(nv_hevc_annexb_packet(&h,c,sizeof c,NULL,0,&s,NULL)==-1); }
+    assert(nv_hevc_annexb_packet(&h,a,sizeof a,1,NULL,0,&s,NULL)==-1);
+    assert(nv_hevc_annexb_packet(&h,b,sizeof b,1,NULL,0,&s,NULL)==-1);
+    assert(nv_hevc_annexb_packet(&h,c,sizeof c,1,NULL,0,&s,NULL)==-1);
+    assert(nv_hevc_annexb_packet(&h,b,sizeof b,0,NULL,0,&s,NULL)==-1); }
 
   /* 2-byte lengths. */
   { Buf x2=hvcc(2);assert(nv_hevc_annexb_open(&h,x2.b,x2.n)==1 && h.length_size==2);
