@@ -4950,7 +4950,11 @@ static int ativarBotao(int i, int repetiu) {
 static int bufferRamTecla(const SDL_Event *e) {
   if(ajustes_ram_verde() && e->type==SDL_KEYDOWN && !e->key.repeat &&
      (e->key.keysym.sym==SDLK_F2 || e->key.keysym.scancode==NV_SCANCODE_GREEN)) {
-    (void)ajustes_ram_overlay_alternar();return 1;
+    (void)ajustes_ram_overlay_alternar();
+#if defined(NV_WEBOS) && defined(NV_FEL_TEST)
+    if (ajustes_ram_overlay()) video_fel_trace_scene();
+#endif
+    return 1;
   }
   return 0;
 }

@@ -41,7 +41,9 @@ constexpr int probe_ok = 1, map_read = 1;
 struct FelSinkStats {
   const char *status;
   FelTraceWindow window;
-  explicit FelSinkStats(const char *label = "waiting") : status(label) {}
+  bool unavailable;
+  explicit FelSinkStats(const char *label = "waiting", bool unavailable = false)
+      : status(label), unavailable(unavailable) {}
 };
 
 /* Independent, reference-counted callback state: removal may race a buffer
@@ -77,7 +79,10 @@ class FelSinkTrace {
     Api api;
     std::mutex lock;
     FelSinkStats stats;
-    const unsigned id;
+    unsigned id;
+    FelTraceDigest anchor;
+    unsigned skipped = 0;
+    bool awaiting_anchor = false, anchor_missing = false;
     size_t buffer_type = 0;
     bool closed = false;
     std::shared_ptr<std::atomic<bool>> list_live;
@@ -115,6 +120,7 @@ class FelSinkTrace {
           s.length_width = (byte & 3) + 1;
       }
     }
+    if (s.stats.window.buffers >= fel_trace_limit || s.anchor_missing) return;
     std::printf("[fel-trace] id=%u side=sink caps format=%.16s alignment=%.16s codec_data=%s nalLength=%d\n",
                 s.id, format ? format : "unset", alignment ? alignment : "unset",
                 config ? "yes" : "no", s.length_width);
@@ -123,7 +129,8 @@ class FelSinkTrace {
 
   static void inspect_buffer(State &s, void *buffer) {
     auto &window = s.stats.window;
-    if (window.buffers >= fel_trace_limit) return;
+    if (window.buffers >= fel_trace_limit || s.anchor_missing ||
+        (s.awaiting_anchor && !s.anchor.nals)) return;
     uint64_t pts = UINT64_MAX;
     std::memcpy(&pts, static_cast<const uint8_t *>(buffer) + offsetof(fel_gst::BufferHead, pts), sizeof pts);
     const size_t size = s.api.buffer_size(buffer);
@@ -135,6 +142,26 @@ class FelSinkTrace {
         sample = fel_trace_inspect(map.data, map.size, unsigned(s.length_width), window.total);
         s.api.unmap(buffer, &map);
       }
+    }
+    if (s.awaiting_anchor) {
+      // Feed may be seconds ahead of this pad. Compare from the first layer-0
+      // payload also recorded by Feed, regardless of timestamp elision.
+      const auto &layer = sample.packet.layer[0];
+      if (!sample.valid || layer.nals != s.anchor.nals || layer.hash != s.anchor.hash) {
+        if (++s.skipped == 1200) {
+          s.anchor_missing = true;
+          s.stats.status = "anchor not found";
+          s.stats.unavailable = true;
+          std::printf("[fel-trace] id=%u side=sink anchor=missing skipped=%u\n", s.id, s.skipped);
+          std::fflush(stdout);
+        }
+        return;
+      }
+      s.awaiting_anchor = false;
+      s.stats.status = "aligned";
+      std::printf("[fel-trace] id=%u side=sink anchor=matched skipped=%u pts_ns=%llu\n",
+                  s.id, s.skipped, (unsigned long long)pts);
+      std::fflush(stdout);
     }
     window.record("sink", s.id, pts, size, "gst", flags, sample);
     if (window.buffers == fel_trace_limit) window.summary("sink", s.id);
@@ -156,13 +183,13 @@ class FelSinkTrace {
     try {
       s.list_live = std::make_shared<std::atomic<bool>>(true);
     } catch (const std::bad_alloc &) {
-      s.stats.status = "list trace unavailable";
+      s.stats.status = "list trace incomplete";
       return;
     }
     auto *live = new (std::nothrow) std::shared_ptr<std::atomic<bool>>(s.list_live);
     if (!live) {
       s.list_live.reset();
-      s.stats.status = "list trace unavailable";
+      s.stats.status = "list trace incomplete";
       return;
     }
     s.api.weak_ref(list, list_finalized, live);
@@ -188,11 +215,14 @@ class FelSinkTrace {
   static int observe(void *, void *info, void *data) {
     auto &s = **static_cast<std::shared_ptr<State> *>(data);
     std::lock_guard<std::mutex> lock(s.lock);
-    if (s.closed || s.stats.window.buffers >= fel_trace_limit) return fel_gst::probe_ok;
+    if (s.closed) return fel_gst::probe_ok;
     unsigned type = 0;
     std::memcpy(&type, info, sizeof type);
     if (type & fel_gst::event_downstream) {
       if (void *event = s.api.get_event(info)) inspect_caps(s, event);
+    } else if (s.stats.window.buffers >= fel_trace_limit || s.anchor_missing ||
+               (s.awaiting_anchor && !s.anchor.nals)) {
+      return fel_gst::probe_ok;
     } else if (type & fel_gst::buffer) {
       if (void *buffer = s.api.get_buffer(info))
         if (!repeats_list_member(s, buffer)) inspect_buffer(s, buffer);
@@ -245,7 +275,7 @@ public:
           lookup(gst, a.map, "gst_buffer_map") && lookup(gst, a.unmap, "gst_buffer_unmap") &&
           lookup(gst, a.weak_ref, "gst_mini_object_weak_ref") &&
           lookup(gst, a.buffer_size, "gst_buffer_get_size") && lookup(gst, a.buffer_flags, "gst_buffer_get_flags"))) {
-      s.stats.status = "APIs unavailable";
+      s.stats = FelSinkStats("APIs unavailable", true);
       return;
     }
     s.buffer_type = buffer_type();
@@ -255,18 +285,41 @@ public:
     if (!state || !state->buffer_type || pad) return;
     std::lock_guard<std::mutex> lock(state->lock);
     pad = state->api.get_pad(element, "sink");
-    if (!pad) { state->stats.status = "pad unavailable"; return; }
+    if (!pad) { state->stats = FelSinkStats("pad unavailable", true); return; }
     auto *context = new (std::nothrow) std::shared_ptr<State>(state);
-    if (!context) { state->stats.status = "allocation failed"; return; }
+    if (!context) { state->stats = FelSinkStats("allocation failed", true); return; }
     hook = state->api.add_probe(pad, fel_gst::buffer | fel_gst::buffer_list | fel_gst::event_downstream,
                                observe, context, free_context);
-    state->stats.status = hook ? "attached" : "attach failed";
+    state->stats = hook ? FelSinkStats("attached") : FelSinkStats("attach failed", true);
     std::printf("[fel-trace] id=%u side=sink status=%s\n", state->id, state->stats.status);
     std::fflush(stdout);
   }
 
+  bool rearm(unsigned id) {
+    if (!state) return false;
+    std::lock_guard<std::mutex> lock(state->lock);
+    if (!hook || state->closed) return false;
+    if (state->stats.window.buffers && state->stats.window.buffers < fel_trace_limit)
+      state->stats.window.summary("sink", state->id);
+    state->id = id;
+    state->stats = FelSinkStats("waiting for Feed");
+    state->awaiting_anchor = true;
+    state->anchor_missing = false;
+    state->anchor = FelTraceDigest{};
+    state->skipped = 0;
+    return true;
+  }
+
+  void set_anchor(FelTraceDigest layer0) {
+    if (!state) return;
+    std::lock_guard<std::mutex> lock(state->lock);
+    if (!state->awaiting_anchor || state->anchor.nals) return;
+    state->anchor = layer0;
+    state->stats.status = "waiting at decoder";
+  }
+
   FelSinkStats samples() const {
-    if (!state) return FelSinkStats("unavailable");
+    if (!state) return FelSinkStats("unavailable", true);
     std::lock_guard<std::mutex> lock(state->lock);
     return state->stats;
   }

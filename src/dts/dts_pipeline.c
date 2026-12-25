@@ -121,6 +121,14 @@ int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) {
   }
   return p->api->load(p->native,m,t);
 }
+#ifdef NV_FEL_TEST
+int dts_pipeline_trace_scene(DtsPipeline *p, double position) {
+  if (!p) return 0;
+  int (*trace_scene)(void *, double);
+  *(void **)(&trace_scene) = dlsym(p->library, "nuvio_dts_adapter_trace_scene");
+  return trace_scene && trace_scene(p->native, position);
+}
+#endif
 int dts_pipeline_feed(DtsPipeline *p, const DtsFrame *f) { return p && f ? p->api->feed(p->native,f) : -1; }
 int dts_pipeline_play(DtsPipeline *p) { return p ? p->api->play(p->native) : 0; }
 int dts_pipeline_pause(DtsPipeline *p) { return p ? p->api->pause(p->native) : 0; }

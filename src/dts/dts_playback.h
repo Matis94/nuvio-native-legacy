@@ -35,6 +35,7 @@ void dts_playback_next_dv(int enabled);
 void dts_playback_next_p7(int enabled);
 #ifdef NV_FEL_TEST
 void dts_playback_next_fel_p7_mode(int mode);
+void dts_playback_trace_scene(DtsPlayback *p);
 #endif
 #ifdef NV_DV7_MAPPING_TEST
 void dts_playback_next_p7_mapping(int enabled);

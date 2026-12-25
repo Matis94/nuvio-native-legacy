@@ -18,6 +18,9 @@ int dts_pipeline_play(DtsPipeline *);
 int dts_pipeline_pause(DtsPipeline *);
 int dts_pipeline_flush(DtsPipeline *, double);
 int dts_pipeline_eos(DtsPipeline *);
+#ifdef NV_FEL_TEST
+int dts_pipeline_trace_scene(DtsPipeline *, double position);
+#endif
 /* Optional native capability: returns zero when unavailable/refused. */
 int dts_pipeline_volume(DtsPipeline *, int pct);
 void dts_pipeline_destroy(DtsPipeline *);

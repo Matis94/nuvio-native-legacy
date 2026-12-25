@@ -49,7 +49,7 @@ class FelDecoderProbe {
     bool dv_layer = false;
     void *video_decoder = nullptr;  // Owned until this startup observer is removed.
     char decoder[64] = "";
-    FelSinkTrace sink;
+    std::shared_ptr<FelSinkTrace> sink;
   };
 
   void *gst = nullptr;
@@ -57,6 +57,7 @@ class FelDecoderProbe {
   unsigned long hook = 0;
   void (*remove_hook)(unsigned, unsigned long) = nullptr;
   Observation *result = nullptr;  // Owned by the signal hook.
+  std::shared_ptr<FelSinkTrace> sink;
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false, before_load = false;
@@ -127,7 +128,7 @@ class FelDecoderProbe {
     }
     if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
-      observation->sink.attach(element);
+      if (observation->sink) observation->sink->attach(element);
     }
     return 1;
   }
@@ -156,7 +157,12 @@ public:
 
   void start(bool early, bool configure = false, unsigned trace_id = 0) {
     if (hook || unavailable) return;
-    if (!gst) gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE);
+    if (!gst) {
+      const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
+      // Only SHVC opts into initializing the system GStreamer before the
+      // first Load could create GstDVBin. Other playback stays on its usual path.
+      gst = dlopen("libgstreamer-1.0.so.0", flags | (early && configure ? 0 : RTLD_NOLOAD));
+    }
     if (!gst) return;
 
     int (*initialized)();
@@ -165,7 +171,17 @@ public:
       status = "GStreamer probe APIs unavailable";
       return;
     }
-    if (!initialized()) return;
+    if (!initialized()) {
+      if (!early || !configure) return;
+      int (*init_check)(int *, char ***, void **);
+      if (!lookup(init_check, "gst_init_check") || !init_check(nullptr, nullptr, nullptr)) {
+        status = "GStreamer cold initialization failed";
+        unavailable = true;
+        return;
+      }
+      std::printf("[fel-shvc] GStreamer initialized before Starfish Load\n");
+      std::fflush(stdout);
+    }
 
     unavailable = true;
     status = "GStreamer probe APIs unavailable";
@@ -184,7 +200,14 @@ public:
         return;
       }
       observation->string_type = type_from_name("gchararray");
-      if (trace_id) observation->sink.init(trace_id, gst);
+      if (trace_id) {
+        try { sink = std::make_shared<FelSinkTrace>(); }
+        catch (const std::bad_alloc &) { /* Setup still works without trace storage. */ }
+        if (sink) {
+          sink->init(trace_id, gst);
+          observation->sink = sink;
+        }
+      }
     }
     GType (*bin_type)();
     void *(*class_ref)(GType);
@@ -216,9 +239,11 @@ public:
   }
 
   FelSinkStats sink_samples() const {
-    std::lock_guard<std::mutex> life(lifetime);
-    return result ? result->sink.samples() : FelSinkStats("unavailable");
+    return sink ? sink->samples() : FelSinkStats("unavailable", true);
   }
+
+  bool rearm_sink(unsigned id) { return sink && sink->rearm(id); }
+  void set_sink_anchor(FelTraceDigest layer0) { if (sink) sink->set_anchor(layer0); }
 
   bool decoder_configured() const {
     std::lock_guard<std::mutex> life(lifetime);
@@ -258,13 +283,18 @@ public:
     }
   }
 
-  void stop() {
+  void stop_observing() {
     {
       std::lock_guard<std::mutex> life(lifetime);
       result = nullptr;
     }
     if (hook) remove_hook(signal, hook);
     hook = 0;
+  }
+
+  void stop() {
+    stop_observing();
+    sink.reset();
     if (gst) dlclose(gst);
     gst = nullptr;
   }

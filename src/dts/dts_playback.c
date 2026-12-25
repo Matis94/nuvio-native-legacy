@@ -80,6 +80,10 @@ struct DtsPlayback {
   char events[DTS_EVENTS][DTS_EVENT_SIZE];
   int event_read, event_write, event_count;
   int stop, pause, pause_dirty, seek_dirty, audio_dirty, volume, volume_dirty;
+#ifdef NV_FEL_TEST
+  int trace_scene_requested;
+  double trace_scene_position;
+#endif
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
   unsigned shvc_clocks, shvc_clock_repeat, shvc_clock_reverse;
   DtsTrack selected;
@@ -724,6 +728,11 @@ static void *run(void *user) {
     presented = p->presented; preroll = p->preroll_target;
     volume = p->volume; volume_dirty = p->volume_dirty; p->volume_dirty = 0;
     subtitle = p->subtitle_dirty; p->subtitle_dirty = 0; subtitle_stream = p->subtitle_stream;
+#ifdef NV_FEL_TEST
+    const int trace_scene = p->trace_scene_requested;
+    const double trace_position = p->trace_scene_position;
+    p->trace_scene_requested = 0;
+#endif
     pthread_mutex_unlock(&p->lock);
     if (stop) break;
     { double pf; pthread_mutex_lock(&p->lock); pf = p->prefetch_req; p->prefetch_req = 0; pthread_mutex_unlock(&p->lock);
@@ -1079,6 +1088,9 @@ static void *run(void *user) {
     }
     /* Native volume is optional. Reapply after each Load completion. */
     if (volume_dirty) (void)dts_pipeline_volume(p->pipeline, volume);
+#ifdef NV_FEL_TEST
+    if (trace_scene && shvc) (void)dts_pipeline_trace_scene(p->pipeline, trace_position);
+#endif
     reportBuffer(p, fed_audio, fed_video);
     /* Native load completion needs preroll even when opened paused. */
     if (paused && !seek_preroll && !dv_audio_hold && !network_hold && (complete || position > preroll + 2.0)) {
@@ -1589,6 +1601,18 @@ int dts_playback_event(DtsPlayback *p, char *json, size_t n) {
   pthread_mutex_unlock(&p->lock);
   return have;
 }
+#ifdef NV_FEL_TEST
+void dts_playback_trace_scene(DtsPlayback *p) {
+  if (!p) return;
+  pthread_mutex_lock(&p->lock);
+  if (p->status.info.dovi_shvc && p->clock_seen) {
+    p->trace_scene_requested = 1;
+    p->trace_scene_position = p->presented;
+    pthread_cond_signal(&p->wake);
+  }
+  pthread_mutex_unlock(&p->lock);
+}
+#endif
 void dts_playback_volume(DtsPlayback *p, int percent) {
   if (!p) return;
   if (percent < 0) percent = 0;

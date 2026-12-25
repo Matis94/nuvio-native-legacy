@@ -5359,6 +5359,10 @@ static void hlsBombear(void) {
 #endif
 
 #ifdef NV_FEL_TEST
+void video_fel_trace_scene(void) {
+  dts_playback_trace_scene(dtsSessao);
+}
+
 int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]) {
   if (!felHud[0][0]) return 0;
   memcpy(lines, felHud, sizeof felHud);

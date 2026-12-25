@@ -115,9 +115,11 @@ struct Pipeline {
   uint64_t shvc_display_aus=0, shvc_reference_aus=0;
   FelDecoderProbe fel_probe;
   unsigned fel_trace_id = 0;
+  uint64_t fel_trace_start_au = 0;
   FelTraceWindow fel_trace_feed;
   FelTracePacket fel_trace_pending;
-  bool fel_trace_ready = false, fel_probe_checked = false;
+  bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
+  bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
 #endif
@@ -153,6 +155,11 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
   p->event(p->user,j.c_str());
 }
 #ifdef NV_FEL_TEST
+static unsigned next_fel_trace_id() {
+  static std::atomic<unsigned> next{1};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 /* Observe only the selected FEL session's decoder startup. */
 static void fel_probe_progress(Pipeline *p, bool finish = false) {
   if (!p->fel_probe_active) return;
@@ -172,12 +179,11 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
         p->poisoned = true;
       }
     }
-    if (finish || !p->shvc_enabled || p->poisoned) {
-      p->fel_probe.stop();
-      p->fel_probe_active = false;
-    }
+    if (finish || !p->shvc_enabled || p->poisoned) p->fel_probe.stop();
+    else p->fel_probe.stop_observing();  // Keep the passive sink measurement for scene marks.
+    p->fel_probe_active = false;
   } else if (!p->fel_probe.watching()) {
-    p->fel_probe.start(false, p->shvc_enabled, p->fel_trace_id);
+    p->fel_probe.start(false);
     if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
   }
 }
@@ -190,8 +196,8 @@ static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
     p->fel_trace_ready = false;
     if (feed.buffers == fel_trace_limit) feed.summary("feed", p->fel_trace_id);
   }
-  if (!p->fel_probe_active ||
-      (p->fel_buffers != 1 && p->fel_buffers != fel_trace_limit && p->fel_buffers % 30 != 0)) return;
+  const uint64_t count = p->fel_buffers - p->fel_trace_start_au;
+  if (p->fel_trace_done || (count != 1 && count != fel_trace_limit && count % 30 != 0)) return;
 
   const auto sink = p->fel_probe.sink_samples();
   char detail[128];
@@ -201,11 +207,8 @@ static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
                 sink.window.total.rpu.nals, sink.window.invalid ? " | unreadable" : "");
   stage(p,"fel-trace",detail);
   std::fflush(stdout);
-  if (p->fel_probe_checked &&
-      (sink.window.buffers >= fel_trace_limit || p->fel_buffers >= 3 * fel_trace_limit)) {
-    p->fel_probe.stop();
-    p->fel_probe_active = false;
-  }
+  if (p->fel_probe_checked && (sink.window.buffers >= fel_trace_limit || sink.unavailable))
+    p->fel_trace_done = true;
 }
 
 /* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
@@ -424,7 +427,6 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   /* Foreground notification is advisory: both reference players still Load
    * when it returns false. The visible application's state is already managed
    * by webOS; let Load report whether resources can actually be acquired. */
-  if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
       pass ? pass : "AAC",m->channels); stage(p,"native-load-requested",d); }
 #ifdef NV_DTS_PICTURE_DIAG
@@ -451,9 +453,8 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     stage(p,"fel-load",detail);
   }
   if (p->shvc_enabled) {
-    static std::atomic<unsigned> next_trace_id{1};
-    p->fel_trace_id = next_trace_id.fetch_add(1, std::memory_order_relaxed);
-    std::printf("[fel-trace] id=%u begin target_ns=%lld limit=%u\n",
+    p->fel_trace_id = next_fel_trace_id();
+    std::printf("[fel-trace] id=%u begin kind=load target_ns=%lld limit=%u\n",
                 p->fel_trace_id, (long long)target_ns(target), fel_trace_limit);
     std::fflush(stdout);
   }
@@ -461,9 +462,15 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     p->fel_probe_active = true;
     p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id);
     const char *detail = p->fel_probe.watching();
+    if (p->shvc_enabled && !detail) {
+      fel_probe_progress(p, true);
+      p->error = "SHVC/FEL could not install the decoder observer before Starfish Load";
+      return 0;
+    }
     stage(p, "fel-probe", detail ? detail : "SHVC probe: waiting for GStreamer");
   }
 #endif
+  if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   if (!p->n.load(p->sf,j.str().c_str(),callback,p)) {
 #ifdef NV_FEL_TEST
     if (p->fel_diagnose) stage(p,"fel-state","Starfish Load refused");
@@ -475,11 +482,6 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #ifdef NV_FEL_TEST
   if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
-  if (p->shvc_enabled && p->fel_probe_active && !p->fel_probe.watching()) {
-    fel_probe_progress(p, true);
-    p->error = "SHVC/FEL needs an in-process decoder observer before Feed";
-    return 0;
-  }
   if (p->poisoned) return 0;
 #endif
   refresh_media(p);
@@ -575,6 +577,18 @@ static int feed(void *ctx,const DtsFrame *f) {
      * before Feed, and add it to the accepted sequence only on Ok. */
     p->fel_trace_pending = fel_trace_inspect(p->pending.data(), p->pending.size(), 0, p->fel_trace_feed.total);
     p->fel_trace_ready = true;
+    if (p->fel_trace_needs_anchor) {
+      const auto &packet = p->fel_trace_pending;
+      const auto &layer0 = packet.packet.layer[0];
+      p->fel_trace_ready = packet.valid && layer0.nals;
+      if (p->fel_trace_ready) {
+        p->fel_probe.set_sink_anchor(layer0);
+        std::printf("[fel-trace] id=%u side=feed anchor=armed pts_ns=%lld v0=%u/%016llx\n",
+                    p->fel_trace_id, (long long)f->pts_ns, layer0.nals, (unsigned long long)layer0.hash);
+        std::fflush(stdout);
+        p->fel_trace_needs_anchor = false;
+      }
+    }
   }
 #endif
   const std::string result = p->n.feed(p->sf,j);
@@ -723,6 +737,31 @@ extern "C" const DtsAdapter *nuvio_dts_adapter_v2() {
   return &api;
 }
 #ifdef NV_FEL_TEST
+extern "C" int nuvio_dts_adapter_trace_scene(void *ctx, double position) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || !p->shvc_enabled || !p->loaded || p->poisoned || !valid_target(position)) return 0;
+  const unsigned id = next_fel_trace_id();
+  if (!p->fel_probe_checked || !p->fel_probe.rearm_sink(id)) {
+    stage(p,"fel-trace","Scene trace: decoder not ready");
+    return 0;
+  }
+
+  auto &feed = p->fel_trace_feed;
+  if (feed.buffers && feed.buffers < fel_trace_limit) feed.summary("feed", p->fel_trace_id);
+  p->fel_trace_id = id;
+  p->fel_trace_start_au = p->fel_buffers;
+  feed = FelTraceWindow{};
+  p->fel_trace_ready = p->fel_trace_done = false;
+  p->fel_trace_needs_anchor = true;
+  std::printf("[fel-trace] id=%u begin kind=scene marked_ns=%lld limit=%u\n",
+              id, (long long)target_ns(position), fel_trace_limit);
+  std::fflush(stdout);
+  char detail[112];
+  std::snprintf(detail,sizeof detail,"Trace #%u | scene %.3fs | waiting for next Feed AU",id,position);
+  stage(p,"fel-trace",detail);
+  return 1;
+}
+
 extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p || p->loaded) return 0;

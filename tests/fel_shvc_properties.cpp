@@ -141,6 +141,21 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
     const auto next = fel_trace_inspect(layer0.data(),layer0.size(),4,expected.cumulative);
     assert(after.window.buffers == 3 && after.window.total.ordered.nals == 4);
     assert(after.window.total.ordered.hash == next.cumulative.ordered.hash);
+
+    // A scene mark keeps the pad and its negotiated format after the global
+    // startup observer is gone. Data already queued by Starfish is skipped.
+    probe.stop_observing();
+    assert(!probe.watching() && probe.rearm_sink(id + 100));
+    assert(gst_pad_push(src,make_buffer(layer0)) == GST_FLOW_OK);
+    assert(probe.sink_samples().window.buffers == 0);
+    probe.set_sink_anchor(expected.packet.layer[0]);
+    assert(gst_pad_push(src,make_buffer(layer1_rpu)) == GST_FLOW_OK);
+    assert(probe.sink_samples().window.buffers == 0);
+    assert(gst_pad_push(src,make_buffer(layer0)) == GST_FLOW_OK);
+    assert(gst_pad_push(src,make_buffer(layer1_rpu)) == GST_FLOW_OK);
+    const auto scene = probe.sink_samples();
+    assert(!std::strcmp(scene.status,"aligned") && scene.window.buffers == 2);
+    assert(scene.window.total.ordered.hash == expected.cumulative.ordered.hash);
   }
 
   probe.stop();
@@ -152,8 +167,11 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
 }
 
 extern "C" int check_fel_shvc_properties() {
-  gst_init(nullptr, nullptr);
+  assert(!gst_is_initialized());
   FelDecoderProbe probe;
+  probe.start(true, true);
+  assert(gst_is_initialized() && probe.watching());
+  probe.stop();
   auto *bin = GST_BIN(gst_bin_new(nullptr));
   auto *decoder = GST_ELEMENT(g_object_new(gst_lx_video_dec_get_type(), nullptr));
 
