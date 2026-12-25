@@ -29,9 +29,10 @@
 /* Keep enough media queued to cover multi-second HTTP range reads on TVs.
  * Compressed byte limits in the native pipeline remain the hard memory cap. */
 #define DTS_FEED_AHEAD_SECONDS 6.0
-/* SHVC feeds reference AUs in addition to the displayed pictures. Limit the
- * steady-state burst while keeping the existing preroll and refill budget. */
+/* Use the SHVC budget from Load onward, including while its clock is starting. */
 #define DTS_SHVC_FEED_AHEAD_SECONDS 2.5
+#define DTS_SHVC_PROBE_AHEAD_SECONDS 3.25
+#define DTS_SHVC_PROBE_WAIT_SECONDS 1.25
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
 #define DTS_DV_SEEK_SECONDS 4.0
@@ -177,9 +178,19 @@ static void nativeEvent(void *user, const char *json) {
           else if(seconds>p->clock_anchor+0.02) { p->clock_advances++;p->clock_anchor=seconds; }
         }
         if (p->status.info.dovi_shvc) {
+          const double seconds = time / 1000.0;
           ++p->shvc_clocks;
-          if (p->clock_seen && time / 1000.0 == p->presented) ++p->shvc_clock_repeat;
-          if (p->clock_seen && time / 1000.0 < p->presented) ++p->shvc_clock_reverse;
+          if (p->clock_seen && seconds == p->presented) ++p->shvc_clock_repeat;
+          /* A SHVC seek uses a new native Load. A backwards callback from
+           * the current decoder (e.g. at Pause/Play) cannot be a new segment. */
+          if (p->clock_seen && seconds < p->presented) {
+            if (++p->shvc_clock_reverse <= 3) {
+              printf("[fel-shvc] dropped backward clock %.3f; keeping %.3f\n",seconds,p->presented);
+              fflush(stdout);
+            }
+            pthread_mutex_unlock(&p->lock);
+            return;
+          }
         }
         p->presented = time / 1000.0;
         p->clock_seen = 1;
@@ -553,10 +564,12 @@ typedef struct {
 } DtsRate;
 typedef struct {
   double position, changed_at, full_since;
-  int advanced;
+  double shvc_paced_since;
+  int advanced, shvc_probe;
 } DtsStall;
 static void resetStall(DtsStall *stall, double position) {
-  *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC), .full_since = -1};
+  *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC),
+    .full_since = -1, .shvc_paced_since = -1};
 }
 static int stalled(const DtsStall *s, double now, double limit) {
   return s->advanced && s->full_since >= 0 && now >= 0 &&
@@ -821,14 +834,17 @@ static void *run(void *user) {
 #endif
     if (clock_seen && presented > stall.position + 0.001) {
       stall.advanced = 1; stall.position = presented; stall.changed_at = wall;
+      stall.shvc_paced_since = -1;
+      stall.shvc_probe = 0;
       native_unhealthy = 0;
       recovery_waiting = 0;
     }
     if (!dv_audio_hold && !network_hold && (recovery_waiting || (complete && clock_seen)) && stalled(&stall, wall, DTS_STALL_SEEK_SECONDS)) native_unhealthy = 1;
     if (pause || dv_audio_hold || network_hold || (!recovery_waiting && (!complete || !clock_seen || seek_preroll)) || eof) stall.full_since = -1;
     const int shvc = dts_engine_info(p->engine)->dovi_shvc;
-    const double feed_ahead = shvc && clock_seen && !pause && !seek && !audio &&
-      !seek_preroll && !dv_audio_hold && !network_hold ? DTS_SHVC_FEED_AHEAD_SECONDS : DTS_FEED_AHEAD_SECONDS;
+    if (pause || dv_audio_hold || network_hold) stall.shvc_paced_since = -1;
+    const double feed_ahead = !shvc ? DTS_FEED_AHEAD_SECONDS :
+      stall.shvc_probe ? DTS_SHVC_PROBE_AHEAD_SECONDS : DTS_SHVC_FEED_AHEAD_SECONDS;
     reportRate(p, &rate, presented, fed_audio, fed_video, clock_seen,
                pause || network_hold, complete, seek_preroll, shvc ? feed_ahead : 0,
                clock_seen ? wall-stall.changed_at : 0);
@@ -1238,8 +1254,24 @@ static void *run(void *user) {
        * until BOTH streams have lead. Stopping on one audio packet alone could
        * hide later video packets and stall the native video presentation clock.
        * Native byte backpressure remains the fallback for extreme skew. */
-      if (complete && fed_audio - presented > feed_ahead + 0.000001 &&
-          fed_video - presented > feed_ahead + 0.000001) {
+      const double pace_from = shvc ? fmax(presented,preroll) : presented;
+      if (complete && fed_audio - pace_from > feed_ahead + 0.000001 &&
+          fed_video - pace_from > feed_ahead + 0.000001) {
+        /* Probe whether the decoder is waiting for more coded units. Expand
+         * once per clock stop, and only when our own limit is the blocker. */
+        if (shvc && !stall.shvc_probe && !pause && !dv_audio_hold && !network_hold) {
+          if (stall.shvc_paced_since < 0) stall.shvc_paced_since = wall;
+          if (wall - stall.shvc_paced_since >= DTS_SHVC_PROBE_WAIT_SECONDS) {
+            stall.shvc_probe = 1;
+            char event[280];
+            snprintf(event,sizeof event,
+              "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue probe %.2fs -> %.2fs | %s %.3f | A %.2fs V %.2fs\"}}",
+              feed_ahead,DTS_SHVC_PROBE_AHEAD_SECONDS,clock_seen?"clock":"target",pace_from,
+              fed_audio-pace_from,fed_video-pace_from);
+            nativeEvent(p,event);
+            continue;
+          }
+        }
         if (!pause && (clock_seen || recovery_waiting) && stall.full_since < 0) stall.full_since = clockSeconds(CLOCK_MONOTONIC);
         rate.paced++; rest(p); continue;
       }
@@ -1282,6 +1314,7 @@ static void *run(void *user) {
         }
         have_frame = 0;
       } else {
+        stall.shvc_paced_since = -1;
 #ifdef NV_DTS_WEBOS_RECOVERY
         if((network_hold || dv_audio_hold) && !seek_preroll && complete && refill_full_since<0)
           refill_full_since=feed_ended;

@@ -352,7 +352,8 @@ int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
   }
  }
  if(!p->completed) { p->completed=1;p->event(p->user,"{\"loadCompleted\":{}}"); }
- if(scenario==SHVC_PACING && f->kind==DTS_VIDEO && !(f->flags&DTS_FRAME_SHVC_REFERENCE) && !p->packets++) {
+ if(scenario==SHVC_PACING && p->generation==1 && f->kind==DTS_VIDEO &&
+    !(f->flags&DTS_FRAME_SHVC_REFERENCE) && !p->packets++) {
   char clock[96];
   snprintf(clock,sizeof clock,"{\"currentTime\":{\"currentTime\":%lld}}",(long long)(f->pts_ns/1000000));
   p->event(p->user,clock);
@@ -1092,12 +1093,23 @@ int main(int argc,char **argv) {
   emit("{\"currentTime\":{\"currentTime\":1000}}");
   wait_count(&accepted,75);wait_settled();
   assert(count(&accepted)==75);
+  emit("{\"currentTime\":{\"currentTime\":171}}");
+  char event[2048];
+  while(dts_playback_event(p,event,sizeof event)) assert(!strstr(event,"\"currentTime\":171"));
   dts_playback_seek(p,20);
-  wait_count(&loads,2);wait_count(&accepted,78);
+  wait_count(&loads,2);wait_count(&accepted,130);wait_settled();
+  assert(count(&accepted)==130); /* The 2.5s budget applies before FrameReady after seek. */
   assert(count(&seeks)==1 && count(&flushes)==0 && count(&opens)==1);
   assert(last_load_target==20);
+  atomic_fetch_add(&hold_wall_offset,INT64_C(2000000000));
+  wait_count(&accepted,144);wait_settled();
+  assert(count(&accepted)==144); /* Allow one bounded probe while the clock is quiet. */
+  atomic_fetch_add(&hold_wall_offset,INT64_C(2000000000));
+  wait_settled();assert(count(&accepted)==144);
+  emit("{\"currentTime\":{\"currentTime\":21000}}");
+  wait_count(&accepted,150);wait_settled();assert(count(&accepted)==150);
   dts_playback_close(p);
-  puts("PASS SHVC pacing: reference preroll, display lead limit, clock release, and one fresh Load for seek");
+  puts("PASS SHVC pacing: reject backwards clocks, bound seek preroll and probe, restore normal pacing on progress");
  } else if(!strcmp(argv[1],"pacing")) {
   scenario=PACING;p=start(0,4,NULL,0,0);wait_count(&accepted,131);
   for(int i=0;i<40;i++)nap();
@@ -1318,7 +1330,7 @@ int dts_pipeline_volume(DtsPipeline *p,int pct) {
 /* Deterministic CPU-budget check; native waits still use the real wall clock. */
 int __real_clock_gettime(clockid_t,struct timespec *);
 int __wrap_clock_gettime(clockid_t clock,struct timespec *out) {
- if((hold_fixture || mp4_seek_case) && clock==CLOCK_MONOTONIC) {
+ if((hold_fixture || mp4_seek_case || scenario==SHVC_PACING) && clock==CLOCK_MONOTONIC) {
   int r=__real_clock_gettime(clock,out);int64_t ns=out->tv_nsec+atomic_load(&hold_wall_offset);
   out->tv_sec+=ns/INT64_C(1000000000);out->tv_nsec=ns%INT64_C(1000000000);return r;
  }
