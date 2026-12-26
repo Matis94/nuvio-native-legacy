@@ -17,6 +17,7 @@ extern "C" {
 #include <dlfcn.h>
 #include <atomic>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -41,6 +42,9 @@ struct Native {
        (*unload)(SF *) = nullptr, (*foreground)(SF *) = nullptr;
   const char *(*id)(SF *) = nullptr;
   bool (*volume)(SF *,const char *) = nullptr;
+#ifdef NV_FEL_TEST
+  bool (*render_queue)(SF *, int &) = nullptr;
+#endif
   ~Native() { if (lib) dlclose(lib); }
   template<typename T> bool symbol(T &out, const char *name) {
     out = reinterpret_cast<T>(dlsym(lib, name));
@@ -67,6 +71,10 @@ struct Native {
 #endif
     seek = reinterpret_cast<decltype(seek)>(dlsym(lib,"_ZN17StarfishMediaAPIs4SeekEPKc")); /* Optional: reload remains available. */
     volume = reinterpret_cast<decltype(volume)>(dlsym(lib,"_ZN17StarfishMediaAPIs9setVolumeEPKc")); /* Optional. */
+#ifdef NV_FEL_TEST
+    render_queue = reinterpret_cast<decltype(render_queue)>(
+        dlsym(lib, "_ZN17StarfishMediaAPIs25getVideoRenderQueueLengthERi"));
+#endif
     return symbol(ctor,"_ZN17StarfishMediaAPIsC1EPKc") &&
       symbol(dtor,"_ZN17StarfishMediaAPIsD1Ev") &&
       symbol(load,"_ZN17StarfishMediaAPIs4LoadEPKcPFvixS1_PvES2_") &&
@@ -122,6 +130,10 @@ struct Pipeline {
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false, shvc_whole_au = false;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
+  std::atomic<bool> fel_output_enabled{false};
+  std::atomic<unsigned> native_drop_events{0};
+  std::atomic<int64_t> native_drop_value{0};
+  std::chrono::steady_clock::time_point fel_output_next;
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -129,11 +141,11 @@ struct Pipeline {
 #ifdef NV_FEL_TEST
     if (fel_trace_id && fel_trace_feed.buffers < fel_trace_limit)
       fel_trace_feed.summary("feed", fel_trace_id);
-    if (!shvc_whole_au) fel_probe.stop();
+    if (!shvc_whole_au && !fel_output_enabled) fel_probe.stop();
 #endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
 #ifdef NV_FEL_TEST
-    if (shvc_whole_au) fel_probe.stop();
+    if (shvc_whole_au || fel_output_enabled) fel_probe.stop();
 #endif
     /* Pending pointer storage survives all native teardown calls. */
   }
@@ -182,13 +194,59 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
         p->poisoned = true;
       }
     }
-    if (finish || !p->shvc_enabled || p->poisoned) p->fel_probe.stop();
-    else p->fel_probe.stop_observing();  // Keep the passive sink measurement for scene marks.
+    if (finish || (!p->shvc_enabled && !p->fel_output_enabled) || p->poisoned) p->fel_probe.stop();
+    else p->fel_probe.stop_observing();  // Keep the pad probes alive for the selected session.
     p->fel_probe_active = false;
   } else if (!p->fel_probe.watching()) {
     p->fel_probe.start(false);
     if (const char *detail = p->fel_probe.watching()) stage(p, "fel-probe", detail);
   }
+}
+
+static std::string fel_count(bool available, uint64_t value) {
+  return available ? std::to_string(value) : "n/a";
+}
+
+/* Feed and Play run on the adapter worker. Query the native queue here,
+ * outside the firmware callback, and publish at most one sample per second. */
+static void fel_output_progress(Pipeline *p) {
+  if (!p->fel_output_enabled) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now < p->fel_output_next) return;
+  p->fel_output_next = now + std::chrono::seconds(1);
+  const auto stats = p->fel_probe.output_samples();
+  int queue = -1;
+  const bool queue_ok = p->completed && p->n.render_queue && p->n.render_queue(p->sf, queue) && queue >= 0;
+  const unsigned events = p->native_drop_events.load(std::memory_order_relaxed);
+  const auto last_event = p->native_drop_value.load(std::memory_order_relaxed);
+  const auto &dec = stats.decoder;
+  const auto &sink = stats.renderer;
+  const auto out = fel_count(dec.pads, dec.buffers);
+  const auto in = fel_count(sink.pads, sink.buffers);
+  const auto render_q = fel_count(queue_ok, queue_ok ? unsigned(queue) : 0u);
+  const auto rendered = fel_count(stats.sink_stats, stats.rendered);
+  const auto dropped = fel_count(stats.sink_stats, stats.dropped);
+  char detail[128];
+  std::snprintf(detail, sizeof detail, "Dec out %s | Sink in %s | renderQ %s", out.c_str(), in.c_str(), render_q.c_str());
+  stage(p, "fel-output", detail);
+  std::snprintf(detail, sizeof detail, "Rendered %s | dropped %s | Native drop events %u",
+                rendered.c_str(), dropped.c_str(), events);
+  stage(p, "fel-renderer", detail);
+  std::printf("[fel-out] mode=%s status=%s decPads=%u sinkPads=%u renderQ=%s rendered=%s dropped=%s nativeDropEvents=%u lastDropValue=%s\n",
+              p->shvc_whole_au ? "B" : "8.1/single", stats.status, dec.pads, sink.pads,
+              render_q.c_str(), rendered.c_str(), dropped.c_str(), events,
+              events ? std::to_string(last_event).c_str() : "n/a");
+  for (const auto *sample : {&dec, &sink}) {
+    if (!sample->pads) continue;
+    const auto pts = fel_count(sample->pts != UINT64_MAX, sample->pts);
+    const auto luma = sample->y_min < 0 ? std::string("n/a") :
+        std::to_string(sample->y_min) + "-" + std::to_string(sample->y_max);
+    std::printf("[fel-out] side=%s buffers=%llu gaps=%llu pts_ns=%s caps=%s memory=%s luma=%s\n",
+                sample == &dec ? "dec" : "renderer", (unsigned long long)sample->buffers,
+                (unsigned long long)sample->gaps, pts.c_str(), sample->caps[0] ? sample->caps : "n/a",
+                sample->memory[0] ? sample->memory : "n/a", luma.c_str());
+  }
+  std::fflush(stdout);
 }
 
 static bool fel_whole_au_ok(Pipeline *p) {
@@ -292,6 +350,13 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
 #ifdef NV_FEL_TEST
+  constexpr int dropped_frame_event = 0x30; // PF_EVENT_TYPE_DROPPED_FRAME in the native API.
+  if (type == dropped_frame_event && p->fel_output_enabled) {
+    // Firmware versions may give this numeric payload different meanings.
+    p->native_drop_value.store(value, std::memory_order_relaxed);
+    p->native_drop_events.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->fel_diagnose && !p->fel_frame_reported) {
     if (p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
     if (!p->fel_frame_reported.exchange(true))
@@ -388,6 +453,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
 #ifdef NV_FEL_TEST
   p->shvc_whole_au = p->shvc_enabled && m->dovi_shvc == DTS_SHVC_WHOLE_AU;
+  p->fel_output_enabled = p->shvc_whole_au || (!p->shvc_enabled && m->dovi_fel_single_control && valid_dv && m->dovi_profile == 8);
   const bool fel_p7 = v && !strcmp(v, "H265") &&
     nv_fel_test_p7(m->dovi_profile, m->dovi_el_present, m->dovi_bl_present, m->dovi_rpu_present);
   if (fel_p7) { valid_dv = true; track_type = "dual"; }
@@ -478,9 +544,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
                 (long long)target_ns(target), fel_trace_limit);
     std::fflush(stdout);
   }
-  if (fel_p7 || p->shvc_enabled) {
+  if (fel_p7 || p->shvc_enabled || p->fel_output_enabled) {
     p->fel_probe_active = true;
-    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id, p->shvc_whole_au);
+    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id, p->shvc_whole_au, p->fel_output_enabled);
     const char *detail = p->fel_probe.watching();
     if (p->shvc_enabled && !detail) {
       fel_probe_progress(p, true);
@@ -504,6 +570,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   if (p->fel_diagnose && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return 0;
+  fel_output_progress(p);
 #endif
   refresh_media(p);
   stage(p,"native-load-accepted");
@@ -534,6 +601,13 @@ static int play(void *ctx) {
       stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
   }
 #endif
+#ifdef NV_FEL_TEST
+  if (p->fel_output_enabled && !p->started) {
+    // The downstream chain can finish linking between Load and initial Play.
+    p->fel_output_next = {};
+    fel_output_progress(p);
+  }
+#endif
   if (!p->n.play(p->sf)) {
 #ifdef NV_FEL_TEST
     fel_probe_progress(p, true);
@@ -555,6 +629,7 @@ static int feed(void *ctx,const DtsFrame *f) {
 #ifdef NV_FEL_TEST
   if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return -1;
+  fel_output_progress(p);
 #endif
   try { p->pending.assign(f->data,f->data+f->size); }
   catch (...) { p->error = "packet copy allocation failed"; return -1; }

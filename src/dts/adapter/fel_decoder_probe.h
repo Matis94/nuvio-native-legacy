@@ -10,6 +10,7 @@
 #include <new>
 #include "fel_sink_trace.h"
 #include "fel_au_bridge.h"
+#include "fel_output_probe.h"
 
 /* The adapter uses the TV's libraries at runtime. These are the public
  * GType/GValue ABI fields needed to examine GstBin signal arguments. */
@@ -52,6 +53,7 @@ class FelDecoderProbe {
     char decoder[64] = "";
     std::shared_ptr<FelSinkTrace> sink;
     std::shared_ptr<FelAuBridge> whole_au;
+    std::shared_ptr<FelOutputProbe> output;
   };
 
   void *gst = nullptr;
@@ -61,6 +63,7 @@ class FelDecoderProbe {
   Observation *result = nullptr;  // Owned by the signal hook.
   std::shared_ptr<FelSinkTrace> sink;
   std::shared_ptr<FelAuBridge> whole_au;
+  std::shared_ptr<FelOutputProbe> output;
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false, before_load = false;
@@ -110,7 +113,7 @@ class FelDecoderProbe {
     if (!object_class) return 1;
     const void *shvc = observation->find_property(object_class, "shvc-layer");
     const void *dolby = shvc ? observation->find_property(object_class, "dolby-vision-layer") : nullptr;
-    const char *name = shvc ? observation->type_name(element) : nullptr;
+    const char *name = (shvc || observation->output) ? observation->type_name(element) : nullptr;
     const bool decoder = name && !std::strcmp(name, "GstLXVideoDec");
     const bool dolby_bin = name && !std::strcmp(name, "GstDVBin");
     bool configured = false;
@@ -135,6 +138,7 @@ class FelDecoderProbe {
       if (observation->whole_au) observation->whole_au->attach(element);
       if (observation->sink) observation->sink->attach(element);
     }
+    if (decoder && observation->output) observation->output->watch_decoder(element);
     return 1;
   }
 
@@ -160,13 +164,14 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start(bool early, bool configure = false, unsigned trace_id = 0, bool reassemble = false) {
+  void start(bool early, bool configure = false, unsigned trace_id = 0, bool reassemble = false,
+             bool inspect_output = false) {
     if (hook || unavailable) return;
     if (!gst) {
       const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
-      // Only SHVC opts into initializing the system GStreamer before the
-      // first Load could create GstDVBin. Other playback stays on its usual path.
-      gst = dlopen("libgstreamer-1.0.so.0", flags | (early && configure ? 0 : RTLD_NOLOAD));
+      // Explicit FEL tests can initialize GStreamer before Load. Ordinary
+      // playback stays on its usual path.
+      gst = dlopen("libgstreamer-1.0.so.0", flags | (early && (configure || inspect_output) ? 0 : RTLD_NOLOAD));
     }
     if (!gst) return;
 
@@ -177,7 +182,7 @@ public:
       return;
     }
     if (!initialized()) {
-      if (!early || !configure) return;
+      if (!early || !(configure || inspect_output)) return;
       int (*init_check)(int *, char ***, void **);
       if (!lookup(init_check, "gst_init_check") || !init_check(nullptr, nullptr, nullptr)) {
         status = "GStreamer cold initialization failed";
@@ -193,6 +198,12 @@ public:
     auto *observation = new (std::nothrow) Observation;
     if (!observation) return;
     observation->configure = configure;
+    if (inspect_output) {
+      try { output = std::make_shared<FelOutputProbe>(); }
+      catch (const std::bad_alloc &) { /* The output measurement is optional. */ }
+      if (output && !output->init(gst)) output.reset();
+      observation->output = output;
+    }
     if (configure) {
       GType (*type_from_name)(const char *);
       if (!(lookup(type_from_name, "g_type_from_name") &&
@@ -255,6 +266,7 @@ public:
   }
 
   FelAuBridge *au_bridge() const { return whole_au.get(); }
+  FelOutputStats output_samples() const { return output ? output->samples() : FelOutputStats{}; }
 
   FelSinkStats sink_samples() const {
     return sink ? sink->samples() : FelSinkStats("unavailable", true);
@@ -314,6 +326,7 @@ public:
     stop_observing();
     sink.reset();
     whole_au.reset();
+    output.reset();
     if (gst) dlclose(gst);
     gst = nullptr;
   }

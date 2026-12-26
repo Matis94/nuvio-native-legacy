@@ -3205,6 +3205,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
         if (fel_test) {
           e->preserve_p7_mapping = 0;
+          e->info.dovi_fel_single_control = 1;
           printf("[fel-test] input=P7 output=P8.1; RPU converted, EL discarded (control)\n");
         }
 #endif

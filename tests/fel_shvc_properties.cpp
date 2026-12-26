@@ -278,6 +278,73 @@ static void check_whole_au(FelDecoderProbe &probe, GstBin *bin) {
   assert(gst_bin_remove(bin,decoder));
 }
 
+static void add_ghost(GstElement *bin, GstElement *child, const char *name) {
+  auto *target = gst_element_get_static_pad(child, name);
+  assert(target);
+  assert(gst_element_add_pad(bin, gst_ghost_pad_new(name, target)));
+  gst_object_unref(target);
+}
+
+static void check_output_probe() {
+  FelDecoderProbe probe;
+  probe.start(true, false, 0, false, true); // 8.1/single: no layer changes.
+  assert(probe.watching());
+  auto *pipeline = gst_pipeline_new("output-probe-test");
+  auto *decoder = GST_ELEMENT(g_object_new(gst_lx_video_dec_get_type(), nullptr));
+  auto *out = gst_pad_new("src", GST_PAD_SRC);
+  assert(gst_element_add_pad(decoder, out));
+  assert(gst_bin_add(GST_BIN(pipeline), decoder));
+  assert(!probe.decoder_configured());
+  gchar *layer = nullptr;
+  g_object_get(decoder, "shvc-layer", &layer, nullptr);
+  assert(!std::strcmp(layer, "off"));
+  g_free(layer);
+  auto stats = probe.output_samples();
+  assert(stats.decoder.pads == 1 && stats.renderer.pads == 0);
+
+  auto *relay = gst_bin_new(nullptr);
+  auto *identity = gst_element_factory_make("identity", nullptr);
+  auto *sink = gst_element_factory_make("fakesink", nullptr);
+  assert(identity && sink);
+  g_object_set(sink, "sync", FALSE, "async", FALSE, nullptr);
+  assert(gst_bin_add(GST_BIN(relay), identity));
+  add_ghost(relay, identity, "sink");
+  add_ghost(relay, identity, "src");
+  assert(gst_bin_add(GST_BIN(pipeline), relay));
+  assert(gst_bin_add(GST_BIN(pipeline), sink));
+  assert(gst_element_link(decoder, relay) && gst_element_link(relay, sink));
+
+  stats = probe.output_samples();
+  assert(stats.decoder.pads == 1 && stats.renderer.pads == 1);
+  probe.stop_observing();
+  assert(gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE);
+  assert(gst_pad_push_event(out, gst_event_new_stream_start("fel-output")));
+  auto *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "NV12",
+                                  "width", G_TYPE_INT, 16, "height", G_TYPE_INT, 16, nullptr);
+  assert(gst_pad_push_event(out, gst_event_new_caps(caps)));
+  gst_caps_unref(caps);
+  GstSegment segment;
+  gst_segment_init(&segment, GST_FORMAT_TIME);
+  assert(gst_pad_push_event(out, gst_event_new_segment(&segment)));
+  assert(gst_pad_push_event(out, gst_event_new_gap(GST_SECOND, GST_MSECOND)));
+
+  std::vector<uint8_t> pixels(16 * 16 * 3 / 2, 32);
+  auto *list = gst_buffer_list_new();
+  gst_buffer_list_add(list, make_buffer(pixels));
+  gst_buffer_list_add(list, make_buffer(pixels));
+  assert(gst_pad_push_list(out, list) == GST_FLOW_OK);
+  assert(gst_pad_push(out, make_buffer(pixels)) == GST_FLOW_OK);
+  stats = probe.output_samples();
+  assert(stats.decoder.buffers == 3 && stats.renderer.buffers == 3);
+  assert(stats.decoder.gaps == 1 && stats.renderer.gaps == 1);
+  assert(stats.decoder.pts == 78 * GST_SECOND && stats.renderer.pts == 78 * GST_SECOND);
+  assert(!std::strcmp(stats.decoder.memory, "system") && std::strstr(stats.renderer.caps, "NV12 16x16"));
+  assert(stats.sink_stats && stats.rendered > 0 && stats.dropped == 0);
+  assert(gst_element_set_state(pipeline, GST_STATE_NULL) != GST_STATE_CHANGE_FAILURE);
+  probe.stop();
+  gst_object_unref(pipeline);
+}
+
 extern "C" int check_fel_shvc_properties() {
   assert(!gst_is_initialized());
   FelDecoderProbe probe;
@@ -308,6 +375,7 @@ extern "C" int check_fel_shvc_properties() {
   check_packet_trace(probe,bin,1,false);
   check_packet_trace(probe,bin,2,true);
   check_whole_au(probe,bin);
+  check_output_probe();
   gst_object_unref(bin);
   return 0;
 }

@@ -137,7 +137,7 @@ double video_creditos(void);
 void video_buffer_test_text(char *, size_t);
 #endif
 #ifdef NV_FEL_TEST
-#define VIDEO_FEL_HUD_ROWS 6
+#define VIDEO_FEL_HUD_ROWS 8
 int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]);
 void video_fel_trace_scene(void);
 #endif

@@ -140,6 +140,7 @@ static void test_fel_compare(const char *source) {
   check_dv(e);
   m = dts_engine_info(e);
   assert(m->audio_stream == audio_stream && !strcmp(m->audio_codec,"eac3"));
+  assert(m->dovi_fel_single_control);
   assert(drain(e) == video);
   check(e,dts_engine_seek(e,.4));
   assert(drain(e) > 0);
