@@ -315,8 +315,8 @@ static void check_output_probe() {
   assert(gst_bin_add(GST_BIN(pipeline), sink));
   assert(gst_element_link(decoder, relay) && gst_element_link(relay, sink));
 
-  stats = probe.output_samples();
-  assert(stats.decoder.pads == 1 && stats.renderer.pads == 1);
+  // No worker graph poll before Play. The decoder source probe must
+  // discover the renderer in time to observe the very first buffer list.
   probe.stop_observing();
   assert(gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE);
   assert(gst_pad_push_event(out, gst_event_new_stream_start("fel-output")));
@@ -338,7 +338,9 @@ static void check_output_probe() {
   assert(gst_pad_push_list(out, list) == GST_FLOW_OK);
   assert(gst_pad_push(out, make_buffer(pixels)) == GST_FLOW_OK);
   stats = probe.output_samples();
+  assert(stats.decoder.pads == 1 && stats.renderer.pads == 1);
   assert(stats.decoder.buffers == 3 && stats.renderer.buffers == 3);
+  probe.log_output_timestamps(1, "fixture");
   assert(stats.decoder.gaps == 1 && stats.renderer.gaps == 1);
   assert(stats.decoder.pts == 78 * GST_SECOND && stats.renderer.pts == 78 * GST_SECOND);
   assert(!std::strcmp(stats.decoder.memory, "system") && std::strstr(stats.renderer.caps, "I420 16x16"));
@@ -396,6 +398,25 @@ static void check_output_probe() {
   gst_object_unref(pipeline);
 }
 
+static void check_pts_window() {
+  FelPtsWindow trace;
+  trace.record(1000, UINT64_MAX, 42, GST_BUFFER_FLAG_DISCONT, 1);
+  trace.record(1000, 1000, 42, 0, 42);
+  trace.record(900, 1001, 42, 0, 43);
+  trace.record(UINT64_MAX, 1002, 42, 0, 44);
+  assert(trace.count == 4 && trace.open());
+  assert(trace.entries[0].duration == 42 && trace.entries[0].flags == GST_BUFFER_FLAG_DISCONT);
+  assert(!std::strcmp(trace.entries[1].order_after(trace.entries[0].pts), "repeat"));
+  assert(!std::strcmp(trace.entries[2].order_after(trace.entries[1].pts), "backward"));
+  assert(!std::strcmp(trace.entries[3].order_after(trace.entries[2].pts), "missing"));
+  trace.record(5000, 1003, 42, 0, 5000001);
+  assert(trace.count == 4 && !std::strcmp(trace.end_reason, "five-seconds"));
+
+  FelPtsWindow bounded;
+  for (unsigned i = 0; i <= FelPtsWindow::max_frames; ++i) bounded.record(i, i, 42, 0, i);
+  assert(bounded.count == FelPtsWindow::max_frames && !std::strcmp(bounded.end_reason, "buffer-limit"));
+}
+
 extern "C" int check_fel_shvc_properties() {
   assert(!gst_is_initialized());
   FelDecoderProbe probe;
@@ -427,6 +448,7 @@ extern "C" int check_fel_shvc_properties() {
   check_packet_trace(probe,bin,2,true);
   check_whole_au(probe,bin);
   check_output_probe();
+  check_pts_window();
   gst_object_unref(bin);
   return 0;
 }

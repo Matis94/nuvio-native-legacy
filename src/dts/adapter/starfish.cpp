@@ -136,6 +136,7 @@ struct Pipeline {
   std::chrono::steady_clock::time_point fel_output_next;
   uint64_t fel_pixel_source = 0;
   unsigned fel_pixel_session = 0;
+  const char *fel_output_mode() const { return shvc_whole_au ? "B" : "8.1/single"; }
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -147,6 +148,7 @@ struct Pipeline {
 #endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
 #ifdef NV_FEL_TEST
+    if (fel_output_enabled) fel_probe.log_output_timestamps(fel_pixel_session, fel_output_mode(), true);
     if (shvc_whole_au || fel_output_enabled) fel_probe.stop();
 #endif
     /* Pending pointer storage survives all native teardown calls. */
@@ -196,8 +198,13 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
         p->poisoned = true;
       }
     }
-    if (finish || (!p->shvc_enabled && !p->fel_output_enabled) || p->poisoned) p->fel_probe.stop();
-    else p->fel_probe.stop_observing();  // Keep the pad probes alive for the selected session.
+    if (finish || (!p->shvc_enabled && !p->fel_output_enabled) || p->poisoned) {
+      if (p->fel_output_enabled)
+        p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode(), true);
+      p->fel_probe.stop();
+    } else {
+      p->fel_probe.stop_observing();  // Keep the pad probes alive for the selected session.
+    }
     p->fel_probe_active = false;
   } else if (!p->fel_probe.watching()) {
     p->fel_probe.start(false);
@@ -221,7 +228,7 @@ static void fel_print_pixel_delta(const char *scope, const char *mode, const cha
 
 static void fel_report_pixels(Pipeline *p, const FelOutputStats &stats) {
   static FelPixelCompare compare;
-  const char *mode = p->shvc_whole_au ? "B" : "8.1/single";
+  const char *mode = p->fel_output_mode();
   FelPixelDelta path, modes;
   const char *mode_side = nullptr;
   for (const auto *tap : {&stats.decoder, &stats.renderer}) {
@@ -278,7 +285,7 @@ static void fel_output_progress(Pipeline *p) {
                 rendered.c_str(), dropped.c_str(), events);
   stage(p, "fel-renderer", detail);
   std::printf("[fel-out] mode=%s status=%s decPads=%u sinkPads=%u renderQ=%s rendered=%s dropped=%s nativeDropEvents=%u lastDropValue=%s\n",
-              p->shvc_whole_au ? "B" : "8.1/single", stats.status, dec.pads, sink.pads,
+              p->fel_output_mode(), stats.status, dec.pads, sink.pads,
               render_q.c_str(), rendered.c_str(), dropped.c_str(), events,
               events ? std::to_string(last_event).c_str() : "n/a");
   for (const auto *sample : {&dec, &sink}) {
@@ -293,6 +300,7 @@ static void fel_output_progress(Pipeline *p) {
                 sample->pixel_status, sample->pixel_bytes, int(sample->video_meta));
   }
   fel_report_pixels(p, stats);
+  p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode());
   std::fflush(stdout);
 }
 
@@ -593,6 +601,12 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     std::printf("[fel-trace] id=%u begin kind=load mode=%s target_ns=%lld limit=%u\n",
                 p->fel_trace_id, p->shvc_whole_au ? "B" : m->dovi_shvc == DTS_SHVC_LEGACY ? "legacy" : "A",
                 (long long)target_ns(target), fel_trace_limit);
+    std::fflush(stdout);
+  }
+  if (p->fel_output_enabled) {
+    std::printf("[fel-pts] session=%u mode=%s begin target_ns=%lld window_ms=%u buffer_limit=%u\n",
+                p->fel_pixel_session, p->fel_output_mode(), (long long)target_ns(target),
+                unsigned(FelPtsWindow::window_ms), unsigned(FelPtsWindow::max_frames));
     std::fflush(stdout);
   }
   if (fel_p7 || p->shvc_enabled || p->fel_output_enabled) {

@@ -267,6 +267,9 @@ public:
 
   FelAuBridge *au_bridge() const { return whole_au.get(); }
   FelOutputStats output_samples() const { return output ? output->samples() : FelOutputStats{}; }
+  void log_output_timestamps(unsigned id, const char *mode, bool finish = false) const {
+    if (output) output->log_timestamps(id, mode, finish);
+  }
 
   FelSinkStats sink_samples() const {
     return sink ? sink->samples() : FelSinkStats("unavailable", true);

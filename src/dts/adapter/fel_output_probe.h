@@ -3,6 +3,7 @@
 
 #include "fel_gst_abi.h"
 #include "fel_pixel_sample.h"
+#include "fel_pts_trace.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <vector>
 
 struct FelOutputSample {
   uint64_t buffers = 0, gaps = 0, pts = UINT64_MAX;
@@ -34,7 +36,7 @@ struct FelOutputStats {
 
 /* Read-only: follow the decoder's actual GStreamer links. Tunnelled firmware
  * may expose no source data or video sink; that is reported as unavailable. */
-class FelOutputProbe {
+class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
   using Callback = int (*)(void *, void *, void *);
   struct Api {
     void *(*ref)(void *);
@@ -67,6 +69,7 @@ class FelOutputProbe {
     void (*weak_ref)(void *, void (*)(void *, void *), void *);
     unsigned (*memory_count)(void *);
     size_t (*buffer_size)(void *);
+    unsigned (*buffer_flags)(void *);
     int (*map_buffer)(void *, fel_gst::MapInfo *, int);
     void (*unmap_buffer)(void *, fel_gst::MapInfo *);
     void *(*peek_memory)(void *, unsigned);
@@ -85,9 +88,13 @@ class FelOutputProbe {
     uint64_t last_pixel_pts = UINT64_MAX;
     int width = 0, height = 0;
     std::shared_ptr<std::atomic<bool>> list_live;
-    std::array<void *, 64> list_members{};
+    std::vector<void *> list_members;
     unsigned list_next = 0, list_count = 0;
-    explicit Tap(Api a) : api(a) {}
+    std::weak_ptr<FelOutputProbe> decoder_owner;
+    std::atomic<unsigned> early_discovery_attempts{0};
+    FelPtsWindow timestamps;
+    FelPtsWindow::Clock::time_point origin;
+    Tap(Api a, FelPtsWindow::Clock::time_point start) : api(a), origin(start) {}
   };
   struct Watch {
     void *pad = nullptr, *sink = nullptr;
@@ -110,6 +117,8 @@ class FelOutputProbe {
   std::mutex lock;
   void *decoder = nullptr;
   std::array<Watch, 12> watches;
+  std::atomic<bool> renderer_attached{false};
+  const FelPtsWindow::Clock::time_point origin = FelPtsWindow::Clock::now();
 
   template<class T>
   static bool load(void *lib, T &fn, const char *name) {
@@ -212,7 +221,16 @@ class FelOutputProbe {
     if (!buffer) return;
     auto &s = tap.sample;
     ++s.buffers;
-    std::memcpy(&s.pts, static_cast<const uint8_t *>(buffer) + offsetof(fel_gst::BufferHead, pts), sizeof s.pts);
+    const auto *header = static_cast<const uint8_t *>(buffer);
+    std::memcpy(&s.pts, header + offsetof(fel_gst::BufferHead, pts), sizeof s.pts);
+    if (tap.timestamps.open()) {
+      uint64_t dts, duration;
+      std::memcpy(&dts, header + offsetof(fel_gst::BufferHead, dts), sizeof dts);
+      std::memcpy(&duration, header + offsetof(fel_gst::BufferHead, duration), sizeof duration);
+      const auto elapsed = FelPtsWindow::Clock::now() - tap.origin;
+      const auto us = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
+      tap.timestamps.record(s.pts, dts, duration, tap.api.buffer_flags(buffer), uint64_t(us));
+    }
     // Pick by media PTS at both pads and in both modes. Buffer counts differ
     // when a renderer probe attaches late. A 50 ms window covers one or two
     // frames per second on the 23.976 fps test remux.
@@ -253,8 +271,10 @@ class FelOutputProbe {
     tap.list_live.reset();
     tap.list_next = tap.list_count = 0;
     const unsigned count = tap.api.list_length(list);
-    if (count > tap.list_members.size()) return; // Individual replay can still be counted.
-    try { tap.list_live = std::make_shared<std::atomic<bool>>(true); }
+    try {
+      tap.list_members.resize(count);
+      tap.list_live = std::make_shared<std::atomic<bool>>(true);
+    }
     catch (const std::bad_alloc &) { return; }
     auto *live = new (std::nothrow) std::shared_ptr<std::atomic<bool>>(tap.list_live);
     if (!live) { tap.list_live.reset(); return; }
@@ -266,11 +286,17 @@ class FelOutputProbe {
     }
   }
 
-  static int observe(void *, void *info, void *context) {
-    auto &tap = **static_cast<std::shared_ptr<Tap> *>(context);
+  static int observe(void *pad, void *info, void *context) {
+    const auto hold = *static_cast<std::shared_ptr<Tap> *>(context);
+    auto &tap = *hold;
     fel_gst::ProbeInfo head;
     std::memcpy(&head, info, sizeof head);
     if (!head.data) return fel_gst::probe_ok;
+    const bool event = head.type & fel_gst::event_downstream;
+    if (tap.early_discovery_attempts.load(std::memory_order_relaxed) < 4) {
+      if (!event) tap.early_discovery_attempts.fetch_add(1, std::memory_order_relaxed);
+      if (auto owner = tap.decoder_owner.lock()) owner->discover_renderer(pad);
+    }
     std::lock_guard<std::mutex> lock(tap.lock);
     if (head.type & fel_gst::event_downstream) inspect_event(tap, head.data);
     else if (head.type & fel_gst::buffer_list) observe_list(tap, head.data);
@@ -292,8 +318,9 @@ class FelOutputProbe {
     for (const auto &w : watches) if (w.pad == pad) return;
     for (auto &w : watches) {
       if (w.pad) continue;
-      try { w.tap = std::make_shared<Tap>(api); }
+      try { w.tap = std::make_shared<Tap>(api, origin); }
       catch (const std::bad_alloc &) { return; }
+      if (!sink) w.tap->decoder_owner = shared_from_this();
       auto *context = new (std::nothrow) std::shared_ptr<Tap>(w.tap);
       if (!context) { w.tap.reset(); return; }
       if (void *caps = api.current_caps(pad)) {
@@ -304,7 +331,10 @@ class FelOutputProbe {
                        observe, context, release);
       if (!w.hook) { w.tap.reset(); return; }
       w.pad = api.ref(pad);
-      if (sink) w.sink = api.ref(sink);
+      if (sink) {
+        w.sink = api.ref(sink);
+        renderer_attached = true;
+      }
       std::printf("[fel-out] probe attached side=%s element=%s\n",
                   sink ? "renderer" : "decoder", api.type_name(sink ? sink : decoder));
       std::fflush(stdout);
@@ -347,6 +377,17 @@ class FelOutputProbe {
         attach(pad, element);
       api.unref(element);
     }
+  }
+
+  void discover_renderer(void *src) {
+    if (renderer_attached) return;
+    // The source data probe runs before the first buffer is delivered to its
+    // peer. If the worker is already inspecting the graph, leave it to that
+    // pass and retry on the next buffer without blocking the streaming thread.
+    std::unique_lock<std::mutex> guard(lock, std::try_to_lock);
+    if (!guard.owns_lock() || renderer_attached) return;
+    Route route(this);
+    follow(route, src, false);
   }
 
   static void accumulate(FelOutputSample &dst, FelOutputSample &s) {
@@ -398,7 +439,8 @@ public:
           load(gst, a.list_length, "gst_buffer_list_length") && load(gst, a.list_buffer, "gst_buffer_list_get") &&
           load(gst, a.weak_ref, "gst_mini_object_weak_ref") && load(gst, a.memory_count, "gst_buffer_n_memory") &&
           load(gst, a.peek_memory, "gst_buffer_peek_memory") && load(gst, a.memory_is, "gst_memory_is_type") &&
-          load(gst, a.buffer_size, "gst_buffer_get_size") && load(gst, a.map_buffer, "gst_buffer_map") &&
+          load(gst, a.buffer_size, "gst_buffer_get_size") && load(gst, a.buffer_flags, "gst_buffer_get_flags") &&
+          load(gst, a.map_buffer, "gst_buffer_map") &&
           load(gst, a.unmap_buffer, "gst_buffer_unmap") &&
           load(gst, a.free_structure, "gst_structure_free"))) return false;
     // The callbacks may still be unwinding when the probes are removed.
@@ -423,6 +465,34 @@ public:
     decoder = api.ref(element);
     Route route(this);
     api.foreach_src(decoder, decoder_src, &route);
+  }
+
+  void log_timestamps(unsigned session, const char *mode, bool finish = false) {
+    std::lock_guard<std::mutex> guard(lock);
+    for (unsigned pad = 0; pad < watches.size(); ++pad) {
+      const auto &w = watches[pad];
+      if (!w.pad) continue;
+      auto &trace = w.tap->timestamps;
+      unsigned begin, end;
+      const char *reason = nullptr;
+      {
+        std::lock_guard<std::mutex> buffer_lock(w.tap->lock);
+        if (finish && trace.open()) trace.end_reason = "session-end";
+        if (!trace.end_emitted && trace.end_reason) {
+          reason = trace.end_reason;
+          trace.end_emitted = true;
+        }
+        begin = trace.emitted;
+        end = trace.count;
+        trace.emitted = end;
+      }
+      // Captured entries are append-only and never change after publication.
+      const char *side = w.sink ? "renderer" : "dec";
+      trace.print(begin, end, session, mode, side, pad + 1);
+      if (reason) std::printf("[fel-pts] session=%u mode=%s side=%s pad=%u end=%s count=%u\n",
+                               session, mode, side, pad + 1, reason, end);
+    }
+    std::fflush(stdout);
   }
 
   FelOutputStats samples() {
