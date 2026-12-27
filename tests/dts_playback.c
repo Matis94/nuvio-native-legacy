@@ -71,6 +71,24 @@ int dts_engine_available(void) { return 1; }
 static int last_p7_mapping;
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {assert(e);last_p7_mapping=enabled;}
 #endif
+#ifdef NV_DV_FEL
+void dts_engine_enable_fel(DtsEngine *e,int enabled) { (void)e; (void)enabled; }
+int dts_pipeline_trace_scene(DtsPipeline *p,double seconds) { (void)p; (void)seconds; return 0; }
+#endif
+#ifdef NV_EARC_TEST
+static atomic_uint receiver_formats;
+static unsigned configured_formats;
+static unsigned receiverFormats(void) { return atomic_load(&receiver_formats); }
+void dts_engine_earc(DtsEngine *e,unsigned formats) { (void)e; configured_formats=formats; }
+int dts_pipeline_earc_available(int major) { (void)major; return 1; }
+int dts_pipeline_earc_step(DtsPipeline *p) { (void)p; return 1; }
+static int earcTrack(DtsMediaInfo *info) {
+ if (!configured_formats && info->audio_stream==9) return -1;
+ info->earc_codec=info->audio_stream==9 ? configured_formats & DTS_EARC_TRUEHD : 0;
+ strcpy(info->audio_codec,info->earc_codec ? "truehd" : "ac3");
+ return 0;
+}
+#endif
 void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
  last_p7=on;
 }
@@ -180,6 +198,12 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
   strcpy(e->info.tracks[1].codec,"eac3");strcpy(e->info.tracks[1].language,"pol");e->info.n_tracks=2;
  }
  fixedInfo(e);
+#ifdef NV_EARC_TEST
+ if (truehd_fixture && test_dts_off) {
+  e->info.dovi_shvc=1;
+  if(earcTrack(&e->info)<0) return -1;
+ }
+#endif
  e->core=core;e->base=target;e->serial=0;return 0;
 }
 int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
@@ -192,6 +216,9 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   e->info.channels=stream==9?6:2;
  }
  fixedInfo(e);
+#ifdef NV_EARC_TEST
+ if (truehd_fixture && test_dts_off && earcTrack(&e->info)<0) return -1;
+#endif
  pthread_mutex_lock(&fixture);audio_reconfigs++;last_stream=stream;last_audio_target=target;pthread_mutex_unlock(&fixture);
  return 0;
 }
@@ -806,6 +833,25 @@ int main(int argc,char **argv) {
   printf("DV %s: pause/prepare/prime before Unload, one audio command and safe format Load passed.\n",argv[1]);return 0;
  }
 #ifdef NV_DV_TRUEHD_TEST
+#ifdef NV_EARC_TEST
+ if(!strcmp(argv[1],"fel-truehd-earc")) {
+  scenario=DV_MAPPING;truehd_fixture=1;test_dts_off=1;
+  dts_playback_next_dv(1);dts_playback_next_fel(1);dts_playback_next_earc(receiverFormats);
+  p=start(0,4,NULL,0,0);s=wait_status(p,0,0);
+  assert(s.info.audio_stream==4 && s.info.dovi_profile==8 && !s.info.earc_codec);
+  dts_playback_audio_at(p,9,2);wait_count(&loads,2);
+  s=wait_audio_status(p,4);
+  assert(s.info.dovi_profile==8 && !s.info.earc_codec);
+  atomic_store(&receiver_formats,DTS_EARC_TRUEHD);
+  dts_playback_audio_at(p,9,3);s=wait_audio_status(p,9);
+  assert(s.info.dovi_profile==8 && s.info.earc_codec==DTS_EARC_TRUEHD);
+  atomic_store(&receiver_formats,0);
+  s=wait_audio_status(p,4);
+  assert(s.info.dovi_profile==8 && !s.info.earc_codec);
+  dts_playback_close(p);
+  puts("FEL keeps Dolby Vision with TrueHD/eARC or AC-3 when eARC is unavailable");return 0;
+ }
+#endif
  if(!strcmp(argv[1],"dv-truehd")) {
   scenario=DV_MAPPING;truehd_fixture=1;dts_playback_next_dv(1);
   DtsTrack selected={.kind=DTS_AUDIO,.channels=6};

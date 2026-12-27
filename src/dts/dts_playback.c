@@ -256,6 +256,30 @@ static int codecFeeds(const DtsPlayback *p, const char *codec) {
   return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off()) ||
          (p->plain_mp4 && nv_dts_audio_feeds_mp4(codec));
 }
+#ifdef NV_EARC_TEST
+static int felDolbyFallback(const DtsPlayback *p, const DtsMediaInfo *info,
+                            const DtsTrack *requested) {
+  if (!p->fel_enabled || !p->dv || !dts_engine_dts_off() || !info ||
+      (p->earc_selected_formats & DTS_EARC_TRUEHD) || !nv_dts_truehd_codec(requested->codec))
+    return -1;
+
+  int best = -1, best_score = 0;
+  for (int i = 0; i < info->n_tracks; ++i) {
+    const DtsTrack *t = &info->tracks[i];
+    if (t->kind != DTS_AUDIO || (strcmp(t->codec, "ac3") && strcmp(t->codec, "eac3"))) continue;
+    int score = 1;
+    if (!requested->language[0] || ling_casa(requested->language, t->language)) score += 4;
+    if (!strcmp(t->codec, "ac3")) score += 2;
+    if (t->stream_index == info->audio_stream) ++score;
+    if (score > best_score) { best = t->stream_index; best_score = score; }
+  }
+  if (best >= 0) {
+    printf("[earc] TrueHD unavailable; using Dolby Digital track %d and keeping FEL\n", best);
+    fflush(stdout);
+  }
+  return best;
+}
+#endif
 static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   const char *selected_codec = audioinfo_codec(p->selected.codec);
   const char *track_codec = audioinfo_codec(t->codec);
@@ -296,6 +320,16 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   p->earc_selected_formats = formats;
   p->earc_active = 0;
   dts_engine_earc(p->engine, formats);
+  info = dts_engine_info(p->engine);
+  if (info && stream >= 0) {
+    for (int i = 0; i < info->n_tracks; ++i) {
+      const DtsTrack *t = &info->tracks[i];
+      if (t->kind != DTS_AUDIO || t->stream_index != stream) continue;
+      int fallback = felDolbyFallback(p, info, t);
+      if (fallback >= 0) { stream = fallback; source_ready = 0; }
+      break;
+    }
+  }
 #endif
   int hold = primed && p->pipeline && p->dv && p->seamless;
   /* A native Load is single-use. Retire its callbacks before reconfiguration. */
@@ -404,6 +438,9 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
     for (i = 0; i < info->n_tracks; i++)
       if (info->tracks[i].stream_index == desired &&
           !codecFeeds(p, info->tracks[i].codec)) desired = -1;
+#ifdef NV_EARC_TEST
+    if (desired < 0 && p->selected_known) desired = felDolbyFallback(p, info, &p->selected);
+#endif
     if (desired < 0) { fail(p, p->dv ? "Cannot safely identify the selected audio track" : "Cannot safely identify the selected DTS track"); return 0; }
     if (desired != info->audio_stream) {
       /* Mapping is validated against this open container. Reconfigure only
@@ -413,6 +450,12 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
         if(stopped(p)) return 0;
         nativeEvent(p,"{\"dtsStage\":{\"name\":\"startup-audio-reopen\"}}");
         if(dts_engine_open(p->engine,p->url,p->headers,desired,core,target)<0) {
+#ifdef NV_EARC_TEST
+          if (formats && !strncmp(dts_engine_error(p->engine), "eARC ", 5)) {
+            p->earc_blocked = 1;
+            return prepareModePrimed(p, desired, core, target, 0, primed, 0);
+          }
+#endif
           fail(p,dts_engine_error(p->engine));return 0;
         }
       }
@@ -1090,6 +1133,7 @@ static void *run(void *user) {
        * invalidates only the renderer: retain the validated demux and cache.
        * prepareMode still reopens if engine_seek itself fails. */
       if (!prepareMode(p, stream, core, target,shvc || fast_failed || (seek_reload && !stall_seek))) break;
+      stream = dts_engine_info(p->engine)->audio_stream;
       fast_pending=0;dv_audio_hold=0;
       char event[256];
       snprintf(event, sizeof event,
@@ -1115,6 +1159,7 @@ static void *run(void *user) {
       DtsFrame primed={0};
       if (!prepareModePrimed(p, stream, core, target,1,
                             p->dv && p->seamless ? &primed : NULL,audio_prepared)) break;
+      stream = dts_engine_info(p->engine)->audio_stream;
       fast_pending=0;
       dv_audio_hold=p->dv && p->seamless;hold_since=clockSeconds(CLOCK_MONOTONIC);hold_target=target;
       if(dv_audio_hold)nativeEvent(p,"{\"dtsStage\":{\"name\":\"dv-audio-hold-start\"}}");

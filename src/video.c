@@ -2125,6 +2125,10 @@ static unsigned earcFormats(void) {
   return __atomic_load_n(&earcPassThrough, __ATOMIC_ACQUIRE)
     ? __atomic_load_n(&earcReceiverFormats, __ATOMIC_ACQUIRE) : 0;
 }
+static int earcTrueHdAvailable(const char *codec) {
+  return ajustes_lossless_earc() && (earcFormats() & DTS_EARC_TRUEHD) &&
+         nv_dts_truehd_codec(codec);
+}
 static int earcArcReply(LSHandle *handle, LSMessage *message, void *ctx) {
   (void)handle; (void)ctx;
   const char *json = lsPayload(message);
@@ -4815,14 +4819,15 @@ static int dvPronto(void) {
 #endif
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
+#ifdef NV_EARC_TEST
+    if (earcTrueHdAvailable(c)) return 1;
+#endif
     if (!nv_dvaudio_alimentavel(c)) {
       // TrueHD (e afins) nao entra no caminho, mas o remux costuma trazer um
       // E-AC-3 do mesmo idioma. A escolha sai da lista do PROPRIO MKV (a da TV
       // tem uma faixa so) e vai direto ao motor: iniciarDts a passa como ordinal
       // do arquivo. NAO ha selectTrack no player da TV, que nem conhece a faixa.
-      // O dvMem acima ja foi aplicado, entao uma escolha lembrada nao e
-      // sobrescrita; a escolha da pessoa DEPOIS (video_escolher_audio com a
-      // sessao DV ativa) continua entregando o resto ao player da TV.
+      // O dvMem acima ja foi aplicado; a escolha fica no caminho Dolby Vision.
       int k = nv_dvaudio_decidir(nAudio, dvAudios, m, (const char (*)[16])dvAudioCodec,
                                  (const char (*)[8])dvAudioIdioma, (const char (*)[48])dvAudioNome,
                                  ling_casa);
@@ -5084,7 +5089,7 @@ static int iniciarDts(int stream) {
   int earc_candidate = 0;
 #ifdef NV_EARC_TEST
   const unsigned earc = ajustes_lossless_earc() ? earcFormats() : 0;
-  earc_candidate = ((earc & DTS_EARC_TRUEHD) && nv_dts_truehd_codec(selected.codec)) ||
+  earc_candidate = earcTrueHdAvailable(selected.codec) ||
                    ((earc & DTS_EARC_DTSHD_MA) && nv_audio_mkv_dts(selected.codec));
 #endif
   if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelSelecionado() && !earc_candidate) {
@@ -6538,7 +6543,16 @@ void video_escolher_audio(int i) {
   }
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    if (nv_dts_audio_feeds_off(f->codec,dtsModoDv,dtsDesligado) ||
+    int fel_truehd = 0;
+#ifdef NV_EARC_TEST
+    fel_truehd = dtsModoDv && dvFelSelecionado() && dtsDesligado && nv_dts_truehd_codec(f->codec);
+    if (fel_truehd && !earcTrueHdAvailable(f->codec)) {
+      const VideoFaixa *current = video_audio(audioAtual);
+      if (current && (!strcmp(current->codec, "ac3") || !strcmp(current->codec, "eac3")) &&
+          (!f->idioma[0] || ling_casa(current->idioma, f->idioma))) return;
+    }
+#endif
+    if (fel_truehd || nv_dts_audio_feeds_off(f->codec,dtsModoDv,dtsDesligado) ||
         (mp4Plain && nv_dts_audio_feeds_mp4(f->codec))) {
 #ifdef NV_NATIVE_SEEK_TEST
       if (i == audioAtual) return;
@@ -6547,7 +6561,7 @@ void video_escolher_audio(int i) {
       dts_playback_seek(dtsSessao, posSeg);
       dts_playback_audio(dtsSessao, f->stream_index);
 #endif
-      audioAtual = i;
+      if (!fel_truehd) audioAtual = i; // The worker publishes the actual eARC or fallback track.
     } else {
       VideoFaixa target = *f;
       double alvo = posSeg;
