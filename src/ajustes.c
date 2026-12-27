@@ -7490,11 +7490,6 @@ static const char *rotuloNovo(int op) {
   }
 }
 static const char *rotuloOpcao(int op) {
-  if (op == AJ_DV_FEL) {
-    static char fel[96];
-    snprintf(fel, sizeof fel, "Dolby Vision FEL (%s)", i18n("experimental"));
-    return fel;
-  }
   if (op == AJ_WEBOS_HLS_MODE) {
     static char hls[96];
     snprintf(hls, sizeof hls, "HLS (%s)", i18n("experimental"));
