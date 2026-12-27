@@ -2259,7 +2259,7 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
 #ifdef NV_FEL_TEST
 void dts_engine_fel_p7_mode(DtsEngine *e, int mode) {
-  if (e) e->fel_p7_mode = mode >= NV_FEL_P7_DUAL && mode <= NV_FEL_SHVC_WHOLE_AU ? mode : NV_FEL_P7_DUAL;
+  if (e) e->fel_p7_mode = mode >= NV_FEL_P7_DUAL && mode <= NV_FEL_SHVC_PARSER_RELAY ? mode : NV_FEL_P7_DUAL;
 }
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
@@ -3195,7 +3195,8 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
         if (vp->width != FELSHVC_WIDTH || vp->height != FELSHVC_HEIGHT)
           return fail(e,"SHVC/FEL test requires a 3840x2160 P7 base layer",0);
         e->info.dovi_shvc = e->fel_p7_mode == NV_FEL_SHVC_LEGACY ? DTS_SHVC_LEGACY :
-                           e->fel_p7_mode == NV_FEL_SHVC_WHOLE_AU ? DTS_SHVC_WHOLE_AU : DTS_SHVC_AUTO;
+                           e->fel_p7_mode == NV_FEL_SHVC_WHOLE_AU ? DTS_SHVC_WHOLE_AU :
+                           e->fel_p7_mode == NV_FEL_SHVC_PARSER_RELAY ? DTS_SHVC_PARSER_RELAY : DTS_SHVC_AUTO;
         e->info.dovi_profile=8;
         e->info.dovi_bl_compatibility_id=1;
         printf("[fel-shvc] input=P7 BL+EL+RPU output=SHVC with P8.1 RPU; demux retains EL\n");

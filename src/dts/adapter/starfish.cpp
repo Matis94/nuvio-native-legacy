@@ -129,6 +129,8 @@ struct Pipeline {
   bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false, shvc_whole_au = false;
+  bool shvc_parser_relay = false, shvc_relay_armed = false;
+  std::chrono::steady_clock::time_point shvc_relay_deadline;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
   std::atomic<bool> fel_output_enabled{false};
   std::atomic<unsigned> native_drop_events{0};
@@ -138,7 +140,7 @@ struct Pipeline {
   unsigned fel_pixel_session = 0;
   FelAuBridge::Packet whole_pending;
   uint64_t whole_copied_bytes = 0, whole_reused_bytes = 0;
-  const char *fel_output_mode() const { return shvc_whole_au ? "B" : "8.1/single"; }
+  const char *fel_output_mode() const { return shvc_parser_relay ? "C" : shvc_whole_au ? "B" : "8.1/single"; }
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -305,8 +307,8 @@ static void fel_output_progress(Pipeline *p) {
   p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode());
   if (auto *bridge = p->fel_probe.au_bridge()) {
     const auto m = bridge->take_metrics();
-    std::printf("[fel-au] B perf wrapped=%llu wrappedBytes=%llu copyBytes=%llu retryReuseBytes=%llu queuedBytes=%zu callbacks=%llu bridgeUs=%llu peakUs=%llu\n",
-                (unsigned long long)m.wrapped, (unsigned long long)m.bytes,
+    std::printf("[fel-au] %s perf wrapped=%llu wrappedBytes=%llu copyBytes=%llu retryReuseBytes=%llu queuedBytes=%zu callbacks=%llu bridgeUs=%llu peakUs=%llu\n",
+                p->fel_output_mode(), (unsigned long long)m.wrapped, (unsigned long long)m.bytes,
                 (unsigned long long)p->whole_copied_bytes, (unsigned long long)p->whole_reused_bytes, m.queued,
                 (unsigned long long)m.callbacks, (unsigned long long)m.work_us, (unsigned long long)m.peak_us);
     p->whole_copied_bytes = p->whole_reused_bytes = 0;
@@ -317,10 +319,11 @@ static void fel_output_progress(Pipeline *p) {
 static bool fel_whole_au_ok(Pipeline *p) {
   if (!p->shvc_whole_au) return true;
   const auto *bridge = p->fel_probe.au_bridge();
-  const char *why = bridge ? bridge->error() : "whole-AU decoder probe unavailable";
+  const char *why = bridge ? bridge->error() : "whole-AU probe unavailable";
+  if (!why && p->shvc_parser_relay) why = p->fel_probe.relay_error();
   if (!why) return true;
   char detail[128];
-  std::snprintf(detail, sizeof detail, "SHVC/FEL B invalid | %s", why);
+  std::snprintf(detail, sizeof detail, "SHVC/FEL %s invalid | %s", p->fel_output_mode(), why);
   stage(p, "fel-trace", detail);
   p->error = detail;
   p->poisoned = true;
@@ -341,7 +344,8 @@ static void fel_trace_accepted(Pipeline *p, const DtsFrame *f, size_t size) {
   const auto sink = p->fel_probe.sink_samples();
   char detail[128];
   std::snprintf(detail,sizeof detail,"Trace #%u | Feed %u | %s %u (%s) | V0=%u V1=%u RPU=%u%s",
-                p->fel_trace_id, feed.buffers, p->shvc_whole_au ? "decoder whole AU" : "decoder",
+                p->fel_trace_id, feed.buffers,
+                p->shvc_whole_au && !p->shvc_parser_relay ? "decoder whole AU" : "decoder",
                 sink.window.buffers, sink.status,
                 sink.window.total.layer[0].nals, sink.window.total.layer[1].nals,
                 sink.window.total.rpu.nals, sink.window.invalid ? " | unreadable" : "");
@@ -517,7 +521,8 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
 #ifdef NV_FEL_TEST
-  p->shvc_whole_au = p->shvc_enabled && m->dovi_shvc == DTS_SHVC_WHOLE_AU;
+  p->shvc_parser_relay = p->shvc_enabled && m->dovi_shvc == DTS_SHVC_PARSER_RELAY;
+  p->shvc_whole_au = p->shvc_parser_relay || (p->shvc_enabled && m->dovi_shvc == DTS_SHVC_WHOLE_AU);
   p->fel_output_enabled = p->shvc_whole_au || (!p->shvc_enabled && m->dovi_fel_single_control && valid_dv && m->dovi_profile == 8);
   if (p->fel_output_enabled) {
     p->fel_pixel_source = m->dovi_fel_source;
@@ -599,6 +604,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
     const char *shvc_label = m->dovi_shvc == DTS_SHVC_LEGACY ? "SHVC/FEL legacy " :
+                             p->shvc_parser_relay ? "SHVC/FEL C parser relay " :
                              p->shvc_whole_au ? "SHVC/FEL B whole AU " :
                              p->shvc_enabled ? "SHVC/FEL A Starfish " : "";
     snprintf(detail, sizeof detail, "BUFFERSTREAM %sP%d%s/%s | BL=%d EL=%d RPU=%d",
@@ -609,7 +615,8 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   if (p->shvc_enabled) {
     p->fel_trace_id = next_fel_trace_id();
     std::printf("[fel-trace] id=%u begin kind=load mode=%s target_ns=%lld limit=%u\n",
-                p->fel_trace_id, p->shvc_whole_au ? "B" : m->dovi_shvc == DTS_SHVC_LEGACY ? "legacy" : "A",
+                p->fel_trace_id, p->shvc_whole_au ? p->fel_output_mode() :
+                                m->dovi_shvc == DTS_SHVC_LEGACY ? "legacy" : "A",
                 (long long)target_ns(target), fel_trace_limit);
     std::fflush(stdout);
   }
@@ -621,11 +628,13 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   }
   if (fel_p7 || p->shvc_enabled || p->fel_output_enabled) {
     p->fel_probe_active = true;
-    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id, p->shvc_whole_au, p->fel_output_enabled);
+    p->fel_probe.start(true, p->shvc_enabled, p->fel_trace_id, p->shvc_whole_au,
+                       p->fel_output_enabled, p->shvc_parser_relay);
     const char *detail = p->fel_probe.watching();
     if (p->shvc_enabled && !detail) {
       fel_probe_progress(p, true);
-      p->error = p->shvc_whole_au ? "SHVC/FEL B could not install the whole-AU observer before Load" :
+      p->error = p->shvc_parser_relay ? "SHVC/FEL C could not initialize the parser relay before Load" :
+                 p->shvc_whole_au ? "SHVC/FEL B could not install the whole-AU observer before Load" :
                  "SHVC/FEL could not install the decoder observer before Starfish Load";
       return 0;
     }
@@ -709,6 +718,23 @@ static int feed(void *ctx,const DtsFrame *f) {
 #ifdef NV_FEL_TEST
   auto *bridge = p->fel_probe.au_bridge();
   const bool whole_video = bridge && f->kind == DTS_VIDEO;
+  if (p->shvc_parser_relay && whole_video && !p->shvc_relay_armed) {
+    if (const char *why = p->fel_probe.arm_parser()) {
+      if (!fel_whole_au_ok(p)) return -1;
+      const auto now = std::chrono::steady_clock::now();
+      if (p->shvc_relay_deadline.time_since_epoch().count() == 0) {
+        p->shvc_relay_deadline = now + std::chrono::milliseconds(1500);
+        stage(p, "fel-state", "SHVC/FEL C waiting for linked parser and DV bin");
+      }
+      if (now < p->shvc_relay_deadline) return 0;
+      p->error = std::string("SHVC/FEL C unavailable: ") + why;
+      p->poisoned = true;
+      stage(p, "fel-state", p->error.c_str());
+      return -1;
+    }
+    p->shvc_relay_armed = true;
+    stage(p, "fel-state", "SHVC/FEL C parser relay armed before video Feed");
+  }
 #endif
   try {
 #ifdef NV_FEL_TEST

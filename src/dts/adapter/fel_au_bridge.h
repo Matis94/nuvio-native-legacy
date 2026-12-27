@@ -60,13 +60,14 @@ private:
     unsigned fragments = 0, marker = 0;
     const char *failure = nullptr;
     bool closed = false;
+    const char *mode = "B";
     Metrics metrics;
 
     void fail(const char *why, size_t incoming = 0) {
       if (failure) return;
       failure = why;
-      std::printf("[fel-au] B invalid: %s | next=%llu matched=%zu incoming=%zu queued=%zu\n",
-                  why, (unsigned long long)(expected.empty() ? next_id : expected.front().id),
+      std::printf("[fel-au] %s invalid: %s | next=%llu matched=%zu incoming=%zu queued=%zu\n",
+                  mode, why, (unsigned long long)(expected.empty() ? next_id : expected.front().id),
                   matched, incoming, queued);
       std::fflush(stdout);
     }
@@ -131,8 +132,8 @@ private:
     // GstPad's default list chain can run buffer probes again for each member.
     s.api.set_qdata(full, s.marker, &s, nullptr);
     if (++s.delivered <= 8 || s.delivered % 240 == 0) {
-      std::printf("[fel-au] B output=%llu fragments=%u bytes=%zu pts_ns=%llu duration_ns=%llu key=%d flags=0x%x\n",
-                  (unsigned long long)s.delivered, s.fragments, bytes.size(),
+      std::printf("[fel-au] %s output=%llu fragments=%u bytes=%zu pts_ns=%llu duration_ns=%llu key=%d flags=0x%x\n",
+                  s.mode, (unsigned long long)s.delivered, s.fragments, bytes.size(),
                   (unsigned long long)unit.pts, (unsigned long long)unit.duration,
                   int(unit.key), s.api.get_flags(full));
       std::fflush(stdout);
@@ -209,8 +210,8 @@ public:
     {
       std::lock_guard<std::mutex> lock(state->lock);
       state->closed = true;
-      std::printf("[fel-au] B end whole=%llu pending=%zu matched=%zu status=%s\n",
-                  (unsigned long long)state->delivered, state->expected.size(), state->matched,
+      std::printf("[fel-au] %s end whole=%llu pending=%zu matched=%zu status=%s\n",
+                  state->mode, (unsigned long long)state->delivered, state->expected.size(), state->matched,
                   state->failure ? state->failure : "ok");
       std::fflush(stdout);
     }
@@ -218,7 +219,8 @@ public:
     state->api.unref_pad(pad);
   }
 
-  bool init(void *gst) {
+  bool init(void *gst, const char *mode = "B") {
+    state->mode = mode;
     auto &a = state->api;
     if (!(lookup(gst, a.get_pad, "gst_element_get_static_pad") &&
           lookup(gst, a.add_probe, "gst_pad_add_probe") && lookup(gst, a.remove_probe, "gst_pad_remove_probe") &&
@@ -235,16 +237,17 @@ public:
     return state->marker != 0;
   }
 
-  void attach(void *decoder) {
+  void attach(void *element, const char *location = "GstLXVideoDec:sink") {
     auto &s = *state;
     std::lock_guard<std::mutex> lock(s.lock);
-    pad = s.api.get_pad(decoder, "sink");
+    if (pad) return;
+    pad = s.api.get_pad(element, "sink");
     if (!pad) { s.fail("decoder sink pad unavailable"); return; }
     auto *context = new (std::nothrow) std::shared_ptr<State>(state);
     if (!context) { s.fail("decoder bridge allocation failed"); return; }
     hook = s.api.add_probe(pad, fel_gst::buffer | fel_gst::buffer_list, rewrite, context, release);
     if (!hook) { s.fail("cannot install whole-AU decoder probe"); return; }
-    std::printf("[fel-au] B whole-AU bridge installed at GstLXVideoDec:sink\n");
+    std::printf("[fel-au] %s whole-AU bridge installed at %s\n", s.mode, location);
     std::fflush(stdout);
   }
 

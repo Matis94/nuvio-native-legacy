@@ -11,6 +11,7 @@
 #include "fel_sink_trace.h"
 #include "fel_au_bridge.h"
 #include "fel_output_probe.h"
+#include "fel_parser_relay.h"
 
 /* The adapter uses the TV's libraries at runtime. These are the public
  * GType/GValue ABI fields needed to examine GstBin signal arguments. */
@@ -54,6 +55,8 @@ class FelDecoderProbe {
     std::shared_ptr<FelSinkTrace> sink;
     std::shared_ptr<FelAuBridge> whole_au;
     std::shared_ptr<FelOutputProbe> output;
+    std::shared_ptr<FelParserRelay> relay;
+    void *parser = nullptr, *dv_bin = nullptr;
   };
 
   void *gst = nullptr;
@@ -64,6 +67,7 @@ class FelDecoderProbe {
   std::shared_ptr<FelSinkTrace> sink;
   std::shared_ptr<FelAuBridge> whole_au;
   std::shared_ptr<FelOutputProbe> output;
+  std::shared_ptr<FelParserRelay> relay;
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false, before_load = false;
@@ -132,10 +136,16 @@ class FelDecoderProbe {
       std::snprintf(observation->decoder, sizeof observation->decoder, "%s", name ? name : "unknown type");
       observation->dv_layer = dolby != nullptr;
     }
+    if (observation->relay) {
+      if (name && !std::strcmp(name, "GstH265Parse") && !observation->parser)
+        observation->parser = observation->ref(element);
+      if (dolby_bin && configured && !observation->dv_bin)
+        observation->dv_bin = observation->ref(element);
+    }
     if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
       // The passive tracer must observe the buffers after the B rewrite.
-      if (observation->whole_au) observation->whole_au->attach(element);
+      if (observation->whole_au && !observation->relay) observation->whole_au->attach(element);
       if (observation->sink) observation->sink->attach(element);
     }
     if (decoder && observation->output) observation->output->watch_decoder(element);
@@ -145,6 +155,8 @@ class FelDecoderProbe {
   static void release(void *data) {
     auto *o = static_cast<Observation *>(data);
     if (o->video_decoder) o->unref(o->video_decoder);
+    if (o->parser) o->unref(o->parser);
+    if (o->dv_bin) o->unref(o->dv_bin);
     delete o;
   }
 
@@ -165,7 +177,7 @@ public:
   ~FelDecoderProbe() { stop(); }
 
   void start(bool early, bool configure = false, unsigned trace_id = 0, bool reassemble = false,
-             bool inspect_output = false) {
+             bool inspect_output = false, bool parser_relay = false) {
     if (hook || unavailable) return;
     if (!gst) {
       const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
@@ -216,16 +228,27 @@ public:
         return;
       }
       observation->string_type = type_from_name("gchararray");
-      if (reassemble) {
+      if (reassemble || parser_relay) {
         try { whole_au = std::make_shared<FelAuBridge>(); }
         catch (const std::bad_alloc &) { /* Report the unavailable experiment below. */ }
-        if (!whole_au || !whole_au->init(gst)) {
+        if (!whole_au || !whole_au->init(gst, parser_relay ? "C" : "B")) {
           whole_au.reset();
           status = "whole-AU GStreamer APIs unavailable";
           delete observation;
           return;
         }
         observation->whole_au = whole_au;
+      }
+      if (parser_relay) {
+        try { relay = std::make_shared<FelParserRelay>(); }
+        catch (const std::bad_alloc &) { /* The load reports the unavailable relay. */ }
+        if (!relay || !relay->init(gst)) {
+          relay.reset();
+          status = "parser-relay GStreamer APIs unavailable";
+          delete observation;
+          return;
+        }
+        observation->relay = relay;
       }
       if (trace_id) {
         try { sink = std::make_shared<FelSinkTrace>(); }
@@ -266,6 +289,17 @@ public:
   }
 
   FelAuBridge *au_bridge() const { return whole_au.get(); }
+  const char *relay_error() const { return relay ? relay->error() : "parser relay unavailable"; }
+
+  const char *arm_parser() {
+    // The worker still owns the startup hook. No video has been fed yet.
+    if (!result || !relay) return "parser relay unavailable";
+    std::lock_guard<std::mutex> lock(result->lock);
+    if (!result->parser) return "GstH265Parse was not found";
+    if (!result->dv_bin) return "configured GstDVBin was not found";
+    return relay->arm(result->parser, result->dv_bin, *whole_au) ? nullptr :
+           "GstH265Parse:sink is not linked or its src does not lead directly to GstDVBin";
+  }
   FelOutputStats output_samples() const { return output ? output->samples() : FelOutputStats{}; }
   void log_output_timestamps(unsigned id, const char *mode, bool finish = false) const {
     if (output) output->log_timestamps(id, mode, finish);
@@ -328,6 +362,7 @@ public:
   void stop() {
     stop_observing();
     sink.reset();
+    relay.reset();
     whole_au.reset();
     output.reset();
     if (gst) dlclose(gst);
