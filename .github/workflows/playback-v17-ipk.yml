@@ -347,6 +347,15 @@ jobs:
         run: |
           NUVIO_DTS_HOST=1 CC=gcc bash tools/build-dts-ffmpeg.sh
           bash tests/webos_hls.sh
+      - name: Verify lossless eARC burst packing
+        if: env.NUVIO_WEBOS_HLS == '1'
+        timeout-minutes: 5
+        env:
+          NUVIO_DTS_ROOT: /tmp/nuvio-webos-hls-ffmpeg
+        run: |
+          gcc -std=gnu11 -fsyntax-only -Isrc -I"$NUVIO_DTS_ROOT/include" \
+            -DNV_EARC_TEST -DNV_DTS_FFMPEG -DNV_DV_TRUEHD_TEST -DNV_DV7_CONVERSION -DNV_DV_FEL \
+            -DNV_WEBOS -DNV_WEBOS_HLS_TEST src/dts/dts_engine.c src/dts/dts_playback.c src/dts/dts_pipeline.c
           temp=$(mktemp -d)
           trap 'rm -rf "$temp"' EXIT
           ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.3 \
