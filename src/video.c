@@ -2103,6 +2103,64 @@ static void edidPedir(void) {
   __atomic_store_n(&edidEtapa, 1, __ATOMIC_RELEASE);
   if (!video_luna(EDID_URI, EDID_CARGA, edidLs2, NULL)) edidPedirHelpers();
 }
+#ifdef NV_EARC_TEST
+static unsigned earcReceiverFormats;
+static int earcPassThrough, earcProbeStarted;
+static unsigned earcFormats(void) {
+  return __atomic_load_n(&earcPassThrough, __ATOMIC_ACQUIRE)
+    ? __atomic_load_n(&earcReceiverFormats, __ATOMIC_ACQUIRE) : 0;
+}
+static int earcArcReply(LSHandle *handle, LSMessage *message, void *ctx) {
+  (void)handle; (void)ctx;
+  const char *json = lsPayload(message);
+  unsigned formats = 0;
+  char state[16];
+  if (json && js_texto(json, NULL, "arcActivation", state, sizeof state) &&
+      !strcmp(state, "eARC")) {
+    for (const char *entry = js_array(json, NULL, "advancedEarcCapability"); entry; ) {
+      const char *end = js_fim(entry);
+      if (!end || end <= entry) break;
+      char codec[32];
+      if (js_texto(entry, end, "audioCodingType", codec, sizeof codec)) {
+        if (!strcmp(codec, "TrueHD")) formats |= DTS_EARC_TRUEHD;
+        if (!strcmp(codec, "DTSHD_MA")) formats |= DTS_EARC_DTSHD_MA;
+      }
+      entry = js_prox(end);
+    }
+  }
+  __atomic_store_n(&earcReceiverFormats, formats, __ATOMIC_RELEASE);
+  printf("[earc] receiver TrueHD=%d DTS-HD MA=%d\n",
+         !!(formats & DTS_EARC_TRUEHD), !!(formats & DTS_EARC_DTSHD_MA));
+  fflush(stdout);
+  return 1;
+}
+static int earcOutputReply(LSHandle *handle, LSMessage *message, void *ctx) {
+  (void)handle; (void)ctx;
+  char mode[32];
+  const char *json = lsPayload(message);
+  if (json && js_texto(json, NULL, "soundOutputDigital", mode, sizeof mode)) {
+    const int enabled = !strcmp(mode, "passThrough");
+    __atomic_store_n(&earcPassThrough, enabled, __ATOMIC_RELEASE);
+    printf("[earc] TV Pass Through=%d\n", enabled);
+    fflush(stdout);
+  }
+  return 1;
+}
+static void earcProbe(void) {
+  if (!ajustes_lossless_earc() || earcProbeStarted || !bus || !lsPayload) return;
+  earcProbeStarted = 1;
+  static NvHContext arc = { earcArcReply, 0, 0, 1, 1, 0 };
+  static NvHContext output = { earcOutputReply, 0, 0, 1, 1, 0 };
+  int (*luna)(const char *, const char *, NvHContext *);
+  void *helpers = dlopen("libhelpers.so.2", RTLD_NOW);
+  if (!helpers) return;
+  *(void **)(&luna) = dlsym(helpers, "HLunaServiceCall");
+  if (!luna) { dlclose(helpers); return; }
+  luna("luna://com.webos.service.arccontroller/getARCState", "{\"subscribe\":true}", &arc);
+  luna("luna://com.webos.settingsservice/getSystemSettings",
+       "{\"category\":\"sound\",\"keys\":[\"soundOutputDigital\"],\"subscribe\":true}", &output);
+}
+#endif
 // Main thread, every frame: the libhelpers fallback, and a "TV decodes DTS"
 // that arrived after this source started without a session yet.
 static void edidBombear(void) {
@@ -3883,6 +3941,9 @@ void video_bombear(void) {
       marco("buffering FIM (after the seek, no second stall)");
     } }
   edidBombear();
+#ifdef NV_EARC_TEST
+  earcProbe();
+#endif
   bufferLoadBombear();
   if (tbqSegura >= 0 && (falhou || (pronto && tocando && !seekEnvEm) || SDL_GetTicks() - tbqSeguraEm > 20000u)) tbqSegura = -1;
   { TbqVista v;
@@ -4993,7 +5054,13 @@ static int iniciarDts(int stream) {
     ordinal = mkvAudio; count = dvAudios; trocada = 1;
   }
 #ifdef NV_WEBOS_HLS_TEST
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelSelecionado()) {
+  int earc_candidate = 0;
+#ifdef NV_EARC_TEST
+  const unsigned earc = ajustes_lossless_earc() ? earcFormats() : 0;
+  earc_candidate = ((earc & DTS_EARC_TRUEHD) && nv_dts_truehd_codec(selected.codec)) ||
+                   ((earc & DTS_EARC_DTSHD_MA) && nv_audio_mkv_dts(selected.codec));
+#endif
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelSelecionado() && !earc_candidate) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5066,6 +5133,10 @@ static int iniciarDts(int stream) {
   dts_playback_next_dv(dtsModoDv || mp4Hdr10Base);
 #else
   dts_playback_next_dv(dtsModoDv);
+#endif
+#ifdef NV_EARC_TEST
+  earcProbe();
+  dts_playback_next_earc(ajustes_lossless_earc() ? earcFormats : NULL);
 #endif
 #ifdef NV_DV_FEL
   dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && dvFelSelecionado());
@@ -5657,6 +5728,16 @@ static void bombearDts(void) {
         if (st.ext_ratio_ppm && !audioext_velocidade()) audioext_velocidade_auto(st.ext_ratio_ppm);
       }
       audioext_tocando_definir(1);
+#ifdef NV_EARC_TEST
+    } else if (st.info.earc_codec) {
+      snprintf(dtsSaida, sizeof dtsSaida, "%s · eARC",
+               st.info.earc_codec == DTS_EARC_TRUEHD ? "TrueHD" : "DTS-HD MA");
+      dtsEstado = VIDEO_DTS_NATIVO;
+#ifdef NV_DV_FEL
+      snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s",
+               st.info.earc_codec == DTS_EARC_TRUEHD ? "TrueHD/eARC" : "DTS-HD MA/eARC");
+#endif
+#endif
     } else if (dtsModoDv && !strcmp(st.info.audio_codec, "dts")) {
       /* DTS off, the TV decodes DTS: the stream went through untouched. */
       snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");

@@ -119,8 +119,37 @@ int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) {
       return 0;
     }
   }
+#ifdef NV_EARC_TEST
+  if (m->earc_codec) {
+    int (*setup)(void *, int, int, int);
+    *(void **)(&setup) = dlsym(p->library, "nuvio_dts_adapter_earc_setup");
+    if (!setup || !setup(p->native, m->earc_codec, m->earc_atmos, m->sample_rate)) {
+      p->error = "eARC device or GStreamer initialization failed";
+      return 0;
+    }
+  }
+#endif
   return p->api->load(p->native,m,t);
 }
+#ifdef NV_EARC_TEST
+int dts_pipeline_earc_available(int major) {
+  const DtsAdapter *api;
+  if (major < 10) return 0;
+  void *library = open_adapter(major, &api);
+  if (!library) return 0;
+  int (*probe)(void);
+  *(void **)(&probe) = dlsym(library, "nuvio_dts_adapter_earc_probe");
+  const int result = probe && probe();
+  dlclose(library);
+  return result;
+}
+int dts_pipeline_earc_step(DtsPipeline *p) {
+  int (*step)(void *);
+  if (!p) return 0;
+  *(void **)(&step) = dlsym(p->library, "nuvio_dts_adapter_earc_step");
+  return step && step(p->native);
+}
+#endif
 #ifdef NV_DV_FEL
 int dts_pipeline_trace_scene(DtsPipeline *p, double position) {
   if (!p) return 0;

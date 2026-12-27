@@ -9,6 +9,7 @@
  * audio menu. ~124 bytes a track. */
 #define DTS_TRACK_MAX 192
 #define DTS_TRACK_AUDIO_RESERVE 16
+enum { DTS_EARC_TRUEHD = 1, DTS_EARC_DTSHD_MA = 2 };
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
 enum { DTS_FRAME_SHVC_REFERENCE = 1, DTS_FRAME_SHVC_KEY = 2 };
 typedef struct {
@@ -26,6 +27,8 @@ typedef struct {
   DtsTrack tracks[DTS_TRACK_MAX];
   int n_tracks;
   int dovi_shvc; /* P8.1 RPU with two-layer SHVC via the parser relay. */
+  int earc_codec; /* Original compressed codec carried in pre-packed HDMI bursts. */
+  int earc_atmos;
 } DtsMediaInfo;
 typedef struct {
   int kind, stream_index;

@@ -71,6 +71,9 @@ void dts_engine_plain_mp4(DtsEngine *, int enabled);
 void dts_engine_dv_audio(DtsEngine *, int mode);
 /* Explicit opt-in before open: P7 conversion and webOS recovery. Default off. */
 void dts_engine_allow_p7(DtsEngine *, int enabled);
+#ifdef NV_EARC_TEST
+void dts_engine_earc(DtsEngine *, unsigned formats);
+#endif
 #ifdef NV_DV_FEL
 /* Enable the FEL parser relay for a compatible P7 MKV before opening it. */
 void dts_engine_enable_fel(DtsEngine *, int enabled);

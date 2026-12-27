@@ -82,6 +82,11 @@ struct DtsPlayback {
   int trace_scene_requested;
   double trace_scene_position;
 #endif
+#ifdef NV_EARC_TEST
+  unsigned (*earc_formats)(void);
+  unsigned earc_selected_formats;
+  int earc_native, earc_blocked, earc_active;
+#endif
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
   unsigned shvc_clocks, shvc_clock_repeat, shvc_clock_reverse;
   DtsTrack selected;
@@ -244,6 +249,10 @@ static void rest(DtsPlayback *p) {
  * AC-3 and E-AC-3 pass through. The TrueHD experiment converts its audio;
  * anything else belongs to the native player. */
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
+#ifdef NV_EARC_TEST
+  if ((p->earc_selected_formats & DTS_EARC_TRUEHD) && !strcmp(codec, "truehd")) return 1;
+  if ((p->earc_selected_formats & DTS_EARC_DTSHD_MA) && !strcmp(codec, "dts")) return 1;
+#endif
   return nv_dts_audio_feeds_off(codec,p->dv || p->feed_dv,dts_engine_dts_off()) ||
          (p->plain_mp4 && nv_dts_audio_feeds_mp4(codec));
 }
@@ -275,6 +284,19 @@ static void retirePipeline(DtsPlayback *p, double target) {
 static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target,
                              int reuse, DtsFrame *primed, int source_ready) {
   const DtsMediaInfo *info;
+#ifdef NV_EARC_TEST
+  unsigned formats = !p->external && !p->earc_blocked && p->earc_formats ? p->earc_formats() : 0;
+  if (formats && !p->earc_native) {
+    p->earc_native = dts_pipeline_earc_available(p->major) ? 1 : -1;
+    if (p->earc_native < 0)
+      printf("[earc] mixer/GStreamer unavailable for this native adapter; using normal audio\n");
+  }
+  if (p->earc_native < 0) formats = 0;
+  if (p->earc_selected_formats != formats) { reuse = 0; source_ready = 0; }
+  p->earc_selected_formats = formats;
+  p->earc_active = 0;
+  dts_engine_earc(p->engine, formats);
+#endif
   int hold = primed && p->pipeline && p->dv && p->seamless;
   /* A native Load is single-use. Retire its callbacks before reconfiguration. */
   pthread_mutex_lock(&p->lock);
@@ -314,6 +336,13 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   if(!reused) {
     nativeEvent(p,"{\"dtsStage\":{\"name\":\"source-open-requested\"}}");
     if (dts_engine_open(p->engine, p->url, p->headers, stream, core, defer_start?0:target) < 0) {
+#ifdef NV_EARC_TEST
+      if (formats && !strncmp(dts_engine_error(p->engine), "eARC ", 5)) {
+        p->earc_blocked = 1;
+        printf("[earc] transport initialization refused; loading normal audio\n");
+        return prepareModePrimed(p, stream, core, target, 0, primed, 0);
+      }
+#endif
       fail(p, dts_engine_error(p->engine)); return 0;
     }
   }
@@ -450,8 +479,18 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
                                     p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
   if (!info || !dts_pipeline_load(p->pipeline, info, target)) {
+#ifdef NV_EARC_TEST
+    if (info && info->earc_codec && !p->earc_blocked) {
+      p->earc_blocked = 1;
+      printf("[earc] video-only Load refused: %s; loading normal audio\n", dts_pipeline_error(p->pipeline));
+      return prepareModePrimed(p, info->audio_stream, core, target, 0, NULL, 0);
+    }
+#endif
     fail(p, dts_pipeline_error(p->pipeline)); return 0;
   }
+#ifdef NV_EARC_TEST
+  p->earc_active = info->earc_codec;
+#endif
   {
     char event[128];
     snprintf(event, sizeof event, "{\"dtsStage\":{\"name\":\"native-load-returned\",\"detail\":\"ms=%.0f\"}}",
@@ -659,6 +698,21 @@ static void refillPublish(DtsPlayback *p,int active,double elapsed) {
   pthread_mutex_unlock(&p->lock);
 }
 #endif
+#ifdef NV_EARC_TEST
+static void earc_reload_audio(DtsPlayback *p, const char *reason) {
+  p->earc_blocked = 1;
+  nativeEvent(p, "{\"dtsStage\":{\"name\":\"earc-fallback\",\"detail\":\"Reloading normal audio configured for this track\"}}");
+  printf("[earc] %s; restarting with normal audio\n", reason);
+  fflush(stdout);
+  pthread_mutex_lock(&p->lock);
+  if (!p->seek_dirty && !p->audio_dirty) {
+    p->target = p->clock_seen ? p->presented : p->preroll_target;
+    p->seek_dirty = 1;
+  }
+  pthread_mutex_unlock(&p->lock);
+}
+#endif
+
 static void *run(void *user) {
   DtsPlayback *p = user;
   DtsFrame frame;
@@ -959,7 +1013,11 @@ static void *run(void *user) {
     int audio_prepared=0;
     /* Another version (or a track of it) still takes the full Load path: the
      * swap without reloading the picture (14/11) was taken back by the owner. */
-    if((seek || audio) && !shvc && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
+    int allow_fast = !shvc;
+#ifdef NV_EARC_TEST
+    if (p->earc_active) allow_fast = 0;
+#endif
+    if((seek || audio) && allow_fast && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
        complete && (clock_seen || pause) && !eof) {
       int selected=audio?new_stream:stream;
       int moved=reposition(p,selected,audio?0:core,target,&frame);
@@ -1084,6 +1142,13 @@ static void *run(void *user) {
 #ifdef NV_DV_FEL
     if (trace_scene && shvc) (void)dts_pipeline_trace_scene(p->pipeline, trace_position);
 #endif
+#ifdef NV_EARC_TEST
+    if (p->earc_active && (!(p->earc_formats() & p->earc_active) || !dts_pipeline_earc_step(p->pipeline))) {
+      earc_reload_audio(p, "receiver or bitstream pipeline unavailable");
+      have_frame = 0;
+      continue;
+    }
+#endif
     reportBuffer(p, fed_audio, fed_video);
     /* Native load completion needs preroll even when opened paused. */
     if (paused && !seek_preroll && !dv_audio_hold && !network_hold && (complete || position > preroll + 2.0)) {
@@ -1107,6 +1172,12 @@ static void *run(void *user) {
       if (read_started >= 0 && now >= read_started) rate.read_wall += now - read_started;
       if (stopped(p)) break;
       const char *error = r < 0 ? dts_engine_error(p->engine) : "";
+#ifdef NV_EARC_TEST
+      if (r < 0 && p->earc_active && !strncmp(error, "eARC ", 5)) {
+        earc_reload_audio(p, error);
+        continue;
+      }
+#endif
       if (r < 0 && !strcmp(error, DTS_ENGINE_TIMESTAMP_DISCONTINUITY)) {
 #ifndef NV_DTS_WEBOS_RECOVERY
         fail(p, error); break;
@@ -1305,7 +1376,16 @@ static void *run(void *user) {
 #ifdef NV_DTS_PICTURE_DIAG
       if(frame.kind==DTS_VIDEO && r>0 && p->picture_samples<120)p->picture_samples++;
 #endif
-      if (r < 0) { fail(p, dts_pipeline_error(p->pipeline)); break; }
+      if (r < 0) {
+#ifdef NV_EARC_TEST
+        if (p->earc_active && frame.kind == DTS_AUDIO) {
+          earc_reload_audio(p, dts_pipeline_error(p->pipeline));
+          have_frame = 0;
+          continue;
+        }
+#endif
+        fail(p, dts_pipeline_error(p->pipeline)); break;
+      }
       if (r) {
 #ifdef NV_DTS_WEBOS_RECOVERY
         refill_full_since=-1;
@@ -1486,6 +1566,10 @@ void dts_playback_next_fel(int enabled) { felNext = !!enabled; }
 #endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
+#ifdef NV_EARC_TEST
+static unsigned (*earcNext)(void);
+void dts_playback_next_earc(unsigned (*formats)(void)) { earcNext = formats; }
+#endif
 static int plainMp4Next;
 void dts_playback_next_plain_mp4(int enabled) { plainMp4Next=!!enabled; }
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
@@ -1493,6 +1577,10 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int paused, const char *window, int major,
                                const DtsTrack *selected, int ordinal, int count) {
   DtsPlayback *p;
+#ifdef NV_EARC_TEST
+  unsigned (*earc_formats)(void) = earcNext;
+  earcNext = NULL;
+#endif
   double resume_pct=resumePctNext;resumePctNext=0;
   int dv_audio=dvAudioNext;dvAudioNext=0;
   int plain_mp4=plainMp4Next;plainMp4Next=0;
@@ -1567,6 +1655,9 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   p->audio_stream = audio_stream;
   p->volume = 100; p->volume_dirty = 1;
   p->subtitle_stream = -1;
+#ifdef NV_EARC_TEST
+  p->earc_formats = earc_formats;
+#endif
   p->major = major; p->target = position < 0 ? 0 : position;
   p->resume_pct=p->target>0?0:resume_pct;
   p->presented = p->preroll_target = p->target;

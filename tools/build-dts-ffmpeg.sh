@@ -63,7 +63,7 @@ else
   ENCODERS=$ENCODERS,mjpeg
   DEMUXERS=$DEMUXERS,mpegts
   if [ "${NUVIO_WEBOS_HLS:-0}" = 1 ]; then
-    MUXERS=mpegts,mp4
+    MUXERS=mpegts,mp4,spdif
     PARSERS=$PARSERS,ac3
     DECODERS=$DECODERS,ac3,eac3,aac
   fi

@@ -70,6 +70,9 @@ void dts_engine_dv(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_plain_mp4(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { (void)e;(void)mode; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+#ifdef NV_EARC_TEST
+void dts_engine_earc(DtsEngine *e, unsigned formats) { (void)e; (void)formats; }
+#endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 #endif
@@ -196,6 +199,9 @@ typedef struct {
   struct { uint8_t data[NV_MP4_RPU_MAX]; size_t size; int64_t pts,dts; } rpu[MP4_RPU_QUEUE];
 } NvMp4Pair;
 #endif
+#ifdef NV_EARC_TEST
+#include "dts_earc_pack.h"
+#endif
 struct DtsEngine {
 #ifdef NV_HTTP_BUFFER_DIAG
   unsigned diag_id;
@@ -300,6 +306,10 @@ struct DtsEngine {
 #endif
   SwrContext *swr;
   AVAudioFifo *fifo;
+#ifdef NV_EARC_TEST
+  unsigned earc_formats;
+  DtsEarcPack *earc_pack;
+#endif
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported;
 #ifdef NV_DV_FEL
@@ -2031,6 +2041,9 @@ static void reset_fel_shvc(DtsEngine *e) {
 }
 #endif
 static void close_media(DtsEngine *e) {
+#ifdef NV_EARC_TEST
+  dts_earc_pack_free(&e->earc_pack);
+#endif
 #ifdef NV_DV_FEL
   reset_fel_shvc(e);
 #endif
@@ -2257,6 +2270,30 @@ void dts_engine_dv_audio(DtsEngine *e,int mode) {
 #endif
 }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { if (e) e->allow_p7 = !!enabled; }
+#ifdef NV_EARC_TEST
+void dts_engine_earc(DtsEngine *e, unsigned formats) { if (e) e->earc_formats = formats; }
+
+static int earc_codec(const DtsEngine *e, const AVCodecParameters *ap) {
+  if (!e->earc_formats || ap->sample_rate <= 0 || !e->fmt || !e->fmt->iformat ||
+      !strstr(e->fmt->iformat->name, "matroska")) return 0;
+  if ((e->earc_formats & DTS_EARC_TRUEHD) && ap->codec_id == AV_CODEC_ID_TRUEHD)
+    return DTS_EARC_TRUEHD;
+  if ((e->earc_formats & DTS_EARC_DTSHD_MA) && ap->codec_id == AV_CODEC_ID_DTS &&
+      (ap->profile == AV_PROFILE_DTS_HD_MA || ap->profile == AV_PROFILE_DTS_HD_MA_X ||
+       ap->profile == AV_PROFILE_DTS_HD_MA_X_IMAX))
+    return DTS_EARC_DTSHD_MA;
+  return 0;
+}
+#endif
+
+static int engine_feeds_audio(const DtsEngine *e, const AVCodecParameters *ap) {
+#ifdef NV_EARC_TEST
+  if (earc_codec(e, ap)) return 1;
+#endif
+  const char *codec = avcodec_get_name(ap->codec_id);
+  return nv_dts_audio_feeds_off(codec, e->dv, e->dts_off) ||
+         (e->plain_mp4 && nv_dts_audio_feeds_mp4(codec));
+}
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e, int enabled) {
   if (e) e->fel_enabled = !!enabled;
@@ -2498,6 +2535,16 @@ static int configure_audio(DtsEngine *e,int core,double start) {
   int dts_native=ap->codec_id==AV_CODEC_ID_DTS && e->dv && e->dts_off==2 && !fixed;
   e->passthrough=(ap->codec_id!=AV_CODEC_ID_DTS || dts_native) &&
     !(e->dv && nv_dts_truehd_codec(avcodec_get_name(ap->codec_id))) && !fixed;
+#ifdef NV_EARC_TEST
+  dts_earc_pack_free(&e->earc_pack);
+  e->info.earc_codec = earc_codec(e, ap);
+  e->info.earc_atmos = e->info.earc_codec == DTS_EARC_TRUEHD && ap->profile == AV_PROFILE_TRUEHD_ATMOS;
+  if (e->info.earc_codec) {
+    e->earc_pack = dts_earc_pack_open(ap, e->info.earc_codec);
+    if (!e->earc_pack) return fail(e, "eARC transport setup", 0);
+    e->passthrough = 1;
+  }
+#endif
   if(e->passthrough) {
     e->in=av_packet_alloc(); e->out=av_packet_alloc();
     if(!e->in || !e->out) return fail(e,"Audio queue allocation",0);
@@ -3108,8 +3155,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       e->info.video_stream=i;
     /* Dolby Vision path: AC-3/E-AC-3 normally pass through; the fixed-output
      * test still selects by SOURCE metadata before configuring its encoder. */
-    if(!external && (nv_dts_audio_feeds_off(avcodec_get_name(p->codec_id),e->dv,e->dts_off) ||
-        (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(p->codec_id))))
+    if(!external && engine_feeds_audio(e, p)
        && e->info.audio_stream<0 && (audio<0 || audio==(int)i)) e->info.audio_stream=i;
     int kind=p->codec_type==AVMEDIA_TYPE_VIDEO?DTS_VIDEO:p->codec_type==AVMEDIA_TYPE_AUDIO?DTS_AUDIO:p->codec_type==AVMEDIA_TYPE_SUBTITLE?DTS_SUBTITLE:0;
     /* External audio: the main file's audio is never read or listed. */
@@ -3242,9 +3288,7 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
      stream>=(int)e->fmt->nb_streams || !isfinite(target) || target<0 ||
      target>INT64_MAX/1000000000.0) return -1;
   AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
-  if(ap->codec_type!=AVMEDIA_TYPE_AUDIO ||
-     !(nv_dts_audio_feeds_off(avcodec_get_name(ap->codec_id),e->dv,e->dts_off) ||
-       (e->plain_mp4 && nv_dts_audio_feeds_mp4(avcodec_get_name(ap->codec_id))))) return -1;
+  if(ap->codec_type!=AVMEDIA_TYPE_AUDIO || !engine_feeds_audio(e, ap)) return -1;
   // Free the previous audio chain before allocating its replacement. The
   // demuxer, video filter, DV conversion state and bounded HTTP queue survive.
   av_packet_free(&e->in); av_packet_free(&e->out);
@@ -5500,6 +5544,16 @@ static int next_frame_passthrough(DtsEngine *e,DtsFrame *f) {
     }
     if(e->in->stream_index==e->info.audio_stream) {
       if(e->in->pts==AV_NOPTS_VALUE || ns(e->in->pts+e->in->duration,tb)<=e->target_ns) { av_packet_unref(e->in); continue; }
+#ifdef NV_EARC_TEST
+      if (e->earc_pack) {
+        *f = (DtsFrame){ .kind = DTS_AUDIO, .stream_index = e->info.audio_stream };
+        int packed = dts_earc_pack_frame(e->earc_pack, e->in, ns(e->in->pts,tb), f);
+        av_packet_unref(e->in);
+        if (packed < 0) return fail(e, "eARC transport burst", packed);
+        if (packed) return packed;
+        continue;
+      }
+#endif
       av_packet_move_ref(e->out,e->in);
       return frame_out(e,f,DTS_AUDIO,tb);
     }
@@ -5901,6 +5955,13 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
   video_diag_reset(e);
 #endif
   if(e->passthrough) {
+#ifdef NV_EARC_TEST
+    if (e->earc_pack) {
+      dts_earc_pack_free(&e->earc_pack);
+      e->earc_pack = dts_earc_pack_open(e->fmt->streams[e->info.audio_stream]->codecpar, e->info.earc_codec);
+      if (!e->earc_pack) return fail(e, "eARC transport reset", 0);
+    }
+#endif
     if(e->bsf) av_bsf_flush(e->bsf);
     av_packet_unref(e->in); av_packet_unref(e->out);
     e->demux_eof=0; e->target_ns=(int64_t)(seconds*1000000000.0);

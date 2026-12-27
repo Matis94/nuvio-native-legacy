@@ -12,6 +12,10 @@ int dts_pipeline_available(int);
  * NUVIO_DTS_ADAPTER_DIR no meio (testes); o app nao precisa. */
 void dts_pipeline_available_esquecer(void);
 int dts_pipeline_load(DtsPipeline *, const DtsMediaInfo *, double);
+#ifdef NV_EARC_TEST
+int dts_pipeline_earc_available(int major);
+int dts_pipeline_earc_step(DtsPipeline *);
+#endif
 /* 1 accepted, 0 retry with same frame, -1 fatal. Caller can release data on return. */
 int dts_pipeline_feed(DtsPipeline *, const DtsFrame *);
 int dts_pipeline_play(DtsPipeline *);

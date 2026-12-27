@@ -34,9 +34,9 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.5
-      NUVIO_BUILD_LABEL: "stable build1"
-      NUVIO_BUILD_SLUG: stable-build1
-      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL
+      NUVIO_BUILD_LABEL: "stable build2"
+      NUVIO_BUILD_SLUG: stable-build2
+      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -137,7 +137,7 @@ jobs:
           SANITIZE=1 bash tests/hevc_annexb.sh
           for abi in 0 1; do
             g++ -std=c++11 -fsyntax-only -D_GLIBCXX_USE_CXX11_ABI=$abi \
-              -DNV_DV_FEL -DNV_HTTP_BUFFER_DIAG -DNV_HEVC_SEI_TEST \
+              -DNV_DV_FEL -DNV_EARC_TEST -DNV_HTTP_BUFFER_DIAG -DNV_HEVC_SEI_TEST \
               -Isrc -Isrc/dts/adapter -Itests/dts_pipeline_sdk src/dts/adapter/starfish.cpp
           done
           if ! pkg-config --exists gstreamer-1.0; then
@@ -347,6 +347,14 @@ jobs:
         run: |
           NUVIO_DTS_HOST=1 CC=gcc bash tools/build-dts-ffmpeg.sh
           bash tests/webos_hls.sh
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.3 \
+            -strict experimental -c:a truehd "$temp/source.mka"
+          gcc -std=gnu11 -Isrc -I"$NUVIO_DTS_ROOT/include" tests/dts_earc_pack.c \
+            -L"$NUVIO_DTS_ROOT/lib" -lavformat -lavcodec -lswresample -lavutil \
+            -lz -pthread -lm -o "$temp/test"
+          "$temp/test" "$temp/source.mka"
       - name: DV7 conversion regressions
         if: steps.tests.outputs.full == 'true'
         env:

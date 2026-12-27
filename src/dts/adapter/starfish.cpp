@@ -29,6 +29,9 @@ extern "C" {
 #ifdef NV_DV_FEL
 #include "fel_decoder_probe.h"
 #endif
+#ifdef NV_EARC_TEST
+#include "earc_audio.h"
+#endif
 using SF = StarfishMediaAPIs;
 using Callback = void (*)(int, int64_t, const char *, void *);
 struct Native {
@@ -142,9 +145,16 @@ struct Pipeline {
   uint64_t whole_copied_bytes = 0, whole_reused_bytes = 0;
   static const char *fel_output_mode() { return "C"; }
 #endif
+#ifdef NV_EARC_TEST
+  std::unique_ptr<EarcAudio> earc;
+  std::atomic<bool> earc_first_frame{false};
+#endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
+#ifdef NV_EARC_TEST
+    earc.reset();
+#endif
 #ifdef NV_DV_FEL
     if (fel_trace_id && fel_trace_feed.buffers < fel_trace_limit)
       fel_trace_feed.summary("feed", fel_trace_id);
@@ -407,6 +417,9 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
   /* Seek is asynchronous. Old-segment frame clocks cannot acknowledge the
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
+#ifdef NV_EARC_TEST
+  if (type == PF_EVENT_TYPE_FRAMEREADY) p->earc_first_frame = true;
+#endif
 #ifdef NV_DV_FEL
   constexpr int dropped_frame_event = 0x30; // PF_EVENT_TYPE_DROPPED_FRAME in the native API.
   if (type == dropped_frame_event && p->fel_output_enabled) {
@@ -530,7 +543,12 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   const char *pass = !strcmp(m->audio_codec,"eac3") ? "AC3 PLUS" : ac3 ? "AC3" : dts ? "DTS" : nullptr;
   const bool audio_ok = pass ? (m->channels > 0 && m->channels <= 8 && m->sample_rate > 0)
     : (!strcmp(m->audio_codec,"aac") && m->channels == 2 && m->sample_rate == 48000);
-  if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || !audio_ok ||
+#ifdef NV_EARC_TEST
+  const bool earc = bool(p->earc);
+#else
+  const bool earc = false;
+#endif
+  if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || (!earc && !audio_ok) ||
       (dv && !valid_dv) || (m->hdr[0] && strcmp(m->hdr,"SDR") && strcmp(m->hdr,"PQ") &&
       strcmp(m->hdr,"HDR10") && strcmp(m->hdr,"HLG") && !(dv && !strcmp(m->hdr,"DolbyVision")))) {
     p->error = "unsupported codec, HDR/Dolby Vision metadata, target or repeated load"; return 0;
@@ -544,27 +562,28 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   std::ostringstream j;
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
   if (!p->window.empty()) j << ",\"windowId\":" << quote(p->window.c_str());
-  j << ",\"queryPosition\":false,\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":" << quote(v)
-    << ",\"audio\":" << quote(pass ? pass : "AAC")
-    << "}";
+  if (earc) j << ",\"needAudio\":false";
+  j << ",\"queryPosition\":false,\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":" << quote(v);
+  if (!earc) j << ",\"audio\":" << quote(pass ? pass : "AAC");
+  j << "}";
   if (dv) j << ",\"DolbyHdrInfo\":{\"encryptionType\":\"clear\",\"profileId\":"
     << m->dovi_profile << ",\"trackType\":\"single\"}";
   j << ",\"format\":\"RAW\",\"provider\":\"Chrome\",\"esInfo\":{\"pauseAtDecodeTime\":true,\"seperatedPTS\":true,\"ptsToDecode\":"
     << target_ns(target) << ",\"videoWidth\":" << m->width << ",\"videoHeight\":" << m->height;
   if (m->fps_num > 0 && m->fps_den > 0) j << ",\"videoFpsValue\":" << m->fps_num << ",\"videoFpsScale\":" << m->fps_den;
   j << "}";
-  if (dts) j << ",\"dtsInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  if (!earc && dts) j << ",\"dtsInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
-  else if (pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  else if (!earc && pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
-  else j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  else if (!earc) j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << ",\"profile\":2,\"format\":\"raw\"}";
   j << "},\"bufferingCtrInfo\":{\"srcBufferLevelVideo\":{\"minimum\":0,\"maximum\":8388608},\"srcBufferLevelAudio\":{\"minimum\":0,\"maximum\":2097152}}},\"transmission\":{\"contentsType\":\"LIVE\",\"trickType\":\"client-side\"}}}]}";
   /* Foreground notification is advisory: both reference players still Load
    * when it returns false. The visible application's state is already managed
    * by webOS; let Load report whether resources can actually be acquired. */
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
-      pass ? pass : "AAC",m->channels); stage(p,"native-load-requested",d); }
+      earc ? "eARC (video-only Starfish)" : (pass ? pass : "AAC"),m->channels); stage(p,"native-load-requested",d); }
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_codec=m->video_codec;
 #endif
@@ -637,7 +656,11 @@ static int play(void *ctx) {
   /* Some firmware completes Load synchronously before accepting any packets.
    * Both configured streams need their first packet before initial Play.
    * Once started, pause/resume controls keep their normal immediate ordering. */
-  if (!p->started && (!p->audio_fed || !p->video_fed)) return 1;
+  bool needs_audio = true;
+#ifdef NV_EARC_TEST
+  needs_audio = !p->earc;
+#endif
+  if (!p->started && ((needs_audio && !p->audio_fed) || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
 #ifdef NV_DV_FEL
   if (p->shvc_enabled && !p->started && !p->shvc_display_aus && !p->shvc_preroll_full) {
@@ -680,6 +703,15 @@ static int feed(void *ctx,const DtsFrame *f) {
       (f->kind != DTS_VIDEO && f->kind != DTS_AUDIO) || f->pts_ns < 0) {
     p->error = "invalid packet or unavailable pipeline"; return -1;
   }
+#ifdef NV_EARC_TEST
+  if (p->earc && f->kind == DTS_AUDIO) {
+    if (!p->earc->enqueue(*f)) {
+      p->error = "eARC startup queue exhausted";
+      return -1;
+    }
+    return 1;
+  }
+#endif
 #ifdef NV_DV_FEL
   if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return -1;
@@ -872,6 +904,9 @@ static int pause(void *ctx) {
   if (!p->loaded || p->poisoned) return 0;
   if (!p->completed || p->seeking) return 1;
   if (p->pause_issued) return 1;
+#ifdef NV_EARC_TEST
+  if (p->earc) p->earc->pause();
+#endif
   if (!p->n.pause(p->sf)) { p->error = "Starfish Pause refused"; return 0; }
   p->play_issued = false; p->pause_issued = true;
   char detail[48];snprintf(detail,sizeof detail,"count=%u",++p->pause_count);
@@ -881,6 +916,9 @@ static int pause(void *ctx) {
 static int flush(void *ctx,double target) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned || !valid_target(target)) return 0;
+#ifdef NV_EARC_TEST
+  if (p->earc) return 0; // A seek needs a fresh carrier and Starfish clock.
+#endif
 #ifdef NV_DV_FEL
   if (p->shvc_enabled) {
     p->error = "SHVC/FEL seek requires a new native decoder";
@@ -926,6 +964,9 @@ static int eos(void *ctx) {
   if (p->poisoned || !fel_whole_au_ok(p)) return 0;
 #endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
+#ifdef NV_EARC_TEST
+  if (p->earc) p->earc->eos();
+#endif
   if (!p->n.eos(p->sf)) { p->error = "Starfish pushEOS refused"; return 0; }
   return 1;
 }
@@ -980,5 +1021,28 @@ extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
   if (!p || p->loaded) return 0;
   p->shvc_enabled = true;
   return 1;
+}
+#endif
+
+
+#ifdef NV_EARC_TEST
+extern "C" int nuvio_dts_adapter_earc_probe() { return EarcAudio::supported(); }
+extern "C" int nuvio_dts_adapter_earc_setup(void *ctx, int codec, int atmos, int sample_rate) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || p->loaded || sample_rate <= 0 ||
+      (codec != DTS_EARC_TRUEHD && codec != DTS_EARC_DTSHD_MA)) return 0;
+  p->earc.reset(new (std::nothrow) EarcAudio);
+  return p->earc && p->earc->open(codec, atmos != 0, sample_rate);
+}
+extern "C" int nuvio_dts_adapter_earc_step(void *ctx) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || !p->earc) return 0;
+  refresh_media(p);
+  try {
+    if (p->earc->tick(p->media.c_str(), p->play_issued, p->earc_first_frame)) return 1;
+  } catch (const std::bad_alloc &) { /* Fall back to the ordinary audio path. */ }
+  p->error = "eARC route failed to acquire or keep bitstream output";
+  stage(p, "earc-fallback", p->error.c_str());
+  return 0;
 }
 #endif
