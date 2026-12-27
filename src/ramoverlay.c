@@ -266,7 +266,7 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
   gfx_cor(frame, 0.05f, 0.055f, 0.077f, 0.111f, 0.92f);
   gfx_anel(frame, 0.05f, 1, 0.38f, 0.45f, 0.54f, 0.8f);
   float x = HUD_X + HUD_INSET, y = HUD_Y + 20;
-  title("Playback diagnostics", x, y, TXT_G26B);
+  title("Playback", x, y, TXT_G26B);
   y += 36;
   section("VIDEO", x, HUD_INNER, &y);
   row("Picture", hud->picture, x, &y);
