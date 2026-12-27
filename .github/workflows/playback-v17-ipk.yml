@@ -135,6 +135,10 @@ jobs:
         timeout-minutes: 5
         run: |
           SANITIZE=1 bash tests/hevc_annexb.sh
+          for abi in 0 1; do
+            g++ -std=c++11 -fsyntax-only -D_GLIBCXX_USE_CXX11_ABI=$abi \
+              -DNV_DV_FEL -DNV_HTTP_BUFFER_DIAG -DNV_HEVC_SEI_TEST -Isrc src/dts/adapter/starfish.cpp
+          done
           if ! pkg-config --exists gstreamer-1.0; then
             sudo apt-get -q update
             sudo apt-get -q install -y --no-install-recommends libgstreamer1.0-dev
