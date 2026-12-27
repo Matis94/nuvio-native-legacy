@@ -320,7 +320,7 @@ static void check_output_probe() {
   probe.stop_observing();
   assert(gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE);
   assert(gst_pad_push_event(out, gst_event_new_stream_start("fel-output")));
-  auto *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "NV12",
+  auto *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "I420",
                                   "width", G_TYPE_INT, 16, "height", G_TYPE_INT, 16, nullptr);
   assert(gst_pad_push_event(out, gst_event_new_caps(caps)));
   gst_caps_unref(caps);
@@ -341,7 +341,7 @@ static void check_output_probe() {
   assert(stats.decoder.buffers == 3 && stats.renderer.buffers == 3);
   assert(stats.decoder.gaps == 1 && stats.renderer.gaps == 1);
   assert(stats.decoder.pts == 78 * GST_SECOND && stats.renderer.pts == 78 * GST_SECOND);
-  assert(!std::strcmp(stats.decoder.memory, "system") && std::strstr(stats.renderer.caps, "NV12 16x16"));
+  assert(!std::strcmp(stats.decoder.memory, "system") && std::strstr(stats.renderer.caps, "I420 16x16"));
   assert(stats.sink_stats && stats.rendered > 0 && stats.dropped == 0);
   assert(stats.decoder.pixel_count == 1 && stats.renderer.pixel_count == 1);
   const auto base = stats.decoder.pixels[0];
