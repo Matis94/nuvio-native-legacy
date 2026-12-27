@@ -2,6 +2,9 @@
 #include "adapter.h"
 extern "C" {
 #include "js.h"
+#ifdef NV_DV_FEL
+#include "../dv7.h"
+#endif
 #ifdef NV_HEVC_SEI_TEST
 #include "../hevc_sei.h"
 #endif
@@ -39,6 +42,9 @@ struct Native {
        (*unload)(SF *) = nullptr, (*foreground)(SF *) = nullptr;
   const char *(*id)(SF *) = nullptr;
   bool (*volume)(SF *,const char *) = nullptr;
+#ifdef NV_DV_FEL
+  bool (*render_queue)(SF *, int &) = nullptr;
+#endif
   ~Native() { if (lib) dlclose(lib); }
   template<typename T> bool symbol(T &out, const char *name) {
     out = reinterpret_cast<T>(dlsym(lib, name));
@@ -65,6 +71,10 @@ struct Native {
 #endif
     seek = reinterpret_cast<decltype(seek)>(dlsym(lib,"_ZN17StarfishMediaAPIs4SeekEPKc")); /* Optional: reload remains available. */
     volume = reinterpret_cast<decltype(volume)>(dlsym(lib,"_ZN17StarfishMediaAPIs9setVolumeEPKc")); /* Optional. */
+#ifdef NV_DV_FEL
+    render_queue = reinterpret_cast<decltype(render_queue)>(
+        dlsym(lib, "_ZN17StarfishMediaAPIs25getVideoRenderQueueLengthERi"));
+#endif
     return symbol(ctor,"_ZN17StarfishMediaAPIsC1EPKc") &&
       symbol(dtor,"_ZN17StarfishMediaAPIsD1Ev") &&
       symbol(load,"_ZN17StarfishMediaAPIs4LoadEPKcPFvixS1_PvES2_") &&
@@ -109,21 +119,40 @@ struct Pipeline {
 #ifdef NV_DV_FEL
   std::atomic<bool> fel_frame_reported{false};
   std::atomic<bool> fel_frame_unconfigured{false};
-  uint64_t shvc_display_aus = 0;
+  uint64_t fel_buffers=0, fel_base=0, fel_el=0, fel_rpu=0, fel_shvc=0;
+  uint64_t shvc_display_aus=0, shvc_reference_aus=0;
   FelDecoderProbe fel_probe;
+  unsigned fel_trace_id = 0;
+  uint64_t fel_trace_start_au = 0;
+  FelTraceWindow fel_trace_feed;
+  FelTracePacket fel_trace_pending;
+  bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
   bool shvc_relay_armed = false;
   std::chrono::steady_clock::time_point shvc_relay_deadline;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
+  std::atomic<bool> fel_output_enabled{false};
+  FelPixelCompare fel_pixel_compare;
+  std::atomic<unsigned> native_drop_events{0};
+  std::atomic<int64_t> native_drop_value{0};
+  std::chrono::steady_clock::time_point fel_output_next;
+  unsigned fel_pixel_session = 0;
   FelAuBridge::Packet whole_pending;
-
+  uint64_t whole_copied_bytes = 0, whole_reused_bytes = 0;
+  static const char *fel_output_mode() { return "C"; }
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
+#ifdef NV_DV_FEL
+    if (fel_trace_id && fel_trace_feed.buffers < fel_trace_limit)
+      fel_trace_feed.summary("feed", fel_trace_id);
+
+#endif
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
 #ifdef NV_DV_FEL
+    if (fel_output_enabled) fel_probe.log_output_timestamps(fel_pixel_session, fel_output_mode(), true);
     fel_probe.stop();
 #endif
     /* Pending pointer storage survives all native teardown calls. */
@@ -149,12 +178,20 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
   p->event(p->user,j.c_str());
 }
 #ifdef NV_DV_FEL
+static unsigned next_fel_trace_id() {
+  static std::atomic<unsigned> next{1};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 /* Observe only the selected FEL session's decoder startup. */
 static void fel_probe_progress(Pipeline *p, bool finish = false) {
   if (!p->fel_probe_active) return;
   const bool first_frame = p->fel_frame_reported && !p->fel_probe_checked;
   if (finish || first_frame) {
     p->fel_probe_checked = true;
+    char detail[128];
+    p->fel_probe.describe(detail, sizeof detail);
+    stage(p, "fel-probe", detail);
     if (first_frame) {
       if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
         stage(p, "fel-probe", "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl");
@@ -165,12 +202,107 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
       }
     }
     if (finish || p->poisoned) {
+      if (p->fel_output_enabled)
+        p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode(), true);
       p->fel_probe.stop();
     } else {
       p->fel_probe.stop_observing();  // Keep the pad probes alive for the selected session.
     }
     p->fel_probe_active = false;
   }
+}
+
+static std::string fel_count(bool available, uint64_t value) {
+  return available ? std::to_string(value) : "n/a";
+}
+
+static void fel_print_pixel_delta(const char *scope, const char *mode, const char *side,
+                                  uint64_t pts, const FelPixelDelta &d) {
+  if (!d.comparable) return;
+  std::printf("[fel-yuv] compare=%s mode=%s side=%s pts_ns=%llu mean=%.2f/%.2f/%.2f max=%u/%u/%u changed=%u/%u/%u of=%u\n",
+              scope, mode, side, (unsigned long long)pts,
+              double(d.total[0]) / fel_plane_samples, double(d.total[1]) / fel_plane_samples,
+              double(d.total[2]) / fel_plane_samples, d.peak[0], d.peak[1], d.peak[2],
+              d.changed[0], d.changed[1], d.changed[2], fel_plane_samples);
+}
+
+static void fel_report_pixels(Pipeline *p, const FelOutputStats &stats) {
+  const char *mode = p->fel_output_mode();
+  FelPixelDelta path;
+  for (const auto *tap : {&stats.decoder, &stats.renderer}) {
+    const bool renderer = tap == &stats.renderer;
+    const char *side = renderer ? "renderer" : "dec";
+    for (unsigned i = 0; i < tap->pixel_count; ++i) {
+      const auto &s = tap->pixels[i];
+      std::printf("[fel-yuv] mode=%s side=%s pts_ns=%llu layout=%s Y=%u-%u/%08x U=%u-%u/%08x V=%u-%u/%08x\n",
+                  mode, side, (unsigned long long)s.pts, s.layout,
+                  s.planes[0].low, s.planes[0].high, unsigned(s.planes[0].hash),
+                  s.planes[1].low, s.planes[1].high, unsigned(s.planes[1].hash),
+                  s.planes[2].low, s.planes[2].high, unsigned(s.planes[2].hash));
+      const auto d = p->fel_pixel_compare.add(renderer, s);
+      fel_print_pixel_delta("dec-to-sink", mode, side, s.pts, d);
+      if (d.comparable) path = d;
+    }
+  }
+  char detail[128];
+  if (path.comparable)
+    std::snprintf(detail, sizeof detail, "YUV dec to sink max %u/%u/%u", path.peak[0], path.peak[1], path.peak[2]);
+  else
+    std::snprintf(detail, sizeof detail, "YUV dec %s | sink %s", stats.decoder.pixel_status, stats.renderer.pixel_status);
+  stage(p, "fel-pixels", detail);
+}
+
+/* Feed and Play run on the adapter worker. Query the native queue here,
+ * outside the firmware callback, and publish at most one sample per second. */
+static void fel_output_progress(Pipeline *p) {
+  if (!p->fel_output_enabled) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now < p->fel_output_next) return;
+  p->fel_output_next = now + std::chrono::seconds(1);
+  const auto stats = p->fel_probe.output_samples();
+  int queue = -1;
+  const bool queue_ok = p->completed && p->n.render_queue && p->n.render_queue(p->sf, queue) && queue >= 0;
+  const unsigned events = p->native_drop_events.load(std::memory_order_relaxed);
+  const auto last_event = p->native_drop_value.load(std::memory_order_relaxed);
+  const auto &dec = stats.decoder;
+  const auto &sink = stats.renderer;
+  const auto out = fel_count(dec.pads, dec.buffers);
+  const auto in = fel_count(sink.pads, sink.buffers);
+  const auto render_q = fel_count(queue_ok, queue_ok ? unsigned(queue) : 0u);
+  const auto rendered = fel_count(stats.sink_stats, stats.rendered);
+  const auto dropped = fel_count(stats.sink_stats, stats.dropped);
+  char detail[128];
+  std::snprintf(detail, sizeof detail, "Dec out %s | Sink in %s | renderQ %s", out.c_str(), in.c_str(), render_q.c_str());
+  stage(p, "fel-output", detail);
+  std::snprintf(detail, sizeof detail, "Rendered %s | dropped %s | Native drop events %u",
+                rendered.c_str(), dropped.c_str(), events);
+  stage(p, "fel-renderer", detail);
+  std::printf("[fel-out] mode=%s status=%s decPads=%u sinkPads=%u renderQ=%s rendered=%s dropped=%s nativeDropEvents=%u lastDropValue=%s\n",
+              p->fel_output_mode(), stats.status, dec.pads, sink.pads,
+              render_q.c_str(), rendered.c_str(), dropped.c_str(), events,
+              events ? std::to_string(last_event).c_str() : "n/a");
+  for (const auto *sample : {&dec, &sink}) {
+    if (!sample->pads) continue;
+    const auto pts = fel_count(sample->pts != UINT64_MAX, sample->pts);
+    const auto luma = sample->y_min < 0 ? std::string("n/a") :
+        std::to_string(sample->y_min) + "-" + std::to_string(sample->y_max);
+    std::printf("[fel-out] side=%s buffers=%llu gaps=%llu pts_ns=%s caps=%s memory=%s luma=%s pixelRead=%s bytes=%zu meta=%d\n",
+                sample == &dec ? "dec" : "renderer", (unsigned long long)sample->buffers,
+                (unsigned long long)sample->gaps, pts.c_str(), sample->caps[0] ? sample->caps : "n/a",
+                sample->memory[0] ? sample->memory : "n/a", luma.c_str(),
+                sample->pixel_status, sample->pixel_bytes, int(sample->video_meta));
+  }
+  fel_report_pixels(p, stats);
+  p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode());
+  if (auto *bridge = p->fel_probe.au_bridge()) {
+    const auto m = bridge->take_metrics();
+    std::printf("[fel-au] %s perf wrapped=%llu wrappedBytes=%llu copyBytes=%llu retryReuseBytes=%llu queuedBytes=%zu callbacks=%llu bridgeUs=%llu peakUs=%llu\n",
+                p->fel_output_mode(), (unsigned long long)m.wrapped, (unsigned long long)m.bytes,
+                (unsigned long long)p->whole_copied_bytes, (unsigned long long)p->whole_reused_bytes, m.queued,
+                (unsigned long long)m.callbacks, (unsigned long long)m.work_us, (unsigned long long)m.peak_us);
+    p->whole_copied_bytes = p->whole_reused_bytes = 0;
+  }
+  std::fflush(stdout);
 }
 
 static bool fel_whole_au_ok(Pipeline *p) {
@@ -180,14 +312,90 @@ static bool fel_whole_au_ok(Pipeline *p) {
   if (!why) why = p->fel_probe.relay_error();
   if (!why) return true;
   char detail[128];
-  std::snprintf(detail, sizeof detail, "SHVC/FEL C invalid | %s", why);
+  std::snprintf(detail, sizeof detail, "SHVC/FEL %s invalid | %s", p->fel_output_mode(), why);
   stage(p, "fel-trace", detail);
   p->error = detail;
   p->poisoned = true;
   return false;
 }
 
+static void fel_trace_accepted(Pipeline *p, const DtsFrame *f, size_t size) {
+  auto &feed = p->fel_trace_feed;
+  if (p->fel_trace_ready) {
+    feed.record("feed", p->fel_trace_id, f->pts_ns, size,
+                f->flags & DTS_FRAME_SHVC_REFERENCE ? "ref" : "display", f->flags, p->fel_trace_pending);
+    p->fel_trace_ready = false;
+    if (feed.buffers == fel_trace_limit) feed.summary("feed", p->fel_trace_id);
+  }
+  const uint64_t count = p->fel_buffers - p->fel_trace_start_au;
+  if (p->fel_trace_done || (count != 1 && count != fel_trace_limit && count % 30 != 0)) return;
 
+  const auto sink = p->fel_probe.sink_samples();
+  char detail[128];
+  std::snprintf(detail,sizeof detail,"Trace #%u | Feed %u | %s %u (%s) | V0=%u V1=%u RPU=%u%s",
+                p->fel_trace_id, feed.buffers,
+                "decoder",
+                sink.window.buffers, sink.status,
+                sink.window.total.layer[0].nals, sink.window.total.layer[1].nals,
+                sink.window.total.rpu.nals, sink.window.invalid ? " | unreadable" : "");
+  stage(p,"fel-trace",detail);
+  std::fflush(stdout);
+  if (p->fel_probe_checked && (sink.window.buffers >= fel_trace_limit || sink.unavailable))
+    p->fel_trace_done = true;
+}
+
+/* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
+ * HEVC layer ID and an interleaved Dolby EL NAL are distinct observations. */
+static void fel_feed_accepted(Pipeline *p, const DtsFrame *f, const std::vector<uint8_t> &packet) {
+  const auto *data = packet.data();
+  const size_t size = packet.size();
+  const bool had_base = p->fel_base != 0, had_el = p->fel_el != 0;
+  const bool had_rpu = p->fel_rpu != 0, had_shvc = p->fel_shvc != 0;
+  size_t prefix, at = nv_dv7_start(data,size,0,&prefix);
+  while (prefix && at + prefix + 2 <= size) {
+    const size_t nal = at + prefix;
+    const unsigned type = (data[nal] >> 1) & 63;
+    const unsigned layer = ((data[nal] & 1) << 5) | (data[nal + 1] >> 3);
+    if (type <= 31) {
+      if (layer) ++p->fel_shvc;
+      else ++p->fel_base;
+    } else if (type == 62) ++p->fel_rpu;
+    else if (type == 63) ++p->fel_el;
+    at = nv_dv7_start(data,size,nal+2,&prefix);
+  }
+  ++p->fel_buffers;
+  if (p->shvc_enabled) {
+    const bool reference = f->flags & DTS_FRAME_SHVC_REFERENCE;
+    if (reference) ++p->shvc_reference_aus;
+    else ++p->shvc_display_aus;
+    const bool first_display = !reference && p->shvc_display_aus == 1;
+    if (p->fel_buffers <= 5 || first_display || p->fel_buffers % 120 == 0) {
+      printf("[fel-shvc] native Feed AU=%llu pts_ns=%lld bytes=%zu shown=%llu ref=%llu\n",
+        (unsigned long long)p->fel_buffers,(long long)f->pts_ns,size,
+        (unsigned long long)p->shvc_display_aus,(unsigned long long)p->shvc_reference_aus);
+      fflush(stdout);
+    }
+  }
+  if (p->shvc_enabled && !p->fel_frame_reported && p->fel_buffers % 120 == 0) {
+    char detail[112];
+    snprintf(detail,sizeof detail,"SHVC preroll: %llu accepted AUs | decoder configured: %s",
+             (unsigned long long)p->fel_buffers,p->fel_probe.decoder_configured() ? "yes" : "pending");
+    stage(p,"fel-probe",detail);
+  }
+  if (p->fel_buffers == 1 || p->fel_buffers % 120 == 0 ||
+      (p->shvc_enabled && p->fel_buffers <= 5) ||
+      (!had_base && p->fel_base) || (!had_el && p->fel_el) ||
+      (!had_rpu && p->fel_rpu) || (!had_shvc && p->fel_shvc)) {
+    char detail[128];
+    snprintf(detail,sizeof detail,"Feed OK: %llu | VCL0=%llu EL63=%llu RPU62=%llu VCL>0=%llu",
+      (unsigned long long)p->fel_buffers,(unsigned long long)p->fel_base,
+      (unsigned long long)p->fel_el,(unsigned long long)p->fel_rpu,
+      (unsigned long long)p->fel_shvc);
+    stage(p,"fel-feed",detail);
+  }
+  if (p->fel_frame_reported || p->fel_buffers % 30 == 0) fel_probe_progress(p);
+  if (p->shvc_enabled) fel_trace_accepted(p, f, size);
+}
 #endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
@@ -200,6 +408,13 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
 #ifdef NV_DV_FEL
+  constexpr int dropped_frame_event = 0x30; // PF_EVENT_TYPE_DROPPED_FRAME in the native API.
+  if (type == dropped_frame_event && p->fel_output_enabled) {
+    // Firmware versions may give this numeric payload different meanings.
+    p->native_drop_value.store(value, std::memory_order_relaxed);
+    p->native_drop_events.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->shvc_enabled && !p->fel_frame_reported) {
     if (p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
     if (!p->fel_frame_reported.exchange(true))
@@ -363,7 +578,30 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #endif
 #ifdef NV_DV_FEL
   if (p->shvc_enabled) {
-    p->fel_probe.start();
+    p->fel_output_enabled = true;
+    p->fel_pixel_session = next_fel_trace_id();
+    char detail[128];
+    const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
+    snprintf(detail, sizeof detail, "BUFFERSTREAM SHVC/FEL C P%d%s/single | BL=%d EL=%d RPU=%d",
+      m->dovi_profile,subprofile,
+      m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
+    stage(p,"fel-load",detail);
+  }
+  if (p->shvc_enabled) {
+    p->fel_trace_id = next_fel_trace_id();
+    std::printf("[fel-trace] id=%u begin kind=load mode=%s target_ns=%lld limit=%u\n",
+                p->fel_trace_id, p->fel_output_mode(),
+                (long long)target_ns(target), fel_trace_limit);
+    std::fflush(stdout);
+  }
+  if (p->fel_output_enabled) {
+    std::printf("[fel-pts] session=%u mode=%s begin target_ns=%lld window_ms=%u buffer_limit=%u\n",
+                p->fel_pixel_session, p->fel_output_mode(), (long long)target_ns(target),
+                unsigned(FelPtsWindow::window_ms), unsigned(FelPtsWindow::max_frames));
+    std::fflush(stdout);
+  }
+  if (p->shvc_enabled) {
+    p->fel_probe.start(p->fel_trace_id);
     const char *detail = p->fel_probe.watching();
     if (!detail) {
       p->error = std::string("SHVC/FEL C before Load: ") + p->fel_probe.error();
@@ -386,6 +624,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   if (p->shvc_enabled && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return 0;
+  fel_output_progress(p);
 #endif
   refresh_media(p);
   stage(p,"native-load-accepted");
@@ -416,6 +655,13 @@ static int play(void *ctx) {
       stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
   }
 #endif
+#ifdef NV_DV_FEL
+  if (p->fel_output_enabled && !p->started) {
+    // The downstream chain can finish linking between Load and initial Play.
+    p->fel_output_next = {};
+    fel_output_progress(p);
+  }
+#endif
   if (!p->n.play(p->sf)) {
 #ifdef NV_DV_FEL
     fel_probe_progress(p, true);
@@ -437,6 +683,7 @@ static int feed(void *ctx,const DtsFrame *f) {
 #ifdef NV_DV_FEL
   if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return -1;
+  fel_output_progress(p);
 #endif
 #ifdef NV_DV_FEL
   auto *bridge = p->fel_probe.au_bridge();
@@ -465,8 +712,13 @@ static int feed(void *ctx,const DtsFrame *f) {
       // BUFFERSTREAM can reject the same AU many times. Keep its immutable
       // storage across BufferFull and verify it if a caller supplies a new AU.
       auto &saved = p->whole_pending;
-      if (!saved || saved->size() != f->size || std::memcmp(saved->data(), f->data, f->size))
+      if (saved && saved->size() == f->size && !std::memcmp(saved->data(), f->data, f->size)) {
+        p->whole_reused_bytes += f->size;
+      } else {
+        if (saved) p->fel_trace_ready = false;
         saved = std::make_shared<FelAuBridge::Payload>(f->data, f->data + f->size);
+        p->whole_copied_bytes += f->size;
+      }
     } else
 #endif
     {
@@ -520,6 +772,24 @@ static int feed(void *ctx,const DtsFrame *f) {
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
     static_cast<const void *>(packet.data()), packet.size(), static_cast<long long>(f->pts_ns), f->kind);
 #ifdef NV_DV_FEL
+  if (p->shvc_enabled && f->kind == DTS_VIDEO && p->fel_trace_feed.buffers < fel_trace_limit && !p->fel_trace_ready) {
+    /* The worker retries the same AU on BufferFull. Fingerprint it once,
+     * before Feed, and add it to the accepted sequence only on Ok. */
+    p->fel_trace_pending = fel_trace_inspect(packet.data(), packet.size(), 0, p->fel_trace_feed.total);
+    p->fel_trace_ready = true;
+    if (p->fel_trace_needs_anchor) {
+      const auto &packet = p->fel_trace_pending;
+      const auto &layer0 = packet.packet.layer[0];
+      p->fel_trace_ready = packet.valid && layer0.nals;
+      if (p->fel_trace_ready) {
+        p->fel_probe.set_sink_anchor(layer0);
+        std::printf("[fel-trace] id=%u side=feed anchor=armed pts_ns=%lld v0=%u/%016llx\n",
+                    p->fel_trace_id, (long long)f->pts_ns, layer0.nals, (unsigned long long)layer0.hash);
+        std::fflush(stdout);
+        p->fel_trace_needs_anchor = false;
+      }
+    }
+  }
   uint64_t whole_id = 0;
   if (whole_video) {
     whole_id = bridge->enqueue(p->whole_pending, f->pts_ns,
@@ -569,8 +839,7 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
 #ifdef NV_DV_FEL
-    if (p->shvc_enabled && f->kind == DTS_VIDEO && !(f->flags & DTS_FRAME_SHVC_REFERENCE))
-      ++p->shvc_display_aus;
+    if (p->shvc_enabled && f->kind == DTS_VIDEO) fel_feed_accepted(p, f, packet);
     if (!fel_whole_au_ok(p)) return -1;
     if (whole_video) p->whole_pending.reset();
 #endif
@@ -681,6 +950,31 @@ extern "C" const DtsAdapter *nuvio_dts_adapter_v2() {
   return &api;
 }
 #ifdef NV_DV_FEL
+extern "C" int nuvio_dts_adapter_trace_scene(void *ctx, double position) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || !p->shvc_enabled || !p->loaded || p->poisoned || !valid_target(position)) return 0;
+  const unsigned id = next_fel_trace_id();
+  if (!p->fel_probe_checked || !p->fel_probe.rearm_sink(id)) {
+    stage(p,"fel-trace","Scene trace: decoder not ready");
+    return 0;
+  }
+
+  auto &feed = p->fel_trace_feed;
+  if (feed.buffers && feed.buffers < fel_trace_limit) feed.summary("feed", p->fel_trace_id);
+  p->fel_trace_id = id;
+  p->fel_trace_start_au = p->fel_buffers;
+  feed = FelTraceWindow{};
+  p->fel_trace_ready = p->fel_trace_done = false;
+  p->fel_trace_needs_anchor = true;
+  std::printf("[fel-trace] id=%u begin kind=scene marked_ns=%lld limit=%u\n",
+              id, (long long)target_ns(position), fel_trace_limit);
+  std::fflush(stdout);
+  char detail[112];
+  std::snprintf(detail,sizeof detail,"Trace #%u | scene %.3fs | waiting for next Feed AU",id,position);
+  stage(p,"fel-trace",detail);
+  return 1;
+}
+
 extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p || p->loaded) return 0;

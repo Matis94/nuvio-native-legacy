@@ -136,6 +136,11 @@ double video_creditos(void);
 #include <stddef.h>
 void video_buffer_test_text(char *, size_t);
 #endif
+#ifdef NV_DV_FEL
+#define VIDEO_FEL_HUD_ROWS 9
+int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]);
+void video_fel_trace_scene(void);
+#endif
 double video_buffer_fim(void); // ate onde o buffer cobre (s); 0 se desconhecido
 // Ha quanto tempo (ms) o pipeline esta parado esperando dados, do par de
 // eventos bufferingStart/bufferingEnd do uMS; 0 quando NAO esta bufferizando.

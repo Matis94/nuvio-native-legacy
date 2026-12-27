@@ -78,8 +78,12 @@ struct DtsPlayback {
   char events[DTS_EVENTS][DTS_EVENT_SIZE];
   int event_read, event_write, event_count;
   int stop, pause, pause_dirty, seek_dirty, audio_dirty, volume, volume_dirty;
+#ifdef NV_DV_FEL
+  int trace_scene_requested;
+  double trace_scene_position;
+#endif
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
-  unsigned shvc_clock_reverse;
+  unsigned shvc_clocks, shvc_clock_repeat, shvc_clock_reverse;
   DtsTrack selected;
   int source_ordinal, source_count, selected_known;
   /* External audio (test): the session plays the audio of another file.
@@ -176,6 +180,8 @@ static void nativeEvent(void *user, const char *json) {
         }
         if (p->status.info.dovi_shvc) {
           const double seconds = time / 1000.0;
+          ++p->shvc_clocks;
+          if (p->clock_seen && seconds == p->presented) ++p->shvc_clock_repeat;
           /* A SHVC seek uses a new native Load. A backwards callback from
            * the current decoder (e.g. at Pause/Play) cannot be a new segment. */
           if (p->clock_seen && seconds < p->presented) {
@@ -262,7 +268,7 @@ static void retirePipeline(DtsPlayback *p, double target) {
   p->event_count = p->event_read = p->event_write = 0;
   p->load_complete = 0; p->native_audio_error = 0; p->volume_dirty = 1;
   p->presented = p->preroll_target = target; p->clock_seen = 0; p->clock_guard = 0;
-  p->shvc_clock_reverse = 0;
+  p->shvc_clocks = p->shvc_clock_repeat = p->shvc_clock_reverse = 0;
   p->suppress_events = 0;
   pthread_mutex_unlock(&p->lock);
 }
@@ -550,7 +556,7 @@ static double clockSeconds(clockid_t clock) {
 }
 typedef struct {
   double start, read_wall, decode_cpu, feed_wall;
-  unsigned audio, video, full, paced;
+  unsigned audio, video, full, paced, shvc_references;
 } DtsRate;
 typedef struct {
   double position, changed_at, full_since;
@@ -567,7 +573,7 @@ static int stalled(const DtsStall *s, double now, double limit) {
 }
 static void reportRate(DtsPlayback *p, DtsRate *rate, double presented,
                        double audio_pts, double video_pts, int clock_seen,
-                       int pause, int complete, int preroll) {
+                       int pause, int complete, int preroll, double shvc_lead, double clock_age) {
   double now = clockSeconds(CLOCK_MONOTONIC);
   if (now < 0 || now - rate->start < 5.0) return;
   char event[512];
@@ -577,6 +583,20 @@ static void reportRate(DtsPlayback *p, DtsRate *rate, double presented,
     rate->audio, rate->video, rate->full, rate->paced, clock_seen, presented,
     audio_pts-presented, video_pts-presented);
   nativeEvent(p, event);
+  if (shvc_lead > 0) {
+    snprintf(event, sizeof event,
+      "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue A %.2fs V %.2fs / %.1fs | clock %.2f%s stale %.1fs | shown=%u ref=%u full=%u\"}}",
+      audio_pts-presented,video_pts-presented,shvc_lead,presented,clock_seen?"":" (preroll)",
+      clock_age,rate->video-rate->shvc_references,rate->shvc_references,rate->full);
+    nativeEvent(p,event);
+    pthread_mutex_lock(&p->lock);
+    unsigned clocks=p->shvc_clocks, repeats=p->shvc_clock_repeat, backwards=p->shvc_clock_reverse;
+    p->shvc_clocks = p->shvc_clock_repeat = p->shvc_clock_reverse = 0;
+    pthread_mutex_unlock(&p->lock);
+    printf("[fel-shvc] native clock window=%.1fs events=%u repeated=%u backward=%u position=%.3f age=%.3fs\n",
+           now-rate->start,clocks,repeats,backwards,presented,clock_age);
+    fflush(stdout);
+  }
   /* Dolby Vision path: the source cannot keep up when, window after window,
    * the worker spends its time waiting for the network with under a second of
    * video ahead. Four windows (20 s) hand playback back to the native player. */
@@ -701,6 +721,11 @@ static void *run(void *user) {
     presented = p->presented; preroll = p->preroll_target;
     volume = p->volume; volume_dirty = p->volume_dirty; p->volume_dirty = 0;
     subtitle = p->subtitle_dirty; p->subtitle_dirty = 0; subtitle_stream = p->subtitle_stream;
+#ifdef NV_DV_FEL
+    const int trace_scene = p->trace_scene_requested;
+    const double trace_position = p->trace_scene_position;
+    p->trace_scene_requested = 0;
+#endif
     pthread_mutex_unlock(&p->lock);
     if (stop) break;
     { double pf; pthread_mutex_lock(&p->lock); pf = p->prefetch_req; p->prefetch_req = 0; pthread_mutex_unlock(&p->lock);
@@ -1056,6 +1081,9 @@ static void *run(void *user) {
     }
     /* Native volume is optional. Reapply after each Load completion. */
     if (volume_dirty) (void)dts_pipeline_volume(p->pipeline, volume);
+#ifdef NV_DV_FEL
+    if (trace_scene && shvc) (void)dts_pipeline_trace_scene(p->pipeline, trace_position);
+#endif
     reportBuffer(p, fed_audio, fed_video);
     /* Native load completion needs preroll even when opened paused. */
     if (paused && !seek_preroll && !dv_audio_hold && !network_hold && (complete || position > preroll + 2.0)) {
@@ -1296,7 +1324,8 @@ static void *run(void *user) {
         if (frame.kind == DTS_AUDIO) { rate.audio++; if (position > fed_audio) fed_audio = position; }
         else {
           rate.video++;
-          if (!reference && position > fed_video) fed_video = position;
+          if (reference) rate.shvc_references++;
+          else if (position > fed_video) fed_video = position;
         }
         have_frame = 0;
       } else {
@@ -1566,6 +1595,18 @@ int dts_playback_event(DtsPlayback *p, char *json, size_t n) {
   pthread_mutex_unlock(&p->lock);
   return have;
 }
+#ifdef NV_DV_FEL
+void dts_playback_trace_scene(DtsPlayback *p) {
+  if (!p) return;
+  pthread_mutex_lock(&p->lock);
+  if (p->status.info.dovi_shvc && p->clock_seen) {
+    p->trace_scene_requested = 1;
+    p->trace_scene_position = p->presented;
+    pthread_cond_signal(&p->wake);
+  }
+  pthread_mutex_unlock(&p->lock);
+}
+#endif
 void dts_playback_volume(DtsPlayback *p, int percent) {
   if (!p) return;
   if (percent < 0) percent = 0;

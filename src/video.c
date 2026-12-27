@@ -151,6 +151,9 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 // file's own dvcC (MKV header probe), never the add-on's label.
 // dvMkv*: what the header says, written by the probe thread and read here;
 // plain ints, the same tolerance faixaLeg already has.
+#ifdef NV_DV_FEL
+static char felHud[VIDEO_FEL_HUD_ROWS][128];
+#endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 
 static int dvFelSelecionado(void) {
@@ -3512,6 +3515,9 @@ static int tocarFonte(const char *url, int modoTrailer) {
 #endif
   printf("[dts] fallback %s%s tvDts=%d\n", dtsHabilitado ? "available" : "unavailable", dtsDesligado ? " (DTS off in settings)" : "",
          __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE));
+#ifdef NV_DV_FEL
+  memset(felHud, 0, sizeof felHud);
+#endif
   dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; dtsModoDv = 0; dvAudioMkvOrd = dvAudioMkvAtual = -1; dvSegurar = 0;
   mkvDtsFaixas = 0; dvEsperaDtsDesde = 0;
   mkvNaoMkv = 0;
@@ -5018,6 +5024,9 @@ static int iniciarDts(int stream) {
     }
   }
 #endif
+#ifdef NV_DV_FEL
+  memset(felHud, 0, sizeof felHud);
+#endif
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
   memset(&dtsLegFaixa, 0, sizeof dtsLegFaixa);
   if (video_legenda(legAtual)) dtsLegFaixa = *video_legenda(legAtual);
@@ -5327,6 +5336,18 @@ static void hlsBombear(void) {
 }
 #endif
 
+#ifdef NV_DV_FEL
+void video_fel_trace_scene(void) {
+  dts_playback_trace_scene(dtsSessao);
+}
+
+int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]) {
+  if (!felHud[0][0]) return 0;
+  memcpy(lines, felHud, sizeof felHud);
+  return VIDEO_FEL_HUD_ROWS;
+}
+#endif
+
 /* Adapter diagnostics contain only stage names and bounded technical details;
  * they must not carry the source URL, authentication headers or packet addresses. */
 static int logDtsStage(const char *event) {
@@ -5339,6 +5360,28 @@ static int logDtsStage(const char *event) {
   printf("[dts] stage=%s %s\n", name, detail);
   fflush(stdout);
   if (!strcmp(name, "source-opened")) dvFonteAberta = 1;
+#ifdef NV_DV_FEL
+  if (!strcmp(name, "fel-load")) {
+    memset(felHud, 0, sizeof felHud);
+    snprintf(felHud[0], sizeof felHud[0], "%.127s", detail);
+  } else if (!strcmp(name, "fel-feed")) {
+    snprintf(felHud[1], sizeof felHud[1], "%.127s", detail);
+  } else if (felHud[0][0] && (!strcmp(name, "fel-state") || !strcmp(name, "native-error"))) {
+    snprintf(felHud[2], sizeof felHud[2], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-probe")) {
+    snprintf(felHud[3], sizeof felHud[3], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-queue")) {
+    snprintf(felHud[4], sizeof felHud[4], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-trace")) {
+    snprintf(felHud[5], sizeof felHud[5], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-output")) {
+    snprintf(felHud[6], sizeof felHud[6], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-renderer")) {
+    snprintf(felHud[7], sizeof felHud[7], "%.127s", detail);
+  } else if (felHud[0][0] && !strcmp(name, "fel-pixels")) {
+    snprintf(felHud[8], sizeof felHud[8], "%.127s", detail);
+  }
+#endif
   return 1;
 }
 /* Native load callbacks can precede publication of the prepared metadata.
@@ -5435,6 +5478,9 @@ static void bombearDts(void) {
   if (st.failed) {
     /* A fast startup failure can happen before the main thread sees its stages. */
     while (dts_playback_event(dtsSessao, event, sizeof event)) logDtsStage(event);
+#ifdef NV_DV_FEL
+    if (felHud[0][0]) snprintf(felHud[2], sizeof felHud[2], "Starfish failed; fallback to TV player");
+#endif
     if (!dtsFalhaLogada) {
       printf("[dts] playback failed: %.159s\n", st.error); fflush(stdout);
       dtsFalhaLogada = 1;

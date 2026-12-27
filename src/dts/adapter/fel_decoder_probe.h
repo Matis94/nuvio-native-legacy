@@ -8,7 +8,9 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include "fel_sink_trace.h"
 #include "fel_au_bridge.h"
+#include "fel_output_probe.h"
 #include "fel_parser_relay.h"
 
 /* The adapter uses the TV's libraries at runtime. These are the public
@@ -45,7 +47,12 @@ class FelDecoderProbe {
     void (*gfree)(void *) = nullptr;
     GType string_type = 0;
     std::mutex lock;
+    unsigned elements = 0;
+    bool dv_layer = false;
     void *video_decoder = nullptr;  // Owned until this startup observer is removed.
+    char decoder[64] = "";
+    std::shared_ptr<FelSinkTrace> sink;
+    std::shared_ptr<FelOutputProbe> output;
     std::shared_ptr<FelParserRelay> relay;
     void *parser = nullptr, *dv_bin = nullptr;
   };
@@ -55,7 +62,9 @@ class FelDecoderProbe {
   unsigned long hook = 0;
   void (*remove_hook)(unsigned, unsigned long) = nullptr;
   Observation *result = nullptr;  // Owned by the signal hook.
+  std::shared_ptr<FelSinkTrace> sink;
   std::shared_ptr<FelAuBridge> whole_au;
+  std::shared_ptr<FelOutputProbe> output;
   std::shared_ptr<FelParserRelay> relay;
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
@@ -120,6 +129,11 @@ class FelDecoderProbe {
       }
     }
     std::lock_guard<std::mutex> lock(observation->lock);
+    ++observation->elements;
+    if (shvc && (!observation->decoder[0] || (!observation->dv_layer && dolby))) {
+      std::snprintf(observation->decoder, sizeof observation->decoder, "%s", name ? name : "unknown type");
+      observation->dv_layer = dolby != nullptr;
+    }
     if (observation->relay) {
       if (name && !std::strcmp(name, "GstH265Parse") && !observation->parser)
         observation->parser = observation->ref(element);
@@ -128,7 +142,9 @@ class FelDecoderProbe {
     }
     if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
+      if (observation->sink) observation->sink->attach(element);
     }
+    if (decoder && observation->output) observation->output->watch_decoder(element);
     return 1;
   }
 
@@ -156,7 +172,7 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start() {
+  void start(unsigned trace_id) {
     if (hook || unavailable) return;
     if (!gst) {
       const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
@@ -185,6 +201,12 @@ public:
     status = "GStreamer probe APIs unavailable";
     auto *observation = new (std::nothrow) Observation;
     if (!observation) return;
+    {
+      try { output = std::make_shared<FelOutputProbe>(); }
+      catch (const std::bad_alloc &) { /* The output measurement is optional. */ }
+      if (output && !output->init(gst)) output.reset();
+      observation->output = output;
+    }
     {
       GType (*type_from_name)(const char *);
       if (!(lookup(type_from_name, "g_type_from_name") &&
@@ -217,6 +239,14 @@ public:
           return;
         }
         observation->relay = relay;
+      }
+      if (trace_id) {
+        try { sink = std::make_shared<FelSinkTrace>(); }
+        catch (const std::bad_alloc &) { /* Setup still works without trace storage. */ }
+        if (sink) {
+          sink->init(trace_id, gst);
+          observation->sink = sink;
+        }
       }
     }
     GType (*bin_type)();
@@ -259,6 +289,18 @@ public:
     return relay->arm(result->parser, result->dv_bin, *whole_au) ? nullptr :
            "GstH265Parse:sink is not linked or its src does not lead directly to GstDVBin";
   }
+  FelOutputStats output_samples() const { return output ? output->samples() : FelOutputStats{}; }
+  void log_output_timestamps(unsigned id, const char *mode, bool finish = false) const {
+    if (output) output->log_timestamps(id, mode, finish);
+  }
+
+  FelSinkStats sink_samples() const {
+    return sink ? sink->samples() : FelSinkStats("unavailable", true);
+  }
+
+  bool rearm_sink(unsigned id) { return sink && sink->rearm(id); }
+  void set_sink_anchor(FelTraceDigest layer0) { if (sink) sink->set_anchor(layer0); }
+
   bool decoder_configured() const {
     std::lock_guard<std::mutex> life(lifetime);
     if (!result) return false;
@@ -284,6 +326,20 @@ public:
     return "SHVC probe: watching before Load";
   }
 
+  void describe(char *out, size_t size) const {
+    if (!result) {
+      std::snprintf(out, size, "SHVC probe: %s", status);
+      return;
+    }
+    std::lock_guard<std::mutex> lock(result->lock);
+    if (result->decoder[0]) {
+      std::snprintf(out, size, "shvc-layer visible: %s | DV layer: %s",
+                    result->decoder, result->dv_layer ? "yes" : "no");
+    } else {
+      std::snprintf(out, size, "shvc-layer unseen | Gst elements: %u", result->elements);
+    }
+  }
+
   void stop_observing() {
     {
       std::lock_guard<std::mutex> life(lifetime);
@@ -295,8 +351,10 @@ public:
 
   void stop() {
     stop_observing();
+    sink.reset();
     relay.reset();
     whole_au.reset();
+    output.reset();
     if (gst) dlclose(gst);
     gst = nullptr;
   }
