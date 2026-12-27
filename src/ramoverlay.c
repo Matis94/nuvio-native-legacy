@@ -50,23 +50,28 @@ static void performance_line(char *out, size_t cap, uint32_t elapsed, int sample
 
 enum {
   HUD_X = 40, HUD_Y = 124, HUD_INSET = 35, HUD_ROW = 27,
-  HUD_SECTION = 39, HUD_LABEL = 215, HUD_WIDE = 1480, HUD_COMPACT = 960,
-  HUD_GAP = 18, HUD_CARD_PAD = 21, HUD_CARD_LABEL = 132,
-  HUD_INNER = HUD_WIDE - 2 * HUD_INSET,
-  HUD_CARD = (HUD_INNER - HUD_GAP) / 2,
-  HUD_DETAIL_WIDTH = HUD_CARD - 2 * HUD_CARD_PAD - HUD_CARD_LABEL
+  HUD_SECTION = 39, HUD_LABEL = 215, HUD_WIDTH = 960,
+  HUD_INNER = HUD_WIDTH - 2 * HUD_INSET,
+  HUD_CARD_GAP = 10, HUD_CARD_PAD = 18, HUD_CARD_LABEL = 150,
+  HUD_CARD_HEADER = 35, HUD_CARD_BOTTOM = 10, HUD_DETAIL_ROW = 22,
+  HUD_DETAIL_WIDTH = HUD_INNER - 2 * HUD_CARD_PAD - HUD_CARD_LABEL
+};
+
+enum {
+  FEL_LAYERS, FEL_STATE, FEL_FEED, FEL_DECODER, FEL_TRACE,
+  FEL_OUTPUT, FEL_RENDERER, FEL_YUV, FEL_DETAIL_COUNT
 };
 
 typedef struct {
-  char text[4][128];
+  char text[2][160];
   unsigned count;
 } HudDetail;
 
 typedef struct {
-  char picture[64], mode[64], format[64], route[128], layers[64], state[128];
-  char audio[80], queued[72];
-  HudDetail cards[3][2];
-  int fel, dolby, frame_ready;
+  char picture[64], mode[64], format[64], route[128];
+  char audio[80], buffered[24], queued[72];
+  HudDetail details[FEL_DETAIL_COUNT];
+  int fel, dolby;
 } PlaybackHud;
 
 static void title(const char *text, float x, float y, TxtEstilo style) {
@@ -85,7 +90,8 @@ static void rule(float x, float y, float width) {
 static void section(const char *text, float x, float width, float *y) {
   *y += 9;
   title(text, x, *y, TXT_G16B);
-  rule(x + 95, *y + 10, width - 95);
+  float start = txt_glifos_largura(TXT_G16B, text) + 18;
+  rule(x + start, *y + 10, width - start);
   *y += HUD_SECTION - 9;
 }
 
@@ -105,28 +111,27 @@ static void fit(char *s, TxtEstilo style, float width) {
   }
 }
 
-static void detail_wrap(HudDetail *out, const char *input, unsigned split_after) {
+static void detail_wrap(HudDetail *out, const char *input, unsigned rows) {
   char text[192] = "";
   size_t used = 0;
-  unsigned field = 1;
-  for (const char *start = input; *start; ++field) {
+  for (const char *start = input; *start;) {
     const char *end = strstr(start, " | ");
     size_t len = end ? (size_t)(end - start) : strlen(start);
     int wrote = snprintf(text + used, sizeof text - used, "%s%.*s",
-      field == 1 ? "" : field == split_after + 1 ? "\n" : " · ", (int)len, start);
+      used ? " · " : "", (int)len, start);
     if (wrote < 0 || (size_t)wrote >= sizeof text - used) break;
     used += (size_t)wrote;
     if (!end) break;
     start = end + 3;
   }
 
-  for (const char *start = text; *start && out->count < sizeof out->text / sizeof *out->text;) {
+  for (const char *start = text; *start && out->count < rows;) {
     char *line = out->text[out->count++];
-    size_t len = strcspn(start, "\n");
-    snprintf(line, sizeof out->text[0], "%.*s", (int)len, start);
-    fit(line, TXT_G19M, HUD_DETAIL_WIDTH);
+    size_t len = strlen(start);
+    snprintf(line, sizeof out->text[0], "%.159s", start);
+    fit(line, TXT_G18M, HUD_DETAIL_WIDTH);
     size_t fit_len = strlen(line);
-    if (fit_len && fit_len < len && start[fit_len] != ' ') {
+    if (out->count < rows && fit_len && fit_len < len && start[fit_len] != ' ') {
       char *space = strrchr(line, ' ');
       if (space && space != line) {
         *space = '\0';
@@ -134,7 +139,7 @@ static void detail_wrap(HudDetail *out, const char *input, unsigned split_after)
       }
     }
     start += fit_len ? fit_len : len;
-    start += strspn(start, " \n");
+    start += strspn(start, " ");
   }
 }
 
@@ -185,20 +190,17 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
         snprintf(hud->queued, sizeof hud->queued, "%.1f s audio · %.1f s video",
                  audio_ahead > 0 ? audio_ahead : 0.0, video_ahead > 0 ? video_ahead : 0.0);
     }
-  } else if (info->buffered > 0) {
-    snprintf(hud->queued, sizeof hud->queued, "%.1f s", info->buffered);
   }
+  if (info->buffered > 0 && (!hud->fel || info->buffer_estimated))
+    snprintf(hud->buffered, sizeof hud->buffered, "%s%.1f s",
+             info->buffer_estimated ? "~" : "", info->buffered);
 
   if (!hud->fel) {
     int dolby = !strcasecmp(info->hdr, "DolbyVision") || !strcasecmp(info->hdr, "dolby_vision");
     if (info->dv_profile && (dolby || !info->hdr[0])) {
       const char *sub = info->dv_profile == 8 && info->dv_compatibility == 1 ? ".1" : "";
       hud->dolby = 1;
-      const char *detail = "";
-      if (info->dv_source_only) detail = " · Source";
-      else if (!info->dv_el && (info->dv_compatibility == 1 || !strcmp(info->route, "BUFFERSTREAM")))
-        detail = " · Single layer";
-      snprintf(hud->mode, sizeof hud->mode, "Profile %d%s%s", info->dv_profile, sub, detail);
+      snprintf(hud->mode, sizeof hud->mode, "Profile %d%s", info->dv_profile, sub);
     } else if (dolby) {
       hud->dolby = 1;
       snprintf(hud->mode, sizeof hud->mode, "Profile unknown");
@@ -209,97 +211,90 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
     return;
   }
 
-  snprintf(hud->mode, sizeof hud->mode, "Dolby Vision · Profile 7 · FEL path");
+  hud->dolby = 1;
+  snprintf(hud->mode, sizeof hud->mode, "Profile 7 · FEL path");
   const char *layers = strstr(info->lines[0], " | ");
   size_t route_len = layers ? (size_t)(layers - info->lines[0]) : strlen(info->lines[0]);
   snprintf(hud->route, sizeof hud->route, "%.*s", (int)route_len, info->lines[0]);
-  if (layers) snprintf(hud->layers, sizeof hud->layers, "%.63s", layers + 3);
-  snprintf(hud->state, sizeof hud->state, "%s", info->lines[2]);
-  hud->frame_ready = !strcmp(hud->state, "Starfish FrameReady");
-  fit(hud->state, TXT_G19M, HUD_CARD - 20);
-  detail_wrap(&hud->cards[0][0], info->lines[1], 1); // Feed
-  detail_wrap(&hud->cards[1][0], info->lines[3], 1); // Decoder
-  detail_wrap(&hud->cards[2][0], info->lines[5], 2); // Layer trace
-  detail_wrap(&hud->cards[0][1], info->lines[6], 2); // Output
-  detail_wrap(&hud->cards[1][1], info->lines[7], 2); // Renderer
-  detail_wrap(&hud->cards[2][1], info->lines[8], 1); // YUV
+  if (layers) detail_wrap(&hud->details[FEL_LAYERS], layers + 3, 1);
+  detail_wrap(&hud->details[FEL_STATE], info->lines[2], 1);
+  detail_wrap(&hud->details[FEL_FEED], info->lines[1], 2);
+  detail_wrap(&hud->details[FEL_DECODER], info->lines[3], 2);
+  detail_wrap(&hud->details[FEL_TRACE], info->lines[5], 2);
+  detail_wrap(&hud->details[FEL_OUTPUT], info->lines[6], 2);
+  detail_wrap(&hud->details[FEL_RENDERER], info->lines[7], 2);
+  detail_wrap(&hud->details[FEL_YUV], info->lines[8], 2);
+}
+
+static float fel_card_height(const PlaybackHud *hud, size_t first, size_t end) {
+  unsigned rows = 0;
+  for (size_t i = first; i < end; ++i) rows += hud->details[i].count;
+  return HUD_CARD_HEADER + rows * HUD_DETAIL_ROW + HUD_CARD_BOTTOM;
+}
+
+static void fel_card_draw(const PlaybackHud *hud, const char *heading,
+                          size_t first, size_t end, GfxRect card) {
+  static const char *const labels[] = {
+    "Layers", "State", "Feed", "Decoder", "Layer trace", "Output", "Renderer", "YUV"
+  };
+  gfx_cor(card, 0.04f, 0.09f, 0.12f, 0.16f, 0.95f);
+  gfx_anel(card, 0.04f, 1, 0.32f, 0.39f, 0.48f, 0.6f);
+  float x = card.x + HUD_CARD_PAD, y = card.y + HUD_CARD_HEADER;
+  title(heading, x, card.y + 9, TXT_G20B);
+  for (size_t i = first; i < end; ++i) {
+    const HudDetail *detail = &hud->details[i];
+    if (!detail->count) continue;
+    title(labels[i], x, y, TXT_G18M);
+    for (size_t j = 0; j < detail->count; ++j) {
+      value(detail->text[j], x + HUD_CARD_LABEL, y, TXT_G18M);
+      y += HUD_DETAIL_ROW;
+    }
+  }
 }
 
 static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, const char *avail) {
-  static const char *const titles[] = {"Stream & decoder", "Output & renderer"};
-  static const char *const labels[][2] = {{"Feed", "Output"}, {"Decoder", "Renderer"}, {"Layer trace", "YUV"}};
-  float card_height = 54 + 10;
-  float card_rows[3];
-  for (size_t i = 0; i < 3; ++i) {
-    unsigned left = hud->cards[i][0].count, right = hud->cards[i][1].count;
-    unsigned lines = left > right ? left : right;
-    card_rows[i] = lines ? 13 + lines * HUD_ROW : 0;
-    card_height += card_rows[i];
-  }
-  float width = hud->fel ? HUD_WIDE : HUD_COMPACT;
-  float summary_height = 32 + 2 * HUD_ROW + 10;
-  float video_height = hud->fel ? summary_height + card_height :
-    HUD_ROW * (!!hud->picture[0] + !!hud->mode[0] + !!hud->format[0] + !!hud->route[0]);
-  float height = 20 + 36 + HUD_SECTION + video_height + 18 +
-    (HUD_SECTION + HUD_ROW) * (!!hud->audio[0] + !!hud->queued[0]) +
-    HUD_SECTION + 3 * HUD_ROW;
-  GfxRect frame = {HUD_X, HUD_Y, width, height};
+  float stream_height = fel_card_height(hud, FEL_LAYERS, FEL_OUTPUT);
+  float output_height = fel_card_height(hud, FEL_OUTPUT, FEL_DETAIL_COUNT);
+  int video_rows = !!hud->picture[0] + !!hud->mode[0] + !!hud->format[0] + !!hud->route[0];
+  int buffer_rows = !!hud->buffered[0] + !!hud->queued[0];
+  float height = 20 + 36 + HUD_SECTION + HUD_ROW * video_rows + 18 +
+    (HUD_SECTION + HUD_ROW) * !!hud->audio[0] +
+    (buffer_rows ? HUD_SECTION + HUD_ROW * buffer_rows : 0) +
+    HUD_SECTION + HUD_ROW * (!!*cpu + !!*ram + !!*avail);
+  if (hud->fel) height += HUD_SECTION + stream_height + HUD_CARD_GAP + output_height;
+  GfxRect frame = {HUD_X, HUD_Y, HUD_WIDTH, height};
   gfx_cor(frame, 0.05f, 0.055f, 0.077f, 0.111f, 0.92f);
   gfx_anel(frame, 0.05f, 1, 0.38f, 0.45f, 0.54f, 0.8f);
   float x = HUD_X + HUD_INSET, y = HUD_Y + 20;
-  float inner = width - 2 * HUD_INSET;
   title("Playback diagnostics", x, y, TXT_G26B);
   y += 36;
-  section("VIDEO", x, inner, &y);
-  if (hud->fel) {
-    float right = x + HUD_CARD + HUD_GAP;
-    value(hud->picture, x, y, TXT_G23B);
-    value(hud->mode, right, y, TXT_G23B);
-    value(hud->route, x, y + 32, TXT_G19M);
-    value(hud->layers, right, y + 32, TXT_G19M);
-    value(hud->format, x, y + 32 + HUD_ROW, TXT_G19M);
-    if (hud->frame_ready)
-      gfx_cor((GfxRect){right, y + 32 + HUD_ROW + 7, 9, 9}, 0.5f, 0.41f, 0.84f, 0.63f, 1);
-    value(hud->state, right + (hud->frame_ready ? 18 : 0), y + 32 + HUD_ROW, TXT_G19M);
-    y += summary_height;
-    for (size_t col = 0; col < 2; ++col) {
-      float left = col ? right : x;
-      GfxRect card = {left, y, HUD_CARD, card_height};
-      gfx_cor(card, 0.04f, 0.09f, 0.12f, 0.16f, 0.95f);
-      gfx_anel(card, 0.04f, 1, 0.32f, 0.39f, 0.48f, 0.6f);
-      left += HUD_CARD_PAD;
-      title(titles[col], left, y + 13, TXT_G20B);
-      float line_y = y + 48;
-      for (size_t i = 0; i < 3; ++i) {
-        const HudDetail *detail = &hud->cards[i][col];
-        if (!card_rows[i]) continue;
-        rule(left, line_y - 4, HUD_CARD - 2 * HUD_CARD_PAD);
-        if (detail->count) title(labels[i][col], left, line_y + 5, TXT_G19M);
-        for (size_t j = 0; j < detail->count; ++j)
-          value(detail->text[j], left + HUD_CARD_LABEL, line_y + 5 + j * HUD_ROW, TXT_G19M);
-        line_y += card_rows[i];
-      }
-    }
-    y += card_height;
-  } else {
-    row("Picture", hud->picture, x, &y);
-    row(hud->dolby ? "Dolby Vision" : "HDR", hud->mode, x, &y);
-    row("Video format", hud->format, x, &y);
-    row("Playback", hud->route, x, &y);
-  }
+  section("VIDEO", x, HUD_INNER, &y);
+  row("Picture", hud->picture, x, &y);
+  row(hud->dolby ? "Dolby Vision" : "HDR", hud->mode, x, &y);
+  row("Video format", hud->format, x, &y);
+  row("Playback", hud->route, x, &y);
 
   if (hud->audio[0]) {
-    section("AUDIO", x, inner, &y);
+    section("AUDIO", x, HUD_INNER, &y);
     row("Output", hud->audio, x, &y);
   }
-  if (hud->queued[0]) {
-    section("BUFFER", x, inner, &y);
+  if (buffer_rows) {
+    section("BUFFER", x, HUD_INNER, &y);
+    row("Buffer ahead", hud->buffered, x, &y);
     row("Queued ahead", hud->queued, x, &y);
   }
-  section("SYSTEM", x, inner, &y);
+  section("SYSTEM", x, HUD_INNER, &y);
   row("CPU", cpu, x, &y);
   row("App RAM", ram, x, &y);
   row("Available RAM", avail, x, &y);
+  if (hud->fel) {
+    section("FEL diagnostics", x, HUD_INNER, &y);
+    fel_card_draw(hud, "Stream & decoder", FEL_LAYERS, FEL_OUTPUT,
+                  (GfxRect){x, y, HUD_INNER, stream_height});
+    y += stream_height + HUD_CARD_GAP;
+    fel_card_draw(hud, "Output & renderer", FEL_OUTPUT, FEL_DETAIL_COUNT,
+                  (GfxRect){x, y, HUD_INNER, output_height});
+  }
 }
 #endif
 

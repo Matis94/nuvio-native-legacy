@@ -5438,6 +5438,8 @@ static void hlsBombear(void) {
 }
 #endif
 
+static double buffer_fim(int *estimated);
+
 #ifdef NV_DV_FEL
 void video_fel_trace_scene(void) {
   dts_playback_trace_scene(dtsSessao);
@@ -5487,7 +5489,6 @@ void video_fel_hud(VideoHudInfo *out) {
         if (nativeHudMkv.session == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
           out->dv_profile = nativeHudMkv.profile;
           out->dv_compatibility = nativeHudMkv.compatibility;
-          out->dv_source_only = out->dv_profile > 0;
         }
         pthread_mutex_unlock(&audioMkvLock);
       }
@@ -5500,7 +5501,10 @@ void video_fel_hud(VideoHudInfo *out) {
   }
   if (strcasecmp(vidHdr, "none"))
     snprintf(out->hdr, sizeof out->hdr, "%s", vidHdr);
-  out->buffered = bufferSeg > posSeg ? bufferSeg - posSeg : 0;
+  if (!bufferandoSeekPendente()) {
+    double end = buffer_fim(&out->buffer_estimated);
+    out->buffered = fmax(0, end - posSeg);
+  }
 }
 #endif
 
@@ -5698,7 +5702,6 @@ static void bombearDts(void) {
     felHudMedia.fps = st.info.fps_den > 0 ? (double)st.info.fps_num / st.info.fps_den : 0;
     felHudMedia.dv_profile = st.info.dovi_profile;
     felHudMedia.dv_compatibility = st.info.dovi_bl_compatibility_id;
-    felHudMedia.dv_el = st.info.dovi_el_present;
     snprintf(felHudMedia.codec, sizeof felHudMedia.codec, "%s", st.info.video_codec);
     felHudMedia.channels = st.info.channels;
     felHudMedia.audio_hz = st.info.sample_rate;
@@ -6163,38 +6166,40 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
 // Reabrindo depois da volta, o pipeline novo nasce em 0: a barra fica no ponto.
 double video_pos(void)      { return fundoRet || fundoSusp ? fundoAlvo : tbqSegura >= 0 ? tbqSegura : nv_seekview_pos(&seekView,posSeg,SDL_GetTicks()); }
 double video_duracao(void)  { return durSeg <= 1.0 && (fundoRet || fundoSusp) ? fundoDur : durSeg; }
-double video_buffer_fim(void) {
-  DtsBufferInfo b={0};double end=bufferSeg;
-  if(dtsSessao) {
-    DtsPlaybackStatus st={0};dts_playback_status(dtsSessao,&st);
-    if(!st.failed && st.prepared) {
-      if(st.buffer.split_mp4) {
-        /* Audio reads must not move the download estimate to another part
-         * of the file. Keep the time already fed as its lower bound. */
-        end=st.buffered_until>posSeg?st.buffered_until:posSeg;
-        if(st.buffer.total>0 && st.buffer.video_contiguous_bytes>0 && durSeg>0) {
-          double estimate=posSeg+(double)st.buffer.video_contiguous_bytes*durSeg/(double)st.buffer.total;
-          if(estimate>end)end=estimate;
-        }
-      } else {
-        if(st.buffered_until>end)end=st.buffered_until;
-        if(st.buffer.total>0 && st.buffer.contiguous_bytes>0 && durSeg>0) {
-          double estimate=posSeg+(double)st.buffer.contiguous_bytes*durSeg/(double)st.buffer.total;
-          if(estimate>end)end=estimate;
-        }
-      }
-      if(durSeg>0 && end>durSeg)end=durSeg;
+static double buffer_fim(int *estimated) {
+  DtsBufferInfo b = {0};
+  double end = bufferSeg, from = posSeg;
+  if (estimated) *estimated = 0;
+  if (dtsSessao) {
+    DtsPlaybackStatus st = {0};
+    dts_playback_status(dtsSessao, &st);
+    if (st.failed || !st.prepared) return end;
+    b = st.buffer;
+    if (b.split_mp4) {
+      // The audio reader can be far from the video in a split MP4.
+      b.contiguous_bytes = b.video_contiguous_bytes;
+      end = fmax(posSeg, st.buffered_until);
+    } else {
+      end = fmax(end, st.buffered_until);
     }
-    return end;
+  } else {
+    if (moviebuffer_info(&b) <= 0) return end;
+    // The native proxy holds bytes beyond the data it has sent to webOS.
+    from = fmax(end, posSeg);
   }
-  if(!dtsSessao && moviebuffer_info(&b)>0 && b.total>0 && b.ready_bytes>0 && durSeg>0) {
-    // Estimate only the standard buffered rail from measured payload and
-    // average file bitrate. No labels, counters or extra player overlay.
-    double estimate=bufferSeg+(double)b.ready_bytes*durSeg/(double)b.total;
-    if(estimate>end)end=estimate>durSeg?durSeg:estimate;
+  if (durSeg <= 0) return end;
+  end = fmin(end, durSeg);
+  if (b.total > 0 && b.contiguous_bytes > 0) {
+    // Average file bitrate gives an estimate for the contiguous downloaded bytes.
+    double cache_end = fmin(durSeg, from + (double)b.contiguous_bytes * durSeg / b.total);
+    if (cache_end > end) {
+      if (estimated) *estimated = 1;
+      end = cache_end;
+    }
   }
   return end;
 }
+double video_buffer_fim(void) { return buffer_fim(NULL); }
 #ifdef NV_HTTP_BUFFER_DIAG
 void video_buffer_test_text(char *out, size_t n) {
   DtsBufferInfo b = {0};

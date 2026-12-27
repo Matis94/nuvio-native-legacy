@@ -25,6 +25,56 @@ static void pending(unsigned id) {
   snprintf(bufferLoad.proxy,sizeof bufferLoad.proxy,"http://127.0.0.1:1234/movie.mkv");
   bufferLoad.dolby[0]=0;
 }
+static void check_buffer_hud(void) {
+  const int64_t mib = 1024 * 1024;
+  const int presets[] = {64, 128, 256};
+  const double ahead[] = {9.3, 15.7, 28.5};
+  VideoHudInfo hud;
+  posSeg = 100;
+  bufferSeg = 102.9;
+  durSeg = 5120;
+  movie_active = 1;
+  movie_snapshot = (DtsBufferInfo){ .total = 50 * 1024 * mib };
+  for (size_t i = 0; i < sizeof presets / sizeof *presets; ++i) {
+    movie_snapshot.capacity_bytes = presets[i] * mib;
+    movie_snapshot.ready_bytes = movie_snapshot.capacity_bytes;
+    movie_snapshot.contiguous_bytes = movie_snapshot.ready_bytes;
+    video_fel_hud(&hud);
+    assert(hud.buffer_estimated && fabs(hud.buffered - ahead[i]) < .001);
+  }
+  movie_snapshot.contiguous_bytes = 16 * mib;
+  video_fel_hud(&hud);
+  assert(hud.buffer_estimated && fabs(hud.buffered - 4.5) < .001);
+  bufferSeg = 0;
+  video_fel_hud(&hud);
+  assert(hud.buffer_estimated && fabs(hud.buffered - 1.6) < .001);
+  bufferSeg = 102.9;
+  seekView.active = 1;
+  video_fel_hud(&hud);
+  assert(!hud.buffer_estimated && hud.buffered == 0);
+  seekView.active = 0;
+  movie_active = -1;
+  video_fel_hud(&hud);
+  assert(!hud.buffer_estimated && fabs(hud.buffered - 2.9) < .001);
+
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\",\"codec\":\"dvhe.05.06\"}}", sessao);
+  video_fel_hud(&hud);
+  assert(hud.dv_profile == 5 && !strcmp(hud.hdr, "DolbyVision"));
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\",\"dolbyVisionProfile\":8}}", sessao);
+  video_fel_hud(&hud);
+  assert(hud.dv_profile == 8 && !strcmp(hud.hdr, "DolbyVision"));
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}", sessao);
+  video_fel_hud(&hud);
+  assert(!hud.dv_profile && !strcmp(hud.hdr, "HDR10"));
+
+  nativeHudDvProfile = 0;
+  vidCodec[0] = 0;
+  nativeHudMkv.session = sessao;
+  nativeHudMkv.profile = 5;
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\"}}", sessao);
+  video_fel_hud(&hud);
+  assert(hud.dv_profile == 5 && !strcmp(hud.hdr, "DolbyVision"));
+}
 int main(void) {
   ligado=1;bus=(LSHandle *)(uintptr_t)1;lsCall=fake_buffer_load;
   sessao=9;modoLoad=0;test_buffer_preset=3;
@@ -58,15 +108,17 @@ int main(void) {
   assert(opacity_calls==LEG_OPAC_N); // Converter overlay owns its subtitle style.
   dtsSessao=NULL;midia[0]=0;temEstilo=0;ligado=0;
 
-  dtsSessao=NULL;posSeg=10;durSeg=100;bufferSeg=20;
-  movie_snapshot=(DtsBufferInfo){.ready_bytes=200,.capacity_bytes=256,.total=1000};
+  dtsSessao=NULL;
+  check_buffer_hud();
+  posSeg=10;durSeg=100;bufferSeg=20;
+  movie_snapshot=(DtsBufferInfo){.contiguous_bytes=200,.capacity_bytes=256,.total=1000};
   movie_active=1;
   assert(fabs(video_buffer_fim()-40)<.001);
-  movie_snapshot.ready_bytes=950;
+  movie_snapshot.contiguous_bytes=950;
   assert(fabs(video_buffer_fim()-100)<.001);
-  movie_snapshot.ready_bytes=0;
+  movie_snapshot.contiguous_bytes=0;
   assert(video_buffer_fim()==20);
-  movie_snapshot.ready_bytes=200;movie_active=-1;
+  movie_snapshot.contiguous_bytes=200;movie_active=-1;
   assert(video_buffer_fim()==20);
   movie_active=1;dtsSessao=(DtsPlayback *)(uintptr_t)1;
   assert(video_buffer_fim()==20); // Inactive converter ignores the native proxy.
@@ -120,5 +172,5 @@ int main(void) {
   dtsVoltarNativo("fixture converter failure");
   assert(falhou && !mp4Plain && !mp4PlainPending && sessao!=session_before_failure && loads==loads_before_failure);
   assert(!strcmp(erroTexto,"fixture converter failure"));
-  puts("video_moviebuffer: native/DTS rail, range gaps, duration clamp, fallback and shutdown passed");
+  puts("video_moviebuffer: HUD buffer and HDR, native/DTS rail, fallback and shutdown passed");
 }
