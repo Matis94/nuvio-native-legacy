@@ -137,7 +137,8 @@ jobs:
           SANITIZE=1 bash tests/hevc_annexb.sh
           for abi in 0 1; do
             g++ -std=c++11 -fsyntax-only -D_GLIBCXX_USE_CXX11_ABI=$abi \
-              -DNV_DV_FEL -DNV_HTTP_BUFFER_DIAG -DNV_HEVC_SEI_TEST -Isrc src/dts/adapter/starfish.cpp
+              -DNV_DV_FEL -DNV_HTTP_BUFFER_DIAG -DNV_HEVC_SEI_TEST \
+              -Isrc -Isrc/dts/adapter -Itests/dts_pipeline_sdk src/dts/adapter/starfish.cpp
           done
           if ! pkg-config --exists gstreamer-1.0; then
             sudo apt-get -q update
