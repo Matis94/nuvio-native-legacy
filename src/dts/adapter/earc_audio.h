@@ -151,7 +151,7 @@ class EarcAudio {
   std::deque<Burst> queue;
   size_t bytes = 0;
   std::vector<unsigned> previous_converters;
-  std::string media_info;
+  std::string media_info, disconnect_payload, unregister_payload;
   std::atomic<unsigned> sink_buffers{0};
   std::atomic<bool> sink_error{false};
   bool atmos = false, primed = false, synced = false, reported = false, end_requested = false, end_sent = false;
@@ -216,12 +216,16 @@ class EarcAudio {
     output_type(value, true);
   }
 
+  void send(const char *uri, const char *payload) const {
+    Api::LunaContext ctx{};
+    ctx.public_bus = 1;
+    api->luna(uri, payload, &ctx);
+  }
+
   void call(const char *method, const std::string &contents) const {
     const std::string uri = std::string("luna://com.webos.service.audio/") + method;
     const std::string payload = "{" + contents + "}";
-    Api::LunaContext ctx{};
-    ctx.public_bus = 1;
-    api->luna(uri.c_str(), payload.c_str(), &ctx);
+    send(uri.c_str(), payload.c_str());
   }
 
   static const char *mixer() {
@@ -302,6 +306,10 @@ class EarcAudio {
   bool build(const char *media_id) {
     if (!media_id || !*media_id || std::strpbrk(media_id, "\"\\\n\r")) return false;
     media_info = std::string(R"("pipelineId":")") + media_id + R"(","streamType":"umimedia")";
+    // Build the shutdown messages before starting the pipeline. Formatting
+    // them in the destructor pulled CXXABI_1.3.15 into the Starfish adapter.
+    disconnect_payload = "{" + media_info + "," + mixer() + "}";
+    unregister_payload = "{" + media_info + "," + attribute() + "}";
     char desc[440];
     std::snprintf(desc, sizeof desc,
       "appsrc name=source format=time block=false max-bytes=%d "
@@ -435,8 +443,8 @@ public:
     if (pipeline) {
       api->set_state(pipeline, state_null);
       if (sink_buffers && !media_info.empty()) {
-        call("UMI/disconnect", media_info + "," + mixer());
-        call("UMI/unregister", media_info + "," + attribute());
+        send("luna://com.webos.service.audio/UMI/disconnect", disconnect_payload.c_str());
+        send("luna://com.webos.service.audio/UMI/unregister", unregister_payload.c_str());
         mix_output();
       }
       if (source) api->unref(source);

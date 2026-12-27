@@ -489,6 +489,33 @@ jobs:
           assert "libcurl" not in dependencies
           print("ARM ABI and glibc requirements verified.")
           PY
+      - name: Check packaged Starfish C++ ABI against build 1
+        run: |
+          ipk="output/space.nuvio.native.legacy_${NUVIO_VERSION}_arm-${NUVIO_BUILD_SLUG}.ipk"
+          adapters=$(mktemp -d)
+          trap 'rm -rf "$adapters"' EXIT
+          ar p "$ipk" data.tar.gz | tar -xz -C "$adapters" --wildcards '*/dts-starfish-webos?.so'
+          python3 - "$adapters" <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          # Runtime symbol versions used by the build1 adapters on webOS.
+          common = {"CXXABI_1.3", "GLIBCXX_3.4", "GLIBCXX_3.4.9", "GLIBCXX_3.4.11",
+                    "GLIBCXX_3.4.15", "GLIBCXX_3.4.19", "GLIBCXX_3.4.29"}
+          for generation, allowed in ((3, common), (4, common | {"GLIBCXX_3.4.21"})):
+              name = f"dts-starfish-webos{generation}.so"
+              adapters = list(Path(sys.argv[1]).rglob(name))
+              assert len(adapters) == 1, f"Expected one packaged {name}"
+              versions = subprocess.check_output(["readelf", "--version-info", adapters[0]], text=True)
+              needs = versions.split("Version needs section", 1)[1]
+              required = set(re.findall(r"Name: ((?:CXXABI|GLIBCXX)_[\d.]+)", needs))
+              assert required, f"No C++ runtime versions in {name}"
+              extra = required - allowed
+              assert not extra, f"{name} requires newer C++ runtime versions: {', '.join(sorted(extra))}"
+              print(f"{name}: build1-compatible C++ runtime dependencies")
+          PY
       - name: Upload IPK
         uses: actions/upload-artifact@v4
         with:
