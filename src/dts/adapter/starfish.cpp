@@ -136,6 +136,8 @@ struct Pipeline {
   std::chrono::steady_clock::time_point fel_output_next;
   uint64_t fel_pixel_source = 0;
   unsigned fel_pixel_session = 0;
+  FelAuBridge::Packet whole_pending;
+  uint64_t whole_copied_bytes = 0, whole_reused_bytes = 0;
   const char *fel_output_mode() const { return shvc_whole_au ? "B" : "8.1/single"; }
 #endif
   std::vector<unsigned char> pending;
@@ -301,6 +303,14 @@ static void fel_output_progress(Pipeline *p) {
   }
   fel_report_pixels(p, stats);
   p->fel_probe.log_output_timestamps(p->fel_pixel_session, p->fel_output_mode());
+  if (auto *bridge = p->fel_probe.au_bridge()) {
+    const auto m = bridge->take_metrics();
+    std::printf("[fel-au] B perf wrapped=%llu wrappedBytes=%llu copyBytes=%llu retryReuseBytes=%llu queuedBytes=%zu callbacks=%llu bridgeUs=%llu peakUs=%llu\n",
+                (unsigned long long)m.wrapped, (unsigned long long)m.bytes,
+                (unsigned long long)p->whole_copied_bytes, (unsigned long long)p->whole_reused_bytes, m.queued,
+                (unsigned long long)m.callbacks, (unsigned long long)m.work_us, (unsigned long long)m.peak_us);
+    p->whole_copied_bytes = p->whole_reused_bytes = 0;
+  }
   std::fflush(stdout);
 }
 
@@ -317,10 +327,10 @@ static bool fel_whole_au_ok(Pipeline *p) {
   return false;
 }
 
-static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
+static void fel_trace_accepted(Pipeline *p, const DtsFrame *f, size_t size) {
   auto &feed = p->fel_trace_feed;
   if (p->fel_trace_ready) {
-    feed.record("feed", p->fel_trace_id, f->pts_ns, p->pending.size(),
+    feed.record("feed", p->fel_trace_id, f->pts_ns, size,
                 f->flags & DTS_FRAME_SHVC_REFERENCE ? "ref" : "display", f->flags, p->fel_trace_pending);
     p->fel_trace_ready = false;
     if (feed.buffers == fel_trace_limit) feed.summary("feed", p->fel_trace_id);
@@ -343,9 +353,9 @@ static void fel_trace_accepted(Pipeline *p, const DtsFrame *f) {
 
 /* Count only the exact Annex-B buffers accepted by Starfish. A nonzero
  * HEVC layer ID and an interleaved Dolby EL NAL are distinct observations. */
-static void fel_feed_accepted(Pipeline *p, const DtsFrame *f) {
-  const auto *data = p->pending.data();
-  const size_t size = p->pending.size();
+static void fel_feed_accepted(Pipeline *p, const DtsFrame *f, const std::vector<uint8_t> &packet) {
+  const auto *data = packet.data();
+  const size_t size = packet.size();
   const bool had_base = p->fel_base != 0, had_el = p->fel_el != 0;
   const bool had_rpu = p->fel_rpu != 0, had_shvc = p->fel_shvc != 0;
   size_t prefix, at = nv_dv7_start(data,size,0,&prefix);
@@ -391,7 +401,7 @@ static void fel_feed_accepted(Pipeline *p, const DtsFrame *f) {
     stage(p,"fel-feed",detail);
   }
   if (p->fel_frame_reported || p->fel_buffers % 30 == 0) fel_probe_progress(p);
-  if (p->shvc_enabled) fel_trace_accepted(p, f);
+  if (p->shvc_enabled) fel_trace_accepted(p, f, size);
 }
 #endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
@@ -696,15 +706,48 @@ static int feed(void *ctx,const DtsFrame *f) {
   if (p->poisoned || !fel_whole_au_ok(p)) return -1;
   fel_output_progress(p);
 #endif
-  try { p->pending.assign(f->data,f->data+f->size); }
-  catch (...) { p->error = "packet copy allocation failed"; return -1; }
+#ifdef NV_FEL_TEST
+  auto *bridge = p->fel_probe.au_bridge();
+  const bool whole_video = bridge && f->kind == DTS_VIDEO;
+#endif
+  try {
+#ifdef NV_FEL_TEST
+    if (whole_video) {
+      // BUFFERSTREAM can reject the same AU many times. Keep its immutable
+      // storage across BufferFull and verify it if a caller supplies a new AU.
+      auto &saved = p->whole_pending;
+      if (saved && saved->size() == f->size && !std::memcmp(saved->data(), f->data, f->size)) {
+        p->whole_reused_bytes += f->size;
+      } else {
+        if (saved) p->fel_trace_ready = false;
+        saved = std::make_shared<FelAuBridge::Payload>(f->data, f->data + f->size);
+        p->whole_copied_bytes += f->size;
+      }
+    } else
+#endif
+    {
+      p->pending.assign(f->data, f->data + f->size);
+    }
+  } catch (const std::bad_alloc &) {
+    p->error = "packet copy allocation failed";
+    return -1;
+  }
+#ifdef NV_FEL_TEST
+  const auto &packet = whole_video ? *p->whole_pending : p->pending;
+#else
+  const auto &packet = p->pending;
+#endif
 #ifdef NV_DTS_PICTURE_DIAG
   const bool inspect=f->kind==DTS_VIDEO && nv_video_picture_sample(p->picture_count+1) &&
     p->picture_logged!=p->picture_count+1;
-  const int copy_ok=inspect ? !memcmp(f->data,p->pending.data(),f->size) : -1;
+  const int copy_ok=inspect ? !memcmp(f->data,packet.data(),f->size) : -1;
 #endif
 #ifdef NV_HEVC_SEI_TEST
-  if(f->kind==DTS_VIDEO && p->hevc_sei) {
+  if(f->kind==DTS_VIDEO && p->hevc_sei
+#ifdef NV_FEL_TEST
+     && !whole_video
+#endif
+  ) {
     NvHevcSeiReport report;size_t retained=p->pending.size();
     int changed=nv_hevc_sei_filter(p->pending.data(),p->pending.size(),&retained,&report);
     if(changed<0){p->poisoned=true;p->error="HEVC metadata filter validation failed";return -1;}
@@ -731,12 +774,12 @@ static int feed(void *ctx,const DtsFrame *f) {
 #endif
   char j[256];
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
-    p->pending.data(),p->pending.size(),static_cast<long long>(f->pts_ns),f->kind);
+    static_cast<const void *>(packet.data()), packet.size(), static_cast<long long>(f->pts_ns), f->kind);
 #ifdef NV_FEL_TEST
   if (p->shvc_enabled && f->kind == DTS_VIDEO && p->fel_trace_feed.buffers < fel_trace_limit && !p->fel_trace_ready) {
     /* The worker retries the same AU on BufferFull. Fingerprint it once,
      * before Feed, and add it to the accepted sequence only on Ok. */
-    p->fel_trace_pending = fel_trace_inspect(p->pending.data(), p->pending.size(), 0, p->fel_trace_feed.total);
+    p->fel_trace_pending = fel_trace_inspect(packet.data(), packet.size(), 0, p->fel_trace_feed.total);
     p->fel_trace_ready = true;
     if (p->fel_trace_needs_anchor) {
       const auto &packet = p->fel_trace_pending;
@@ -752,9 +795,8 @@ static int feed(void *ctx,const DtsFrame *f) {
     }
   }
   uint64_t whole_id = 0;
-  auto *bridge = p->fel_probe.au_bridge();
-  if (bridge && f->kind == DTS_VIDEO) {
-    whole_id = bridge->enqueue(p->pending.data(), p->pending.size(), f->pts_ns,
+  if (whole_video) {
+    whole_id = bridge->enqueue(p->whole_pending, f->pts_ns,
         f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX, f->flags & DTS_FRAME_SHVC_KEY);
     if (!whole_id) {
       fel_whole_au_ok(p);
@@ -766,7 +808,7 @@ static int feed(void *ctx,const DtsFrame *f) {
 #ifdef NV_DTS_PICTURE_DIAG
   const bool accepted=result.find("Pending")==std::string::npos && result.find("Ok")!=std::string::npos;
   if(inspect) {
-    DtsFrame copy=*f;copy.data=p->pending.data();copy.size=p->pending.size();
+    DtsFrame copy=*f;copy.data=packet.data();copy.size=packet.size();
     nv_video_picture_log("native-copy",p->picture_epoch,p->picture_count+1,&copy,p->picture_codec.c_str(),accepted?1:0,copy_ok);
     p->picture_logged=p->picture_count+1;
   }
@@ -801,8 +843,9 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
 #ifdef NV_FEL_TEST
-    if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p, f);
+    if (p->fel_diagnose && f->kind == DTS_VIDEO) fel_feed_accepted(p, f, packet);
     if (!fel_whole_au_ok(p)) return -1;
+    if (whole_video) p->whole_pending.reset();
 #endif
     p->pending.clear();
     if (p->poisoned) return -1;

@@ -5,6 +5,7 @@
 #include <vector>
 
 static_assert(offsetof(fel_gst::BufferHead, pts) == offsetof(GstBuffer, pts), "GstBuffer PTS");
+static_assert(fel_gst::memory_readonly == GST_MEMORY_FLAG_READONLY, "GstMemory readonly ABI");
 static_assert(offsetof(fel_gst::BufferHead, dts) == offsetof(GstBuffer, dts) &&
               offsetof(fel_gst::BufferHead, duration) == offsetof(GstBuffer, duration), "GstBuffer clocks");
 static_assert(offsetof(fel_gst::ProbeInfo, data) == offsetof(GstPadProbeInfo, data), "GstPadProbeInfo data");
@@ -200,12 +201,19 @@ static void check_packet_trace(FelDecoderProbe &probe, GstBin *bin, unsigned id,
 struct WholeAuCheck {
   std::vector<uint8_t> expected;
   unsigned received;
+  const uint8_t *shared_data;
+  GstBuffer *held;
 };
 
 static GstFlowReturn check_decoder_au(GstPad *sink, GstObject *, GstBuffer *buffer) {
   auto *check = static_cast<WholeAuCheck *>(g_object_get_data(G_OBJECT(sink), "whole-au-check"));
   assert(gst_buffer_get_size(buffer) == check->expected.size());
   assert(gst_buffer_memcmp(buffer, 0, check->expected.data(), check->expected.size()) == 0);
+  GstMapInfo map{};
+  assert(gst_buffer_map(buffer, &map, GST_MAP_READ));
+  assert(map.data == check->shared_data && GST_MEMORY_IS_READONLY(gst_buffer_peek_memory(buffer, 0)));
+  gst_buffer_unmap(buffer, &map);
+  if (!check->received) check->held = gst_buffer_ref(buffer);
   assert(GST_BUFFER_PTS(buffer) == 9 * GST_MSECOND && GST_BUFFER_DTS(buffer) == GST_CLOCK_TIME_NONE);
   assert(GST_BUFFER_DURATION(buffer) == 41 * GST_MSECOND);
   assert(bool(GST_BUFFER_FLAG_IS_SET(buffer, GST_BUFFER_FLAG_DISCONT)) == (check->received == 0));
@@ -226,8 +234,11 @@ static void check_whole_au(FelDecoderProbe &probe, GstBin *bin) {
   auto *src = gst_pad_new("src", GST_PAD_SRC);
   const std::vector<uint8_t> bl = {0,0,0,1,2,1,11, 0,0,0,1,2,1,12};
   const std::vector<uint8_t> el = {0,0,0,1,2,9,23, 0,0,0,1,124,1,31};
-  WholeAuCheck check{bl, 0};
+  WholeAuCheck check{bl, 0, nullptr, nullptr};
   check.expected.insert(check.expected.end(), el.begin(), el.end());
+  FelAuBridge::Packet shared = std::make_shared<FelAuBridge::Payload>(check.expected);
+  const std::weak_ptr<const FelAuBridge::Payload> lifetime = shared;
+  check.shared_data = shared->data();
   g_object_set_data(G_OBJECT(sink), "whole-au-check", &check);
   gst_pad_set_chain_function(sink, check_decoder_au);
   assert(gst_pad_set_active(src,TRUE) && gst_pad_set_active(sink,TRUE));
@@ -242,7 +253,7 @@ static void check_whole_au(FelDecoderProbe &probe, GstBin *bin) {
   assert(gst_pad_push_event(src,gst_event_new_segment(&segment)));
 
   auto enqueue = [&](bool key) {
-    auto id = bridge->enqueue(check.expected.data(), check.expected.size(), 9 * GST_MSECOND, 41 * GST_MSECOND, key);
+    auto id = bridge->enqueue(shared, 9 * GST_MSECOND, 41 * GST_MSECOND, key);
     assert(id);
     return id;
   };
@@ -265,13 +276,22 @@ static void check_whole_au(FelDecoderProbe &probe, GstBin *bin) {
   const auto seen = probe.sink_samples();
   assert(seen.window.buffers == 3 && !seen.window.invalid);
   assert(seen.window.total.layer[0].nals == 6 && seen.window.total.layer[1].nals == 3);
+  const auto counters = bridge->take_metrics();
+  assert(counters.wrapped == 3 && counters.bytes == 3 * check.expected.size() && counters.queued == 0);
+  assert(counters.callbacks >= 3 && counters.work_us >= counters.peak_us);
+  assert(bridge->take_metrics().wrapped == 0);
 
   enqueue(false);
   auto changed = bl;
   changed.back() ^= 1;
   assert(gst_pad_push(src,make_buffer(changed)) == GST_FLOW_OK);
   assert(bridge->error() && check.received == 3); // Never forward unverified fragments in B.
+  shared.reset();
   probe.stop();
+  assert(check.held && !lifetime.expired());
+  assert(gst_buffer_memcmp(check.held, 0, check.expected.data(), check.expected.size()) == 0);
+  gst_buffer_unref(check.held);
+  assert(lifetime.expired());
   gst_pad_unlink(src,sink);
   assert(gst_pad_set_active(src,FALSE) && gst_pad_set_active(sink,FALSE));
   gst_object_unref(src);

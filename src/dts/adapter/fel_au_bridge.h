@@ -2,6 +2,7 @@
 #define NV_FEL_AU_BRIDGE_H
 
 #include "fel_gst_abi.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -15,6 +16,16 @@
  * at the decoder sink after every byte of its Starfish fragments is matched.
  * PTS alone cannot match the fragments: several distinct AUs share a PTS. */
 class FelAuBridge {
+public:
+  using Payload = std::vector<uint8_t>;
+  using Packet = std::shared_ptr<const Payload>;
+  struct Metrics {
+    uint64_t wrapped = 0, bytes = 0, callbacks = 0, work_us = 0, peak_us = 0;
+    size_t queued = 0;
+  };
+
+private:
+  using Clock = std::chrono::steady_clock;
   using Probe = int (*)(void *, void *, void *);
   struct Api {
     void *(*get_pad)(void *, const char *);
@@ -24,8 +35,7 @@ class FelAuBridge {
     void (*unref_mini)(void *);
     int (*map)(void *, fel_gst::MapInfo *, int);
     void (*unmap)(void *, fel_gst::MapInfo *);
-    void *(*allocate)(void *, size_t, void *);
-    size_t (*fill)(void *, size_t, const void *, size_t);
+    void *(*wrap)(unsigned, void *, size_t, size_t, size_t, void *, void (*)(void *));
     int (*set_flags)(void *, unsigned);
     unsigned (*get_flags)(void *);
     unsigned (*quark)(const char *);
@@ -39,7 +49,7 @@ class FelAuBridge {
   struct Unit {
     uint64_t id, pts, duration;
     bool key;
-    std::vector<uint8_t> bytes;
+    Packet bytes;
   };
   struct State {
     Api api{};
@@ -50,6 +60,7 @@ class FelAuBridge {
     unsigned fragments = 0, marker = 0;
     const char *failure = nullptr;
     bool closed = false;
+    Metrics metrics;
 
     void fail(const char *why, size_t incoming = 0) {
       if (failure) return;
@@ -75,6 +86,8 @@ class FelAuBridge {
     std::memcpy(static_cast<uint8_t *>(buffer) + offset, &time, sizeof time);
   }
 
+  static void release_packet(void *context) { delete static_cast<Packet *>(context); }
+
   static void *match_buffer(State &s, void *input) {
     if (!input || s.expected.empty()) {
       s.fail("decoder received a buffer with no matching Feed AU");
@@ -87,8 +100,9 @@ class FelAuBridge {
       return nullptr;
     }
     const size_t size = map.size;
-    const bool match = size && size <= unit.bytes.size() - s.matched &&
-                       !std::memcmp(unit.bytes.data() + s.matched, map.data, size);
+    const auto &bytes = *unit.bytes;
+    const bool match = size && size <= bytes.size() - s.matched &&
+                       !std::memcmp(bytes.data() + s.matched, map.data, size);
     s.api.unmap(input, &map);
     if (!match) {
       s.fail("decoder fragment differs from the original Feed AU", size);
@@ -97,12 +111,16 @@ class FelAuBridge {
 
     ++s.fragments;
     s.matched += size;
-    if (s.matched < unit.bytes.size()) return nullptr;
+    if (s.matched < bytes.size()) return nullptr;
 
-    void *full = s.api.allocate(nullptr, unit.bytes.size(), nullptr);
+    // Share the original Feed storage. The queue, the worker and any native
+    // GstBuffer can own it at the same time. Downstream must copy to write.
+    auto *owner = new (std::nothrow) Packet(unit.bytes);
+    void *full = owner ? s.api.wrap(fel_gst::memory_readonly, const_cast<uint8_t *>(bytes.data()),
+                                   bytes.size(), 0, bytes.size(), owner, release_packet) : nullptr;
+    if (!full) delete owner;
     const unsigned flags = (s.delivered ? 0u : fel_gst::discont) | (unit.key ? 0u : fel_gst::delta_unit);
-    if (!full || s.api.fill(full, 0, unit.bytes.data(), unit.bytes.size()) != unit.bytes.size() ||
-        (flags && !s.api.set_flags(full, flags))) {
+    if (!full || (flags && !s.api.set_flags(full, flags))) {
       if (full) s.api.unref_mini(full);
       s.fail("cannot construct the whole-AU decoder buffer");
       return nullptr;
@@ -114,12 +132,14 @@ class FelAuBridge {
     s.api.set_qdata(full, s.marker, &s, nullptr);
     if (++s.delivered <= 8 || s.delivered % 240 == 0) {
       std::printf("[fel-au] B output=%llu fragments=%u bytes=%zu pts_ns=%llu duration_ns=%llu key=%d flags=0x%x\n",
-                  (unsigned long long)s.delivered, s.fragments, unit.bytes.size(),
+                  (unsigned long long)s.delivered, s.fragments, bytes.size(),
                   (unsigned long long)unit.pts, (unsigned long long)unit.duration,
                   int(unit.key), s.api.get_flags(full));
       std::fflush(stdout);
     }
-    s.queued -= unit.bytes.size();
+    ++s.metrics.wrapped;
+    s.metrics.bytes += bytes.size();
+    s.queued -= bytes.size();
     s.expected.pop_front();
     s.matched = s.fragments = 0;
     return full;
@@ -130,10 +150,24 @@ class FelAuBridge {
                 &replacement, sizeof replacement);
   }
 
+  struct CallbackTime {
+    Metrics &metrics;
+    Clock::time_point start;
+    ~CallbackTime() {
+      const auto elapsed = Clock::now() - start;
+      const auto us = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+      ++metrics.callbacks;
+      metrics.work_us += us;
+      if (us > metrics.peak_us) metrics.peak_us = us;
+    }
+  };
+
   static int rewrite(void *, void *info, void *data) {
+    const auto start = Clock::now();
     auto &s = **static_cast<std::shared_ptr<State> *>(data);
     std::lock_guard<std::mutex> lock(s.lock);
     if (s.closed || s.failure) return fel_gst::probe_drop;
+    CallbackTime time{s.metrics, start};
 
     fel_gst::ProbeInfo head;
     std::memcpy(&head, info, sizeof head);
@@ -190,7 +224,7 @@ public:
           lookup(gst, a.add_probe, "gst_pad_add_probe") && lookup(gst, a.remove_probe, "gst_pad_remove_probe") &&
           lookup(gst, a.unref_pad, "gst_object_unref") && lookup(gst, a.unref_mini, "gst_mini_object_unref") &&
           lookup(gst, a.map, "gst_buffer_map") && lookup(gst, a.unmap, "gst_buffer_unmap") &&
-          lookup(gst, a.allocate, "gst_buffer_new_allocate") && lookup(gst, a.fill, "gst_buffer_fill") &&
+          lookup(gst, a.wrap, "gst_buffer_new_wrapped_full") &&
           lookup(gst, a.set_flags, "gst_buffer_set_flags") && lookup(gst, a.get_flags, "gst_buffer_get_flags") &&
           lookup(gst, a.quark, "g_quark_from_string") && lookup(gst, a.get_qdata, "gst_mini_object_get_qdata") &&
           lookup(gst, a.set_qdata, "gst_mini_object_set_qdata") &&
@@ -214,17 +248,18 @@ public:
     std::fflush(stdout);
   }
 
-  uint64_t enqueue(const uint8_t *data, size_t size, uint64_t pts, uint64_t duration, bool key) {
+  uint64_t enqueue(const Packet &bytes, uint64_t pts, uint64_t duration, bool key) {
     auto &s = *state;
     std::lock_guard<std::mutex> lock(s.lock);
     if (s.failure) return 0;
     constexpr size_t budget = 32u * 1024u * 1024u;
-    if (!data || !size || size > budget - s.queued || s.expected.size() >= 512) {
+    const size_t size = bytes ? bytes->size() : 0;
+    if (!size || size > budget - s.queued || s.expected.size() >= 512) {
       s.fail("whole-AU queue limit exceeded or empty Feed AU");
       return 0;
     }
     try {
-      s.expected.push_back(Unit{s.next_id, pts, duration, key, std::vector<uint8_t>(data, data + size)});
+      s.expected.push_back(Unit{s.next_id, pts, duration, key, bytes});
     } catch (const std::bad_alloc &) {
       s.fail("whole-AU queue allocation failed");
       return 0;
@@ -242,8 +277,16 @@ public:
       s.fail("Starfish refused an AU already seen at the decoder");
       return;
     }
-    s.queued -= s.expected.back().bytes.size();
+    s.queued -= s.expected.back().bytes->size();
     s.expected.pop_back();
+  }
+
+  Metrics take_metrics() const {
+    std::lock_guard<std::mutex> lock(state->lock);
+    auto metrics = state->metrics;
+    metrics.queued = state->queued;
+    state->metrics = Metrics{};
+    return metrics;
   }
 
   const char *error() const {
