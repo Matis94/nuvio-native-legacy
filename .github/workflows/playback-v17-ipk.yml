@@ -134,6 +134,7 @@ jobs:
       - name: Verify the FEL parser relay with GStreamer
         timeout-minutes: 5
         run: |
+          SANITIZE=1 bash tests/hevc_annexb.sh
           if ! pkg-config --exists gstreamer-1.0; then
             sudo apt-get -q update
             sudo apt-get -q install -y --no-install-recommends libgstreamer1.0-dev

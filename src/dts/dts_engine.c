@@ -3445,12 +3445,12 @@ static int encode_fifo(DtsEngine *e,int final) {
 static int hevc_annexb_packet(DtsEngine *e) {
   AVPacket *p=e->in; size_t size=0; int mode=0;
   const int prepend_config = !e->info.dovi_shvc;
-  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,NULL,0,&size,&mode)<0)
+  if(nv_hevc_annexb_packet_config(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,NULL,0,&size,&mode)<0)
     return AVERROR_INVALIDDATA;
   if(size>(size_t)(INT_MAX-AV_INPUT_BUFFER_PADDING_SIZE)) return AVERROR_INVALIDDATA;
   AVBufferRef *b=av_buffer_alloc(size+AV_INPUT_BUFFER_PADDING_SIZE);
   if(!b) return AVERROR(ENOMEM);
-  if(nv_hevc_annexb_packet(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,b->data,size,&size,NULL)<0) {
+  if(nv_hevc_annexb_packet_config(&e->hevc_annexb,p->data,p->size>0?(size_t)p->size:0,prepend_config,b->data,size,&size,NULL)<0) {
     av_buffer_unref(&b); return AVERROR_INVALIDDATA;
   }
   memset(b->data+size,0,AV_INPUT_BUFFER_PADDING_SIZE);

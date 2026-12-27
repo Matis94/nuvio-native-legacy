@@ -52,6 +52,15 @@ int main(void) {
     lp(&in,4,39,1,8);lp(&in,4,19,2,40);
     ab(&w,39,1,8);sets(&w);ab(&w,19,2,40);
     expect(&h,&in,&w,NV_HEVC_ANNEXB_CONTAINER); }
+  /* FEL seeds the container sets once, then preserves in-band sets. */
+  { Buf in={{0},0},w={{0},0};
+    uint8_t out[4096]; size_t size=0; int mode=-1;
+    lp(&in,4,35,5,3);lp(&in,4,34,6,12);lp(&in,4,19,8,50);lp(&in,4,63,9,20);
+    ab(&w,35,5,3);ab(&w,34,6,12);ab(&w,19,8,50);ab(&w,63,9,20);
+    assert(nv_hevc_annexb_packet_config(&h,in.b,in.n,0,NULL,0,&size,&mode)==0);
+    assert(size==w.n && mode==NV_HEVC_ANNEXB_NO_IRAP);
+    assert(nv_hevc_annexb_packet_config(&h,in.b,in.n,0,out,sizeof out,&size,NULL)==0);
+    assert(!memcmp(out,w.b,size)); }
   /* Two IRAP slices: sets only before the first. */
   { Buf in={{0},0},w={{0},0};
     lp(&in,4,20,3,30);lp(&in,4,20,4,30);
