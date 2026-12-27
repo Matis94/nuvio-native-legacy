@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define DTS_EVENTS 32
@@ -25,6 +26,9 @@
 /* Keep enough media queued to cover multi-second HTTP range reads on TVs.
  * Compressed byte limits in the native pipeline remain the hard memory cap. */
 #define DTS_FEED_AHEAD_SECONDS 6.0
+/* Use the SHVC budget from Load onward, including while its clock is starting. */
+#define DTS_SHVC_FEED_AHEAD_SECONDS 2.5
+#define DTS_SHVC_PROBE_WAIT_SECONDS 1.25
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
 #define DTS_DV_SEEK_SECONDS 4.0
@@ -54,6 +58,7 @@ struct DtsPlayback {
   int64_t picture_last_pts;
   size_t picture_last_size;
 #endif
+  int fel_enabled;
   int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   int feed_dv; /* HDR10 base of a Dolby Vision MP4: the native load leaves the DV route, the audio keeps its passthrough policy. */
   int plain_mp4;
@@ -74,6 +79,7 @@ struct DtsPlayback {
   int event_read, event_write, event_count;
   int stop, pause, pause_dirty, seek_dirty, audio_dirty, volume, volume_dirty;
   int audio_stream, major, native_audio_error, load_complete, suppress_events, clock_seen;
+  unsigned shvc_clock_reverse;
   DtsTrack selected;
   int source_ordinal, source_count, selected_known;
   /* External audio (test): the session plays the audio of another file.
@@ -168,6 +174,19 @@ static void nativeEvent(void *user, const char *json) {
           if(!p->clock_seen) p->clock_anchor=seconds;
           else if(seconds>p->clock_anchor+0.02) { p->clock_advances++;p->clock_anchor=seconds; }
         }
+        if (p->status.info.dovi_shvc) {
+          const double seconds = time / 1000.0;
+          /* A SHVC seek uses a new native Load. A backwards callback from
+           * the current decoder (e.g. at Pause/Play) cannot be a new segment. */
+          if (p->clock_seen && seconds < p->presented) {
+            if (++p->shvc_clock_reverse <= 3) {
+              printf("[fel-shvc] dropped backward clock %.3f; keeping %.3f\n",seconds,p->presented);
+              fflush(stdout);
+            }
+            pthread_mutex_unlock(&p->lock);
+            return;
+          }
+        }
         p->presented = time / 1000.0;
         p->clock_seen = 1;
       }
@@ -228,9 +247,12 @@ static int trackMatches(DtsPlayback *p, const DtsTrack *t) {
   // FFmpeg calls every DTS profile "dts"; keep DTS-HD/DTS:X in that family.
   if (!strncmp(selected_codec, "DTS", 3)) selected_codec = "DTS";
   if (!strncmp(track_codec, "DTS", 3)) track_codec = "DTS";
+  // The MKV header reader reports "und" where FFmpeg may omit the tag.
+  int same_language = !p->selected.language[0] || ling_casa(t->language, p->selected.language) ||
+                      (p->fel_enabled && !t->language[0] && !strcasecmp(p->selected.language, "und"));
   return t->kind == DTS_AUDIO && codecFeeds(p, t->codec) &&
       (!p->selected.codec[0] || (selected_codec[0] && !strcmp(selected_codec, track_codec))) &&
-      (!p->selected.language[0] || ling_casa(t->language, p->selected.language)) &&
+      same_language &&
       (!p->selected.channels || t->channels == p->selected.channels);
 }
 static double clockSeconds(clockid_t clock);
@@ -240,6 +262,7 @@ static void retirePipeline(DtsPlayback *p, double target) {
   p->event_count = p->event_read = p->event_write = 0;
   p->load_complete = 0; p->native_audio_error = 0; p->volume_dirty = 1;
   p->presented = p->preroll_target = target; p->clock_seen = 0; p->clock_guard = 0;
+  p->shvc_clock_reverse = 0;
   p->suppress_events = 0;
   pthread_mutex_unlock(&p->lock);
 }
@@ -383,7 +406,8 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
              reused?"source-seeked":"source-opened",(opened - began) * 1000);
     nativeEvent(p, event);
   }
-  if(p->dv && (!info || (info->dovi_profile!=5 && info->dovi_profile!=8))) {
+  int supported_dv = info && (info->dovi_profile == 5 || info->dovi_profile == 8);
+  if (p->dv && !supported_dv) {
     fail(p,"Dolby Vision configuration absent or unsupported");return 0;
   }
   if (hold) {
@@ -530,10 +554,12 @@ typedef struct {
 } DtsRate;
 typedef struct {
   double position, changed_at, full_since;
+  double shvc_paced_since, shvc_probe_from;
   int advanced;
 } DtsStall;
 static void resetStall(DtsStall *stall, double position) {
-  *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC), .full_since = -1};
+  *stall = (DtsStall){.position = position, .changed_at = clockSeconds(CLOCK_MONOTONIC),
+    .full_since = -1, .shvc_paced_since = -1, .shvc_probe_from = -1};
 }
 static int stalled(const DtsStall *s, double now, double limit) {
   return s->advanced && s->full_since >= 0 && now >= 0 &&
@@ -784,12 +810,31 @@ static void *run(void *user) {
 #endif
     if (clock_seen && presented > stall.position + 0.001) {
       stall.advanced = 1; stall.position = presented; stall.changed_at = wall;
+      stall.shvc_paced_since = -1;
+      /* A few late callbacks do not establish that the SHVC queue is
+       * draining again. Stay at the recovery budget until the clock has
+       * consumed the extra lead we allowed. */
+      if (stall.shvc_probe_from >= 0 &&
+          presented - stall.shvc_probe_from >= DTS_FEED_AHEAD_SECONDS - DTS_SHVC_FEED_AHEAD_SECONDS) {
+        stall.shvc_probe_from = -1;
+        char event[192];
+        snprintf(event,sizeof event,
+          "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue recovered at %.3f | normal limit %.2fs\"}}",
+          presented,DTS_SHVC_FEED_AHEAD_SECONDS);
+        nativeEvent(p,event);
+      }
       native_unhealthy = 0;
       recovery_waiting = 0;
     }
     if (!dv_audio_hold && !network_hold && (recovery_waiting || (complete && clock_seen)) && stalled(&stall, wall, DTS_STALL_SEEK_SECONDS)) native_unhealthy = 1;
     if (pause || dv_audio_hold || network_hold || (!recovery_waiting && (!complete || !clock_seen || seek_preroll)) || eof) stall.full_since = -1;
-    reportRate(p, &rate, presented, fed_audio, fed_video, clock_seen, pause || network_hold, complete, seek_preroll);
+    const int shvc = dts_engine_info(p->engine)->dovi_shvc;
+    if (pause || dv_audio_hold || network_hold) stall.shvc_paced_since = -1;
+    const double feed_ahead = shvc && stall.shvc_probe_from < 0 ?
+      DTS_SHVC_FEED_AHEAD_SECONDS : DTS_FEED_AHEAD_SECONDS;
+    reportRate(p, &rate, presented, fed_audio, fed_video, clock_seen,
+               pause || network_hold, complete, seek_preroll, shvc ? feed_ahead : 0,
+               clock_seen ? wall-stall.changed_at : 0);
     /* The other version stopped answering after its reconnections: said once
      * per version; the app goes back to this file's own audio (video.c). */
     if (p->external && !p->ext_swap_now && !p->ext_failed_said && dts_engine_external_failed(p->engine)) {
@@ -889,7 +934,7 @@ static void *run(void *user) {
     int audio_prepared=0;
     /* Another version (or a track of it) still takes the full Load path: the
      * swap without reloading the picture (14/11) was taken back by the owner. */
-    if((seek || audio) && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
+    if((seek || audio) && !shvc && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
        complete && (clock_seen || pause) && !eof) {
       int selected=audio?new_stream:stream;
       int moved=reposition(p,selected,audio?0:core,target,&frame);
@@ -932,6 +977,13 @@ static void *run(void *user) {
                        !dv_audio_hold && !network_hold && (fast_failed || (!fast_pending && (recovery_waiting || (complete && clock_seen)) &&
                        stalled(&stall, wall, DTS_STALL_SECONDS)));
     if (stall_reload || seek_reload) {
+      if (shvc) {
+        printf("[fel-shvc] %s clock=%.3f clockAge=%.3fs aheadA=%.3fs aheadV=%.3fs maxAhead=%.1fs pendingKind=%d pendingReference=%d\n",
+               stall_reload ? "stall-reload" : "seek-reload",presented,wall-stall.changed_at,
+               fed_audio-presented,fed_video-presented,feed_ahead,have_frame ? frame.kind : 0,
+               have_frame && frame.kind==DTS_VIDEO && !!(frame.flags & DTS_FRAME_SHVC_REFERENCE));
+        fflush(stdout);
+      }
       if (stall_reload && stall_retries >= DTS_STALL_RETRIES) {
         char event[256];
         snprintf(event, sizeof event,
@@ -954,7 +1006,7 @@ static void *run(void *user) {
        * recovery keeps a full source reopen. A failed native flush, however,
        * invalidates only the renderer: retain the validated demux and cache.
        * prepareMode still reopens if engine_seek itself fails. */
-      if (!prepareMode(p, stream, core, target,fast_failed || (seek_reload && !stall_seek))) break;
+      if (!prepareMode(p, stream, core, target,shvc || fast_failed || (seek_reload && !stall_seek))) break;
       fast_pending=0;dv_audio_hold=0;
       char event[256];
       snprintf(event, sizeof event,
@@ -1189,8 +1241,24 @@ static void *run(void *user) {
        * until BOTH streams have lead. Stopping on one audio packet alone could
        * hide later video packets and stall the native video presentation clock.
        * Native byte backpressure remains the fallback for extreme skew. */
-      if (complete && fed_audio - presented > DTS_FEED_AHEAD_SECONDS + 0.000001 &&
-          fed_video - presented > DTS_FEED_AHEAD_SECONDS + 0.000001) {
+      const double pace_from = shvc ? fmax(presented,preroll) : presented;
+      if (complete && fed_audio - pace_from > feed_ahead + 0.000001 &&
+          fed_video - pace_from > feed_ahead + 0.000001) {
+        /* Probe only when our time limit is the blocker. The ordinary A/V
+         * ceiling and the native byte limits still bound recovery. */
+        if (shvc && stall.shvc_probe_from < 0 && !pause && !dv_audio_hold && !network_hold) {
+          if (stall.shvc_paced_since < 0) stall.shvc_paced_since = wall;
+          if (wall - stall.shvc_paced_since >= DTS_SHVC_PROBE_WAIT_SECONDS) {
+            stall.shvc_probe_from = pace_from;
+            char event[280];
+            snprintf(event,sizeof event,
+              "{\"dtsStage\":{\"name\":\"fel-queue\",\"detail\":\"SHVC queue probe %.2fs -> %.2fs | %s %.3f | A %.2fs V %.2fs\"}}",
+              feed_ahead,DTS_FEED_AHEAD_SECONDS,clock_seen?"clock":"target",pace_from,
+              fed_audio-pace_from,fed_video-pace_from);
+            nativeEvent(p,event);
+            continue;
+          }
+        }
         if (!pause && (clock_seen || recovery_waiting) && stall.full_since < 0) stall.full_since = clockSeconds(CLOCK_MONOTONIC);
         rate.paced++; rest(p); continue;
       }
@@ -1215,19 +1283,24 @@ static void *run(void *user) {
         refill_full_since=-1;
 #endif
         stall.full_since = -1;
-        position = frame.pts_ns / 1e9;
+        const int reference = shvc && frame.kind == DTS_VIDEO && (frame.flags & DTS_FRAME_SHVC_REFERENCE);
+        if (!reference) position = frame.pts_ns / 1e9;
         /* A paused seek still needs the keyframe preroll and both streams at
          * its target; Load completion alone does not establish video preroll
          * for this decoder state. Resume can arrive during this feed. */
-        if (seek_preroll && position >= preroll) {
+        if (seek_preroll && !reference && position >= preroll) {
           if (frame.kind == DTS_AUDIO) seek_audio = 1;
           else if (frame.kind == DTS_VIDEO) seek_video = 1;
           if (seek_audio && seek_video) seek_preroll = 0;
         }
         if (frame.kind == DTS_AUDIO) { rate.audio++; if (position > fed_audio) fed_audio = position; }
-        else { rate.video++; if (position > fed_video) fed_video = position; }
+        else {
+          rate.video++;
+          if (!reference && position > fed_video) fed_video = position;
+        }
         have_frame = 0;
       } else {
+        stall.shvc_paced_since = -1;
 #ifdef NV_DTS_WEBOS_RECOVERY
         if((network_hold || dv_audio_hold) && !seek_preroll && complete && refill_full_since<0)
           refill_full_since=feed_ended;
@@ -1378,6 +1451,10 @@ void dts_playback_next_resume_pct(double pct) {
 void dts_playback_next_seamless(int enabled) { seamlessNext=!!enabled; }
 void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mode : 0; }
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
+#ifdef NV_DV_FEL
+static int felNext;
+void dts_playback_next_fel(int enabled) { felNext = !!enabled; }
+#endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
 static int plainMp4Next;
@@ -1391,6 +1468,10 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   int dv_audio=dvAudioNext;dvAudioNext=0;
   int plain_mp4=plainMp4Next;plainMp4Next=0;
   int mp4_test=mp4Next;mp4Next=0;
+#ifdef NV_DV_FEL
+  const int fel_enabled = felNext;
+  felNext = 0;
+#endif
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset=extOffsetNext, ext_only=extOnlyNext, ext_track=extTrackNext, ext_speed=extSpeedNext;
   int ext_follow=extFollowNext, ext_auto=extAutoNext;
@@ -1429,6 +1510,10 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   }
   p->allow_p7 = p7Next; p7Next = 0;
   dts_engine_allow_p7(p->engine, p->allow_p7);
+#ifdef NV_DV_FEL
+  p->fel_enabled = p->dv && fel_enabled;
+  dts_engine_enable_fel(p->engine, p->fel_enabled);
+#endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_engine_p7_mapping(p->engine,p->dv && p->allow_p7 && p7_mapping);
 #endif

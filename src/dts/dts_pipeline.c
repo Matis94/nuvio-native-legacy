@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include <pthread.h>
-struct DtsPipeline { void *library, *native; const DtsAdapter *api; };
+struct DtsPipeline { void *library, *native; const DtsAdapter *api; const char *error; };
 static void *open_adapter(int major, const DtsAdapter **api) {
   char path[PATH_MAX], executable[PATH_MAX];
   const char *override = getenv("NUVIO_DTS_ADAPTER_DIR");
@@ -108,14 +108,29 @@ void dts_pipeline_destroy(DtsPipeline *p) {
   if (!p) return;
   p->api->destroy(p->native); dlclose(p->library); free(p);
 }
-int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) { return p && m ? p->api->load(p->native,m,t) : 0; }
+int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) {
+  if (!p || !m) return 0;
+  p->error = NULL;
+  if (m->dovi_shvc) {
+    int (*enable_shvc)(void *);
+    *(void **)(&enable_shvc) = dlsym(p->library, "nuvio_dts_adapter_enable_shvc");
+    if (!enable_shvc || !enable_shvc(p->native)) {
+      p->error = "Native adapter cannot configure SHVC/FEL";
+      return 0;
+    }
+  }
+  return p->api->load(p->native,m,t);
+}
 int dts_pipeline_feed(DtsPipeline *p, const DtsFrame *f) { return p && f ? p->api->feed(p->native,f) : -1; }
 int dts_pipeline_play(DtsPipeline *p) { return p ? p->api->play(p->native) : 0; }
 int dts_pipeline_pause(DtsPipeline *p) { return p ? p->api->pause(p->native) : 0; }
 int dts_pipeline_flush(DtsPipeline *p, double t) { return p ? p->api->flush(p->native,t) : 0; }
 int dts_pipeline_eos(DtsPipeline *p) { return p ? p->api->eos(p->native) : 0; }
 const char *dts_pipeline_media_id(DtsPipeline *p) { return p ? p->api->media_id(p->native) : ""; }
-const char *dts_pipeline_error(DtsPipeline *p) { return p ? p->api->error(p->native) : "native DTS adapter unavailable or ABI mismatch"; }
+const char *dts_pipeline_error(DtsPipeline *p) {
+  if (!p) return "native DTS adapter unavailable or ABI mismatch";
+  return p->error ? p->error : p->api->error(p->native);
+}
 
 int dts_pipeline_volume(DtsPipeline *p, int pct) {
   return p && p->api->volume ? p->api->volume(p->native, pct) : 0;

@@ -1,7 +1,7 @@
-name: Build webOS 2.0.9.3
+name: Build webOS 2.0.9.5
 on:
   push:
-    branches: [Nuvio_webOS_2.0.9.3]
+    branches: [Nuvio_webOS_2.0.9.5]
   workflow_dispatch:
     inputs:
       full_regression:
@@ -30,13 +30,13 @@ jobs:
       NUVIO_RUST_MKVCORE: '1'
       NUVIO_REQUIRE_ALL: '1'
       NUVIO_WEBOS_HLS: '1'
-      # Build name: "Nuvio Legacy 2.0.9.3 (<label>)" and the .ipk file name.
+      # Build name: "Nuvio Legacy 2.0.9.5 (<label>)" and the .ipk file name.
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
-      NUVIO_VERSION: 2.0.9.3
-      NUVIO_BUILD_LABEL: "stable build9"
-      NUVIO_BUILD_SLUG: stable-build9
-      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST
+      NUVIO_VERSION: 2.0.9.5
+      NUVIO_BUILD_LABEL: "stable build1"
+      NUVIO_BUILD_SLUG: stable-build1
+      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -131,6 +131,18 @@ jobs:
           bash tests/episodiosdup.sh
       - name: Check Trailerio native playback lifecycle
         run: bash tests/trailerio.sh --native
+      - name: Verify the FEL parser relay with GStreamer
+        timeout-minutes: 5
+        run: |
+          if ! pkg-config --exists gstreamer-1.0; then
+            sudo apt-get -q update
+            sudo apt-get -q install -y --no-install-recommends libgstreamer1.0-dev
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          g++ -std=c++11 -pthread -Isrc/dts/adapter tests/fel_parser_relay.cpp \
+            $(pkg-config --cflags --libs gstreamer-1.0) -ldl -o "$tmp/fel_relay"
+          "$tmp/fel_relay"
       - name: Experimental HEVC SEI compatibility regressions
         if: steps.tests.outputs.full == 'true'
         timeout-minutes: 3
@@ -426,8 +438,9 @@ jobs:
           # webOS requires a three-component technical version. Keep 2.0.9
           # and expose the custom release revision in the install label.
           label = os.environ["NUVIO_BUILD_LABEL"]
-          data["title"] = f"Nuvio Legacy 2.0.9.3 ({label})"
-          data["appDescription"] = f"Nuvio webOS 2.0.9.3 ({label})"
+          version = os.environ["NUVIO_VERSION"]
+          data["title"] = f"Nuvio Legacy {version} ({label})"
+          data["appDescription"] = f"Nuvio webOS {version} ({label})"
           p.write_text(json.dumps(data, indent=2)+"\n")
           PY
           python3 - <<'PY'
@@ -440,7 +453,7 @@ jobs:
           PY
           bash tools/arm.sh --ipk --build
           git checkout -- tools/arm.sh
-          mv output/space.nuvio.native.legacy_2.0.9_arm.ipk "output/space.nuvio.native.legacy_2.0.9.3_arm-$NUVIO_BUILD_SLUG.ipk"
+          mv output/space.nuvio.native.legacy_2.0.9_arm.ipk "output/space.nuvio.native.legacy_${NUVIO_VERSION}_arm-$NUVIO_BUILD_SLUG.ipk"
       - name: Check ARM dynamic dependencies
         run: |
           readelf -h nuvio-proto.arm | grep 'Machine:.*ARM'
@@ -456,7 +469,7 @@ jobs:
       - name: Upload IPK
         uses: actions/upload-artifact@v4
         with:
-          name: nuvio-webos-2.0.9.3-${{ env.NUVIO_BUILD_SLUG }}-arm-ipk
+          name: nuvio-webos-${{ env.NUVIO_VERSION }}-${{ env.NUVIO_BUILD_SLUG }}-arm-ipk
           path: output/*.ipk
           if-no-files-found: error
           retention-days: 14

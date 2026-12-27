@@ -10,6 +10,7 @@
 #define DTS_TRACK_MAX 192
 #define DTS_TRACK_AUDIO_RESERVE 16
 enum { DTS_VIDEO = 1, DTS_AUDIO = 2, DTS_SUBTITLE = 3 };
+enum { DTS_FRAME_SHVC_REFERENCE = 1, DTS_FRAME_SHVC_KEY = 2 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;
   char codec[24], language[16], title[64];
@@ -24,11 +25,13 @@ typedef struct {
   int audio_stream, video_stream;
   DtsTrack tracks[DTS_TRACK_MAX];
   int n_tracks;
+  int dovi_shvc; /* P8.1 RPU with two-layer SHVC via the parser relay. */
 } DtsMediaInfo;
 typedef struct {
   int kind, stream_index;
   const unsigned char *data;
   size_t size;
   int64_t pts_ns, dts_ns, duration_ns;
+  unsigned flags; /* SHVC video: display role and converter key status. */
 } DtsFrame;
 #endif

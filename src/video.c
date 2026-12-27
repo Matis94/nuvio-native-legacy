@@ -152,6 +152,10 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 // dvMkv*: what the header says, written by the probe thread and read here;
 // plain ints, the same tolerance faixaLeg already has.
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
+
+static int dvFelSelecionado(void) {
+  return ajustes_dv_fel() && dvSondado && dvMkvPerfil == 7 && dvMkvEl && dvMkvBl && dvMkvRpu;
+}
 /* DTS tracks in this file's header (lerMkv), and when the DV screen began
  * waiting for their conversion (dvTelaEsperaDts). */
 static volatile int mkvDtsFaixas;
@@ -2689,7 +2693,7 @@ static void audioMkvPedidoBombear(void) {
   if(row<0)return;
   audioAtual=row;dvAudioMkvOrd=faixaAudio[row].ordinalMkv;
   dtsModoDv=!semDVForcado && nv_dv7_profile(dvMkvPerfil,dvMkvEl,dvMkvBl,dvMkvRpu) &&
-            nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7());
+            nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado());
   if(dtsModoDv)dvHabilitado=1;
   printf("[audio-mkv] start DTS track=%d ordinal=%d dvProfile=%d dv=%d\n",pedido,dvAudioMkvOrd,dvMkvPerfil,dtsModoDv);fflush(stdout);
   iniciarDts(-1);
@@ -4624,7 +4628,7 @@ static int dvLiberadoNestaTv(void) {
 #ifdef NV_DTS_DEBUG
   forcado = access("/tmp/nuvio-dv-forcar", F_OK) == 0;
 #endif
-  if (!dts_playback_enabled() || (!ajustes_dv_mkv() && !ajustes_dv7() && !forcado)) return 0;
+  if (!dts_playback_enabled() || (!ajustes_dv_mkv() && !ajustes_dv7() && !ajustes_dv_fel() && !forcado)) return 0;
   if (!dvVersaoLiberada(webosMaior())) {
     printf("[dv] Dolby Vision in MKV unavailable on webOS %d\n", webosMaior()); fflush(stdout);
     return 0;
@@ -4666,7 +4670,7 @@ static int dvPronto(void) {
     if (mkvPendente && !fioMkvVivo) video_sondar_mkv_agora();
     return 0;
   }
-  if (dvMkvPerfil && !nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7())) {
+  if (dvMkvPerfil && !nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado())) {
     dvNao=VIDEO_DV_NAO_NATIVE;dvHabilitado=0;return 0;
   }
   if (!nv_dv7_profile(dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu)) {
@@ -4711,7 +4715,7 @@ static int dvPronto(void) {
 #ifdef NV_WEBOS_HLS_TEST
   // HLS can decode and convert TrueHD and other audio the packet path rejects.
   // Only where iniciarDts will actually take the HLS route.
-  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado) return 1;
+  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado && !dvFelSelecionado()) return 1;
 #endif
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
@@ -4949,7 +4953,7 @@ static int iniciarDts(int stream) {
   int nativeDv=(dvMkvPerfil==5 || dvMkvPerfil==8) && video_tem_dolby_vision();
   if(!dtsModoDv && !semDVForcado && dvSondado &&
      ((nv_dv7_profile(dvMkvPerfil,dvMkvEl,dvMkvBl,dvMkvRpu) &&
-       nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7())) || nativeDv)) {
+       nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado())) || nativeDv)) {
     dtsModoDv=1;dvHabilitado=1;dvNao=0;
     printf("[audio-mkv] DTS fallback keeps DV routing profile=%d native=%d\n",dvMkvPerfil,nativeDv);fflush(stdout);
   }
@@ -4981,7 +4985,7 @@ static int iniciarDts(int stream) {
     ordinal = mkvAudio; count = dvAudios; trocada = 1;
   }
 #ifdef NV_WEBOS_HLS_TEST
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain) {
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelSelecionado()) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5050,6 +5054,9 @@ static int iniciarDts(int stream) {
   dts_playback_next_dv(dtsModoDv || mp4Hdr10Base);
 #else
   dts_playback_next_dv(dtsModoDv);
+#endif
+#ifdef NV_DV_FEL
+  dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && dvFelSelecionado());
 #endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_playback_next_p7_mapping(ajustes_dv7_mapping());

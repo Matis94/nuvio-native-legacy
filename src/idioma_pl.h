@@ -1850,6 +1850,8 @@
   T("Dolby Digital 5.1", "Dolby Digital 5.1"),
   T("Dolby Vision MP4 (experimental)", "Dolby Vision MP4 (eksperymentalne)"),
   T("Dolby Vision P7 mapping (experimental)", "Mapowanie Dolby Vision P7 (eksperymentalne)"),
+  T("Dolby Vision FEL (experimental)", "Dolby Vision FEL (eksperymentalne)"),
+  T("Play Dolby Vision Profile 7 FEL from compatible 4K MKV files. Reopen the video to apply.", "Odtwarza Dolby Vision Profile 7 FEL ze zgodnych plików MKV 4K. Otwórz film ponownie, aby zastosować."),
   T("Dolby Vision P7 para P8.1", "Dolby Vision P7 na P8.1"),
   T("Dolby Vision audio output", "Wyjście audio Dolby Vision"),
   T("Dolby Vision desligado: o app fechou 2 vezes com ele. Religue em Ajustes para tentar de novo.", "Dolby Vision wyłączony: aplikacja zamknęła się 2 razy, gdy był włączony. Włącz go ponownie w Ustawieniach, aby spróbować jeszcze raz."),

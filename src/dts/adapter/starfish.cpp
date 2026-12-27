@@ -14,6 +14,7 @@ extern "C" {
 #include <dlfcn.h>
 #include <atomic>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -22,6 +23,9 @@ extern "C" {
 #include <sstream>
 #include <string>
 #include <vector>
+#ifdef NV_DV_FEL
+#include "fel_decoder_probe.h"
+#endif
 using SF = StarfishMediaAPIs;
 using Callback = void (*)(int, int64_t, const char *, void *);
 struct Native {
@@ -102,10 +106,26 @@ struct Pipeline {
 #ifdef NV_HEVC_SEI_TEST
   bool hevc_sei=false, sei_logged=false, sei_removed=false, sei_invalid=false, sei_dropped=false;
 #endif
+#ifdef NV_DV_FEL
+  std::atomic<bool> fel_frame_reported{false};
+  std::atomic<bool> fel_frame_unconfigured{false};
+  uint64_t shvc_display_aus = 0;
+  FelDecoderProbe fel_probe;
+  bool fel_probe_checked = false;
+  bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
+  bool shvc_relay_armed = false;
+  std::chrono::steady_clock::time_point shvc_relay_deadline;
+  bool shvc_wait_logged = false, shvc_preroll_full = false;
+  FelAuBridge::Packet whole_pending;
+
+#endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
     if (sf) { if (loaded) n.unload(sf); n.dtor(sf); ::operator delete(sf); }
+#ifdef NV_DV_FEL
+    fel_probe.stop();
+#endif
     /* Pending pointer storage survives all native teardown calls. */
   }
 };
@@ -128,6 +148,47 @@ static void stage(Pipeline *p, const char *name, const char *detail = "") {
     ",\"detail\":" + quote(detail) + "}}";
   p->event(p->user,j.c_str());
 }
+#ifdef NV_DV_FEL
+/* Observe only the selected FEL session's decoder startup. */
+static void fel_probe_progress(Pipeline *p, bool finish = false) {
+  if (!p->fel_probe_active) return;
+  const bool first_frame = p->fel_frame_reported && !p->fel_probe_checked;
+  if (finish || first_frame) {
+    p->fel_probe_checked = true;
+    if (first_frame) {
+      if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
+        stage(p, "fel-probe", "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl");
+      } else {
+        stage(p, "fel-probe", "SHVC failed: decoder layers not confirmed at first frame");
+        p->error = "SHVC/FEL decoder layer configuration was not confirmed before the first frame";
+        p->poisoned = true;
+      }
+    }
+    if (finish || p->poisoned) {
+      p->fel_probe.stop();
+    } else {
+      p->fel_probe.stop_observing();  // Keep the pad probes alive for the selected session.
+    }
+    p->fel_probe_active = false;
+  }
+}
+
+static bool fel_whole_au_ok(Pipeline *p) {
+  if (!p->shvc_enabled) return true;
+  const auto *bridge = p->fel_probe.au_bridge();
+  const char *why = bridge ? bridge->error() : "whole-AU probe unavailable";
+  if (!why) why = p->fel_probe.relay_error();
+  if (!why) return true;
+  char detail[128];
+  std::snprintf(detail, sizeof detail, "SHVC/FEL C invalid | %s", why);
+  stage(p, "fel-trace", detail);
+  p->error = detail;
+  p->poisoned = true;
+  return false;
+}
+
+
+#endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->alive) return;
@@ -138,6 +199,14 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
   /* Seek is asynchronous. Old-segment frame clocks cannot acknowledge the
    * new position; wait for the native SEEKDONE before publishing them. */
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->seeking) return;
+#ifdef NV_DV_FEL
+  if (type == PF_EVENT_TYPE_FRAMEREADY && p->shvc_enabled && !p->fel_frame_reported) {
+    if (p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
+    if (!p->fel_frame_reported.exchange(true))
+      stage(p,"fel-state",p->fel_frame_unconfigured ?
+            "Starfish FrameReady before SHVC configuration" : "Starfish FrameReady");
+  }
+#endif
   if (type == PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && !p->seeking.exchange(false)) return;
   if (type != PF_EVENT_TYPE_STR_STATE_UPDATE__SEEKDONE && type != PF_EVENT_TYPE_STR_VIDEO_INFO && type != PF_EVENT_TYPE_FRAMEREADY && type != PF_EVENT_TYPE_INT_ERROR &&
       type != PF_EVENT_TYPE_STR_ERROR && type != PF_EVENT_TYPE_STR_STATE_UPDATE__LOADCOMPLETED &&
@@ -222,8 +291,19 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   auto *p = static_cast<Pipeline *>(ctx); const char *v = video_codec(m->video_codec);
   const bool ac3 = !strcmp(m->audio_codec,"ac3");
   const bool dv = m->dovi_profile != 0;
-  const bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
+  bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled) {
+    valid_dv = v && !strcmp(v, "H265") && m->dovi_profile == 8 &&
+      m->dovi_bl_compatibility_id == 1 && m->dovi_bl_present &&
+      m->dovi_el_present && m->dovi_rpu_present;
+    if (!valid_dv) {
+      p->error = "SHVC/FEL requires HEVC with P8.1 RPU and both picture layers";
+      return 0;
+    }
+  }
+#endif
   /* AC-3 (DTS converted to 5.1, or passed through on the Dolby Vision path)
    * and E-AC-3 (passed through). Names and the ac3PlusInfo block are the ones
    * libpf-1.0.so parses on webOS 4.10; on the LG C9 E-AC-3 5.1 was heard and
@@ -242,6 +322,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   }
 #ifdef NV_HEVC_SEI_TEST
   p->hevc_sei=!strcmp(m->video_codec,"hevc") || !strcmp(m->video_codec,"h265");
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled) p->hevc_sei = false;  /* Preserve the converter access units. */
+#endif
 #endif
   std::ostringstream j;
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
@@ -265,7 +348,6 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   /* Foreground notification is advisory: both reference players still Load
    * when it returns false. The visible application's state is already managed
    * by webOS; let Load report whether resources can actually be acquired. */
-  if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
       pass ? pass : "AAC",m->channels); stage(p,"native-load-requested",d); }
 #ifdef NV_DTS_PICTURE_DIAG
@@ -279,10 +361,32 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     stage(p,"native-video-config",detail);
   }
 #endif
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled) {
+    p->fel_probe.start();
+    const char *detail = p->fel_probe.watching();
+    if (!detail) {
+      p->error = std::string("SHVC/FEL C before Load: ") + p->fel_probe.error();
+      return 0;
+    }
+    p->fel_probe_active = true;
+    stage(p, "fel-probe", detail);
+  }
+#endif
+  if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   if (!p->n.load(p->sf,j.str().c_str(),callback,p)) {
+#ifdef NV_DV_FEL
+    if (p->shvc_enabled) stage(p,"fel-state","Starfish Load refused");
+    fel_probe_progress(p, true);
+#endif
     p->error = "Starfish Load refused"; return 0;
   }
   p->error.clear(); p->loaded = true;
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
+  fel_probe_progress(p);
+  if (p->poisoned || !fel_whole_au_ok(p)) return 0;
+#endif
   refresh_media(p);
   stage(p,"native-load-accepted");
   return 1;
@@ -296,7 +400,29 @@ static int play(void *ctx) {
    * Once started, pause/resume controls keep their normal immediate ordering. */
   if (!p->started && (!p->audio_fed || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
-  if (!p->n.play(p->sf)) { p->error = "Starfish Play refused"; return 0; }
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled && !p->started && !p->shvc_display_aus && !p->shvc_preroll_full) {
+    if (!p->shvc_wait_logged) {
+      stage(p,"fel-state","SHVC preroll: waiting for first display AU before Play");
+      p->shvc_wait_logged = true;
+    }
+    return 1;
+  }
+  if (p->shvc_enabled && !p->shvc_play_logged) {
+    p->shvc_play_logged = true;
+    stage(p,"fel-state",p->shvc_display_aus ?
+          "SHVC Play: first display AU queued" : "SHVC Play: draining full reference preroll");
+    if (p->fel_probe_active && !p->fel_probe.decoder_values_match("before-Play"))
+      stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
+  }
+#endif
+  if (!p->n.play(p->sf)) {
+#ifdef NV_DV_FEL
+    fel_probe_progress(p, true);
+#endif
+    p->error = "Starfish Play refused";
+    return 0;
+  }
   p->play_issued = true; p->pause_issued = false; p->started = true;
   char detail[48];snprintf(detail,sizeof detail,"count=%u",++p->play_count);
   stage(p,"native-play-accepted",detail);
@@ -308,15 +434,64 @@ static int feed(void *ctx,const DtsFrame *f) {
       (f->kind != DTS_VIDEO && f->kind != DTS_AUDIO) || f->pts_ns < 0) {
     p->error = "invalid packet or unavailable pipeline"; return -1;
   }
-  try { p->pending.assign(f->data,f->data+f->size); }
-  catch (...) { p->error = "packet copy allocation failed"; return -1; }
+#ifdef NV_DV_FEL
+  if (!p->video_fed || p->fel_frame_reported) fel_probe_progress(p);
+  if (p->poisoned || !fel_whole_au_ok(p)) return -1;
+#endif
+#ifdef NV_DV_FEL
+  auto *bridge = p->fel_probe.au_bridge();
+  const bool whole_video = bridge && f->kind == DTS_VIDEO;
+  if (whole_video && !p->shvc_relay_armed) {
+    if (const char *why = p->fel_probe.arm_parser()) {
+      if (!fel_whole_au_ok(p)) return -1;
+      const auto now = std::chrono::steady_clock::now();
+      if (p->shvc_relay_deadline.time_since_epoch().count() == 0) {
+        p->shvc_relay_deadline = now + std::chrono::milliseconds(1500);
+        stage(p, "fel-state", "SHVC/FEL C waiting for linked parser and DV bin");
+      }
+      if (now < p->shvc_relay_deadline) return 0;
+      p->error = std::string("SHVC/FEL C unavailable: ") + why;
+      p->poisoned = true;
+      stage(p, "fel-state", p->error.c_str());
+      return -1;
+    }
+    p->shvc_relay_armed = true;
+    stage(p, "fel-state", "SHVC/FEL C parser relay armed before video Feed");
+  }
+#endif
+  try {
+#ifdef NV_DV_FEL
+    if (whole_video) {
+      // BUFFERSTREAM can reject the same AU many times. Keep its immutable
+      // storage across BufferFull and verify it if a caller supplies a new AU.
+      auto &saved = p->whole_pending;
+      if (!saved || saved->size() != f->size || std::memcmp(saved->data(), f->data, f->size))
+        saved = std::make_shared<FelAuBridge::Payload>(f->data, f->data + f->size);
+    } else
+#endif
+    {
+      p->pending.assign(f->data, f->data + f->size);
+    }
+  } catch (const std::bad_alloc &) {
+    p->error = "packet copy allocation failed";
+    return -1;
+  }
+#ifdef NV_DV_FEL
+  const auto &packet = whole_video ? *p->whole_pending : p->pending;
+#else
+  const auto &packet = p->pending;
+#endif
 #ifdef NV_DTS_PICTURE_DIAG
   const bool inspect=f->kind==DTS_VIDEO && nv_video_picture_sample(p->picture_count+1) &&
     p->picture_logged!=p->picture_count+1;
-  const int copy_ok=inspect ? !memcmp(f->data,p->pending.data(),f->size) : -1;
+  const int copy_ok=inspect ? !memcmp(f->data,packet.data(),f->size) : -1;
 #endif
 #ifdef NV_HEVC_SEI_TEST
-  if(f->kind==DTS_VIDEO && p->hevc_sei) {
+  if(f->kind==DTS_VIDEO && p->hevc_sei
+#ifdef NV_DV_FEL
+     && !whole_video
+#endif
+  ) {
     NvHevcSeiReport report;size_t retained=p->pending.size();
     int changed=nv_hevc_sei_filter(p->pending.data(),p->pending.size(),&retained,&report);
     if(changed<0){p->poisoned=true;p->error="HEVC metadata filter validation failed";return -1;}
@@ -343,12 +518,23 @@ static int feed(void *ctx,const DtsFrame *f) {
 #endif
   char j[256];
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
-    p->pending.data(),p->pending.size(),static_cast<long long>(f->pts_ns),f->kind);
+    static_cast<const void *>(packet.data()), packet.size(), static_cast<long long>(f->pts_ns), f->kind);
+#ifdef NV_DV_FEL
+  uint64_t whole_id = 0;
+  if (whole_video) {
+    whole_id = bridge->enqueue(p->whole_pending, f->pts_ns,
+        f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX, f->flags & DTS_FRAME_SHVC_KEY);
+    if (!whole_id) {
+      fel_whole_au_ok(p);
+      return -1;
+    }
+  }
+#endif
   const std::string result = p->n.feed(p->sf,j);
 #ifdef NV_DTS_PICTURE_DIAG
   const bool accepted=result.find("Pending")==std::string::npos && result.find("Ok")!=std::string::npos;
   if(inspect) {
-    DtsFrame copy=*f;copy.data=p->pending.data();copy.size=p->pending.size();
+    DtsFrame copy=*f;copy.data=packet.data();copy.size=packet.size();
     nv_video_picture_log("native-copy",p->picture_epoch,p->picture_count+1,&copy,p->picture_codec.c_str(),accepted?1:0,copy_ok);
     p->picture_logged=p->picture_count+1;
   }
@@ -356,6 +542,12 @@ static int feed(void *ctx,const DtsFrame *f) {
 #endif
   if (result.find("Pending") == std::string::npos && result.find("BufferFull") != std::string::npos) {
     p->pending.clear();
+#ifdef NV_DV_FEL
+    if (whole_id) bridge->cancel(whole_id);
+    if (!fel_whole_au_ok(p)) return -1;
+    if (p->shvc_enabled && f->kind == DTS_VIDEO && !p->shvc_display_aus)
+      p->shvc_preroll_full = true;
+#endif
     ++p->refused_feeds;
     /* Keep diagnostics bounded: ordinary alternating Full/Ok replies must
      * not flood the application's event queue. Sustained refusal identifies
@@ -376,7 +568,14 @@ static int feed(void *ctx,const DtsFrame *f) {
     return 0;
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
+#ifdef NV_DV_FEL
+    if (p->shvc_enabled && f->kind == DTS_VIDEO && !(f->flags & DTS_FRAME_SHVC_REFERENCE))
+      ++p->shvc_display_aus;
+    if (!fel_whole_au_ok(p)) return -1;
+    if (whole_video) p->whole_pending.reset();
+#endif
     p->pending.clear();
+    if (p->poisoned) return -1;
     if (p->refused_feeds >= 500) {
       char detail[64];
       snprintf(detail,sizeof detail,"retries=%llu",static_cast<unsigned long long>(p->refused_feeds));
@@ -389,6 +588,12 @@ static int feed(void *ctx,const DtsFrame *f) {
     if (p->want_play && p->completed && !p->play_issued && !play(p)) return -1;
     return 1;
   }
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled)
+    stage(p,"fel-state",result.find("Pending") == std::string::npos ?
+          "Starfish Feed rejected" : "Starfish Feed Pending");
+  fel_probe_progress(p, true);
+#endif
   /* No published Pending completion/ownership contract: retain until native teardown. */
   p->poisoned = true; p->error = "unrecognized/asynchronous Feed result: " + result;
   return -1;
@@ -407,6 +612,13 @@ static int pause(void *ctx) {
 static int flush(void *ctx,double target) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned || !valid_target(target)) return 0;
+#ifdef NV_DV_FEL
+  if (p->shvc_enabled) {
+    p->error = "SHVC/FEL seek requires a new native decoder";
+    stage(p,"fel-state","SHVC seek: reloading decoder for fresh SHVC preroll");
+    return 0;
+  }
+#endif
   /* The ABI table retains its historic name "flush". A raw flush with
    * ptsToDecode does not reset the BUFFERSTREAM segment on the C5. Use the
    * public native Seek protocol instead: decimal MILLISECONDS, not JSON/ns.
@@ -439,6 +651,11 @@ static int flush(void *ctx,double target) {
 static int eos(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p->loaded || p->poisoned) return 0;
+#ifdef NV_DV_FEL
+  /* The decoder can expose its first frame on drain for a short clip. */
+  fel_probe_progress(p, !p->shvc_enabled);
+  if (p->poisoned || !fel_whole_au_ok(p)) return 0;
+#endif
   if (p->want_play && p->completed && !p->play_issued && !play(p)) return 0;
   if (!p->n.eos(p->sf)) { p->error = "Starfish pushEOS refused"; return 0; }
   return 1;
@@ -463,3 +680,11 @@ extern "C" const DtsAdapter *nuvio_dts_adapter_v2() {
   static const DtsAdapter api = {DTS_ADAPTER_ABI,sizeof(DtsAdapter),probe,create,destroy,load,feed,play,pause,flush,eos,media_id,error,volume};
   return &api;
 }
+#ifdef NV_DV_FEL
+extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (!p || p->loaded) return 0;
+  p->shvc_enabled = true;
+  return 1;
+}
+#endif
