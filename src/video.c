@@ -157,7 +157,7 @@ static VideoHudInfo felHudMedia;
 static double nativeHudFps;
 static int nativeHudDepth, nativeHudDvProfile;
 // Protected by audioMkvLock; the header belongs to the load that started the probe.
-static struct { unsigned session; int profile, compatibility; } nativeHudMkv;
+static struct { unsigned session; int profile, compatibility, hdr10_base; } nativeHudMkv;
 #endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 
@@ -2807,6 +2807,17 @@ static void audioMkvConvertido(void) {
   pthread_mutex_unlock(&audioMkvLock);
 }
 
+#ifdef NV_DV_FEL
+static int hud_mkv_hdr10_base(const MkvFaixa *track) {
+  if (track->dvPerfil) {
+    // P7 Blu-ray and P8.1 have an HDR10-compatible base. P5 does not.
+    return track->dvBl && ((track->dvPerfil == 7 && (track->dvCompat == 6 || track->dvCompat == 1)) ||
+                          (track->dvPerfil == 8 && track->dvCompat == 1));
+  }
+  return track->transferencia == 16 && (track->matriz == 9 || track->matriz == 10);
+}
+#endif
+
 static void *lerMkv(void *arg) {
   MkvFaixa fx[MKV_MAX_FAIXAS];
   MkvCap   caps[MKV_MAX_CAPS];
@@ -2910,6 +2921,7 @@ static void *lerMkv(void *arg) {
         nativeHudMkv.session = mkvFioSessao;
         nativeHudMkv.profile = fx[j].dvPerfil;
         nativeHudMkv.compatibility = fx[j].dvCompat;
+        nativeHudMkv.hdr10_base = hud_mkv_hdr10_base(&fx[j]);
         pthread_mutex_unlock(&audioMkvLock);
 #endif
         if (fx[j].dvPerfil)
@@ -5463,6 +5475,7 @@ static int hud_dv_codec_profile(const char *codec) {
 }
 
 void video_fel_hud(VideoHudInfo *out) {
+  int file_hdr10 = 0;
   if (dtsSessao) {
     *out = felHudMedia;
     snprintf(out->route, sizeof out->route, "BUFFERSTREAM");
@@ -5489,23 +5502,29 @@ void video_fel_hud(VideoHudInfo *out) {
 #endif
     if (!out->dv_profile && video_tem_dolby_vision()) {
       out->dv_profile = nativeHudDvProfile ? nativeHudDvProfile : hud_dv_codec_profile(vidCodec);
-      if (!out->dv_profile) {
-        pthread_mutex_lock(&audioMkvLock);
-        if (nativeHudMkv.session == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
-          out->dv_profile = nativeHudMkv.profile;
-          out->dv_compatibility = nativeHudMkv.compatibility;
-        }
-        pthread_mutex_unlock(&audioMkvLock);
+    }
+    pthread_mutex_lock(&audioMkvLock);
+    if (nativeHudMkv.session == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+      file_hdr10 = nativeHudMkv.hdr10_base;
+      if (!out->dv_profile && video_tem_dolby_vision()) {
+        out->dv_profile = nativeHudMkv.profile;
+        out->dv_compatibility = nativeHudMkv.compatibility;
       }
     }
+    pthread_mutex_unlock(&audioMkvLock);
   }
   if (viuVideo) {
     out->depth = nativeHudDepth;
     out->width = vidW;
     out->height = vidH;
   }
-  if (strcasecmp(vidHdr, "none"))
+  if (!strcasecmp(vidHdr, "HDR10"))
+    snprintf(out->hdr, sizeof out->hdr, "HDR10");
+  else if (vidHdr[0] && strcasecmp(vidHdr, "none"))
     snprintf(out->hdr, sizeof out->hdr, "%s", vidHdr);
+  else if (viuVideo && !semDVForcado && !out->dv_profile &&
+           (file_hdr10 || (vuiTrans == 16 && (vuiPrim == 9 || vuiMatriz == 9 || vuiMatriz == 10))))
+    snprintf(out->hdr, sizeof out->hdr, "HDR10");
   if (!bufferandoSeekPendente()) {
     double end = buffer_fim(&out->buffer_estimated);
     out->buffered = fmax(0, end - posSeg);

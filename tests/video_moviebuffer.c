@@ -74,6 +74,25 @@ static void check_buffer_hud(void) {
   eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\"}}", sessao);
   video_fel_hud(&hud);
   assert(hud.dv_profile == 5 && !strcmp(hud.hdr, "DolbyVision"));
+
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"none\",\"codec\":\"video/x-h265\"}}", sessao);
+  video_fel_hud(&hud);
+  assert(!hud.hdr[0]); // HEVC and a Dolby Vision P5 file alone do not prove HDR10.
+  nativeHudMkv.hdr10_base = hud_mkv_hdr10_base(&(MkvFaixa){.dvPerfil=7,.dvCompat=6,.dvBl=1});
+  video_fel_hud(&hud);
+  assert(!hud.dv_profile && !strcmp(hud.hdr, "HDR10"));
+  semDVForcado = 1;
+  video_fel_hud(&hud);
+  assert(!hud.hdr[0]);
+  semDVForcado = 0;
+  nativeHudMkv.session = sessao - 1;
+  video_fel_hud(&hud);
+  assert(!hud.hdr[0]);
+  nativeHudMkv.session = sessao;
+  nativeHudMkv.profile = 0;
+  nativeHudMkv.hdr10_base = hud_mkv_hdr10_base(&(MkvFaixa){.transferencia=16,.matriz=9});
+  video_fel_hud(&hud);
+  assert(!hud.dv_profile && !strcmp(hud.hdr, "HDR10"));
 }
 int main(void) {
   ligado=1;bus=(LSHandle *)(uintptr_t)1;lsCall=fake_buffer_load;
