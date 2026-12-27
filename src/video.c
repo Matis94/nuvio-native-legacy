@@ -153,6 +153,7 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 // plain ints, the same tolerance faixaLeg already has.
 #ifdef NV_DV_FEL
 static char felHud[VIDEO_FEL_HUD_ROWS][128];
+static VideoHudInfo felHudMedia;
 #endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 
@@ -3517,6 +3518,7 @@ static int tocarFonte(const char *url, int modoTrailer) {
          __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE));
 #ifdef NV_DV_FEL
   memset(felHud, 0, sizeof felHud);
+  memset(&felHudMedia, 0, sizeof felHudMedia);
 #endif
   dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; dtsModoDv = 0; dvAudioMkvOrd = dvAudioMkvAtual = -1; dvSegurar = 0;
   mkvDtsFaixas = 0; dvEsperaDtsDesde = 0;
@@ -5026,6 +5028,7 @@ static int iniciarDts(int stream) {
 #endif
 #ifdef NV_DV_FEL
   memset(felHud, 0, sizeof felHud);
+  memset(&felHudMedia, 0, sizeof felHudMedia);
 #endif
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
   memset(&dtsLegFaixa, 0, sizeof dtsLegFaixa);
@@ -5341,10 +5344,11 @@ void video_fel_trace_scene(void) {
   dts_playback_trace_scene(dtsSessao);
 }
 
-int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]) {
-  if (!felHud[0][0]) return 0;
-  memcpy(lines, felHud, sizeof felHud);
-  return VIDEO_FEL_HUD_ROWS;
+void video_fel_hud(VideoHudInfo *out) {
+  *out = felHudMedia;
+  memcpy(out->lines, felHud, sizeof felHud);
+  out->width = vidW;
+  out->height = vidH;
 }
 #endif
 
@@ -5535,6 +5539,13 @@ static void bombearDts(void) {
     if(initial && converterResumeUsed) {
       posSeg=posNativa=st.start_position;
     }
+#endif
+#ifdef NV_DV_FEL
+    felHudMedia.fps_num = st.info.fps_num;
+    felHudMedia.fps_den = st.info.fps_den;
+    felHudMedia.channels = st.info.channels;
+    felHudMedia.audio_hz = st.info.sample_rate;
+    snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s", st.info.audio_codec);
 #endif
     vidW = st.info.width; vidH = st.info.height;
     vidTaxa = st.info.fps_den ? st.info.fps_num / st.info.fps_den : 30;

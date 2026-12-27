@@ -138,7 +138,12 @@ void video_buffer_test_text(char *, size_t);
 #endif
 #ifdef NV_DV_FEL
 #define VIDEO_FEL_HUD_ROWS 9
-int video_fel_hud(char lines[VIDEO_FEL_HUD_ROWS][128]);
+typedef struct {
+  char lines[VIDEO_FEL_HUD_ROWS][128];
+  char audio[16];
+  int width, height, fps_num, fps_den, channels, audio_hz;
+} VideoHudInfo;
+void video_fel_hud(VideoHudInfo *out);
 void video_fel_trace_scene(void);
 #endif
 double video_buffer_fim(void); // ate onde o buffer cobre (s); 0 se desconhecido
