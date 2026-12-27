@@ -155,7 +155,9 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 static char felHud[VIDEO_FEL_HUD_ROWS][128];
 static VideoHudInfo felHudMedia;
 static double nativeHudFps;
-static int nativeHudDepth;
+static int nativeHudDepth, nativeHudDvProfile;
+// Protected by audioMkvLock; the header belongs to the load that started the probe.
+static struct { unsigned session; int profile, compatibility; } nativeHudMkv;
 #endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 
@@ -1654,6 +1656,13 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
 #ifdef NV_DV_FEL
     if (v > 0) nativeHudFps = v;
     v = numeroDe(p, "\"bitDepth\":"); if (v >= 8 && v <= 16) nativeHudDepth = (int)v;
+    const char *video_info = js_valor_raiz_em(p, NULL, "videoInfo");
+    if (video_info && *video_info == '{') {
+      const char *end = js_fim(video_info);
+      double profile = end ? js_num(video_info, end, "dolbyVisionProfile", 0) : 0;
+      if (profile >= 1 && profile <= 127 && profile == (int)profile)
+        nativeHudDvProfile = (int)profile;
+    }
 #endif
     v = numeroDe(p, "\"bitRate\":");    if (v > 0) vidBits = (long)v;
     { const char *q = strstr(p, "\"scanType\":\"");
@@ -2892,6 +2901,13 @@ static void *lerMkv(void *arg) {
         achouVideo = 1;
         dvMkvEl = fx[j].dvEl; dvMkvBl = fx[j].dvBl; dvMkvRpu = fx[j].dvRpu;
         dvMkvPerfil = fx[j].dvPerfil;
+#ifdef NV_DV_FEL
+        pthread_mutex_lock(&audioMkvLock);
+        nativeHudMkv.session = mkvFioSessao;
+        nativeHudMkv.profile = fx[j].dvPerfil;
+        nativeHudMkv.compatibility = fx[j].dvCompat;
+        pthread_mutex_unlock(&audioMkvLock);
+#endif
         if (fx[j].dvPerfil)
           printf("[dv] file: profile=%d level=%d rpu=%d el=%d bl=%d compat=%d\n", fx[j].dvPerfil,
                  fx[j].dvNivel, fx[j].dvRpu, fx[j].dvEl, fx[j].dvBl, fx[j].dvCompat);
@@ -4382,6 +4398,7 @@ static int tocarInternoRota(const char *url, int comDV, int hlsLoad) {
 #ifdef NV_DV_FEL
   nativeHudFps = 0;
   nativeHudDepth = 0;
+  nativeHudDvProfile = 0;
 #endif
   seiX0 = seiX1 = seiX2 = seiY0 = seiY1 = seiY2 = 0;
   seiBrancoX = seiBrancoY = seiMinLum = seiMaxLum = seiMaxCLL = seiMaxFALL = 0;
@@ -5426,6 +5443,18 @@ void video_fel_trace_scene(void) {
   dts_playback_trace_scene(dtsSessao);
 }
 
+static int hud_dv_codec_profile(const char *codec) {
+  const char *slash = strrchr(codec, '/');
+  const char *tag = slash ? slash + 1 : codec;
+  if (!strncasecmp(tag, "x-", 2)) tag += 2;
+  if (strlen(tag) < 8 || tag[4] != '.' || tag[7] != '.'
+      || (strncasecmp(tag, "dvhe", 4) && strncasecmp(tag, "dvh1", 4) &&
+          strncasecmp(tag, "dvav", 4) && strncasecmp(tag, "dva1", 4) &&
+          strncasecmp(tag, "dav1", 4))) return 0;
+  if (tag[5] < '0' || tag[5] > '9' || tag[6] < '0' || tag[6] > '9') return 0;
+  return 10 * (tag[5] - '0') + tag[6] - '0';
+}
+
 void video_fel_hud(VideoHudInfo *out) {
   if (dtsSessao) {
     *out = felHudMedia;
@@ -5451,6 +5480,18 @@ void video_fel_hud(VideoHudInfo *out) {
       }
     }
 #endif
+    if (!out->dv_profile && video_tem_dolby_vision()) {
+      out->dv_profile = nativeHudDvProfile ? nativeHudDvProfile : hud_dv_codec_profile(vidCodec);
+      if (!out->dv_profile) {
+        pthread_mutex_lock(&audioMkvLock);
+        if (nativeHudMkv.session == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+          out->dv_profile = nativeHudMkv.profile;
+          out->dv_compatibility = nativeHudMkv.compatibility;
+          out->dv_source_only = out->dv_profile > 0;
+        }
+        pthread_mutex_unlock(&audioMkvLock);
+      }
+    }
   }
   if (viuVideo) {
     out->depth = nativeHudDepth;

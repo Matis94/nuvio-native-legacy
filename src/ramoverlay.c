@@ -176,22 +176,32 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
     }
   }
 
-  double audio_ahead, video_ahead;
-  if (sscanf(info->lines[4], "SHVC queue A %lfs V %lfs", &audio_ahead, &video_ahead) == 2)
-    snprintf(hud->queued, sizeof hud->queued, "%.1f s audio · %.1f s video", audio_ahead, video_ahead);
-  else if (info->buffered > 0)
+  if (hud->fel) {
+    double audio_ahead, video_ahead;
+    if (sscanf(info->lines[4], "SHVC queue A %lfs V %lfs", &audio_ahead, &video_ahead) == 2) {
+      if (strstr(info->lines[4], " (preroll)"))
+        snprintf(hud->queued, sizeof hud->queued, "Waiting for playback clock");
+      else
+        snprintf(hud->queued, sizeof hud->queued, "%.1f s audio · %.1f s video",
+                 audio_ahead > 0 ? audio_ahead : 0.0, video_ahead > 0 ? video_ahead : 0.0);
+    }
+  } else if (info->buffered > 0) {
     snprintf(hud->queued, sizeof hud->queued, "%.1f s", info->buffered);
+  }
 
   if (!hud->fel) {
     int dolby = !strcasecmp(info->hdr, "DolbyVision") || !strcasecmp(info->hdr, "dolby_vision");
     if (info->dv_profile && (dolby || !info->hdr[0])) {
       const char *sub = info->dv_profile == 8 && info->dv_compatibility == 1 ? ".1" : "";
       hud->dolby = 1;
-      snprintf(hud->mode, sizeof hud->mode, "Profile %d%s%s",
-               info->dv_profile, sub, info->dv_el ? "" : " · Single layer");
+      const char *detail = "";
+      if (info->dv_source_only) detail = " · Source";
+      else if (!info->dv_el && (info->dv_compatibility == 1 || !strcmp(info->route, "BUFFERSTREAM")))
+        detail = " · Single layer";
+      snprintf(hud->mode, sizeof hud->mode, "Profile %d%s%s", info->dv_profile, sub, detail);
     } else if (dolby) {
       hud->dolby = 1;
-      snprintf(hud->mode, sizeof hud->mode, "Active");
+      snprintf(hud->mode, sizeof hud->mode, "Profile unknown");
     } else {
       snprintf(hud->mode, sizeof hud->mode, "%s", info->hdr);
     }
