@@ -140,8 +140,10 @@ void video_buffer_test_text(char *, size_t);
 #define VIDEO_FEL_HUD_ROWS 9
 typedef struct {
   char lines[VIDEO_FEL_HUD_ROWS][128];
-  char audio[16];
-  int width, height, fps_num, fps_den, channels, audio_hz;
+  char audio[24], codec[32], hdr[24], route[16];
+  double fps, buffered;
+  int width, height, depth, channels, audio_hz;
+  int fel_active, dv_profile, dv_compatibility, dv_el;
 } VideoHudInfo;
 void video_fel_hud(VideoHudInfo *out);
 void video_fel_trace_scene(void);

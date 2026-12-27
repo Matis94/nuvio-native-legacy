@@ -154,6 +154,8 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 #ifdef NV_DV_FEL
 static char felHud[VIDEO_FEL_HUD_ROWS][128];
 static VideoHudInfo felHudMedia;
+static double nativeHudFps;
+static int nativeHudDepth;
 #endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 
@@ -1649,6 +1651,10 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     if (expWin[0] && fonX < 0 && expSrcW > 0 && (vidW != expSrcW || vidH != expSrcH))
       expJanelaAplicar();
     v = numeroDe(p, "\"frameRate\":");  if (v > 0) vidTaxa = (int)v;
+#ifdef NV_DV_FEL
+    if (v > 0) nativeHudFps = v;
+    v = numeroDe(p, "\"bitDepth\":"); if (v >= 8 && v <= 16) nativeHudDepth = (int)v;
+#endif
     v = numeroDe(p, "\"bitRate\":");    if (v > 0) vidBits = (long)v;
     { const char *q = strstr(p, "\"scanType\":\"");
       if (q) { const char *f; q += 12; f = strchr(q, '"');
@@ -4373,6 +4379,10 @@ static int tocarInternoRota(const char *url, int comDV, int hlsLoad) {
   legUrlAtual[0] = 0; mkvPendente = 0;
   snprintf(vidHdr, sizeof vidHdr, "none");
   vidCodec[0] = 0;
+#ifdef NV_DV_FEL
+  nativeHudFps = 0;
+  nativeHudDepth = 0;
+#endif
   seiX0 = seiX1 = seiX2 = seiY0 = seiY1 = seiY2 = 0;
   seiBrancoX = seiBrancoY = seiMinLum = seiMaxLum = seiMaxCLL = seiMaxFALL = 0;
   vuiPrim = vuiTrans = vuiMatriz = 2;
@@ -5096,6 +5106,7 @@ static int iniciarDts(int stream) {
 #ifdef NV_DV_FEL
   memset(felHud, 0, sizeof felHud);
   memset(&felHudMedia, 0, sizeof felHudMedia);
+  nativeHudDepth = 0;
 #endif
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
   memset(&dtsLegFaixa, 0, sizeof dtsLegFaixa);
@@ -5416,10 +5427,39 @@ void video_fel_trace_scene(void) {
 }
 
 void video_fel_hud(VideoHudInfo *out) {
-  *out = felHudMedia;
-  memcpy(out->lines, felHud, sizeof felHud);
-  out->width = vidW;
-  out->height = vidH;
+  if (dtsSessao) {
+    *out = felHudMedia;
+    snprintf(out->route, sizeof out->route, "BUFFERSTREAM");
+    out->fel_active = felHud[0][0] != 0;
+    if (out->fel_active) memcpy(out->lines, felHud, sizeof felHud);
+  } else {
+    memset(out, 0, sizeof *out);
+    out->fps = nativeHudFps;
+    snprintf(out->route, sizeof out->route, "Native player");
+    snprintf(out->codec, sizeof out->codec, "%s", vidCodec);
+    const VideoFaixa *track = video_audio(video_audio_atual());
+    if (track) {
+      snprintf(out->audio, sizeof out->audio, "%s", track->codec);
+      out->channels = track->canais;
+    }
+#ifdef NV_WEBOS_HLS_TEST
+    if (hlsAtivo()) {
+      snprintf(out->route, sizeof out->route, "HLS");
+      if (hls.dv7 && video_tem_dolby_vision()) {
+        out->dv_profile = 8;
+        out->dv_compatibility = 1;
+      }
+    }
+#endif
+  }
+  if (viuVideo) {
+    out->depth = nativeHudDepth;
+    out->width = vidW;
+    out->height = vidH;
+  }
+  if (strcasecmp(vidHdr, "none"))
+    snprintf(out->hdr, sizeof out->hdr, "%s", vidHdr);
+  out->buffered = bufferSeg > posSeg ? bufferSeg - posSeg : 0;
 }
 #endif
 
@@ -5612,8 +5652,13 @@ static void bombearDts(void) {
     }
 #endif
 #ifdef NV_DV_FEL
-    felHudMedia.fps_num = st.info.fps_num;
-    felHudMedia.fps_den = st.info.fps_den;
+    felHudMedia.width = st.info.width;
+    felHudMedia.height = st.info.height;
+    felHudMedia.fps = st.info.fps_den > 0 ? (double)st.info.fps_num / st.info.fps_den : 0;
+    felHudMedia.dv_profile = st.info.dovi_profile;
+    felHudMedia.dv_compatibility = st.info.dovi_bl_compatibility_id;
+    felHudMedia.dv_el = st.info.dovi_el_present;
+    snprintf(felHudMedia.codec, sizeof felHudMedia.codec, "%s", st.info.video_codec);
     felHudMedia.channels = st.info.channels;
     felHudMedia.audio_hz = st.info.sample_rate;
     snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s", st.info.audio_codec);
