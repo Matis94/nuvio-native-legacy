@@ -29,6 +29,7 @@ typedef struct {
   int n_tracks;
   int dovi_shvc; /* DTS_SHVC_*: P8.1 RPU with two-layer SHVC when enabled. */
   int dovi_fel_single_control; /* Explicit 8.1/single playback from the FEL test menu. */
+  uint64_t dovi_fel_source; /* In-memory source identity for paired diagnostics. */
 } DtsMediaInfo;
 typedef struct {
   int kind, stream_index;

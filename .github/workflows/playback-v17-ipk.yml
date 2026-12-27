@@ -34,8 +34,8 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.3
-      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'SHVC FEL output probe' || 'stable build9' }}
-      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'shvc-fel-output-probe' || 'stable-build9' }}
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'SHVC FEL YUV probe' || 'stable build9' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && 'shvc-fel-yuv-probe' || 'stable-build9' }}
       NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST ${{ github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test' && '-DNV_FEL_TEST' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -143,18 +143,18 @@ jobs:
         if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
         timeout-minutes: 3
         run: NV_TEST_SHVC_PACING=1 bash tests/dts_playback.sh
-      - name: Verify SHVC whole-AU delivery and decoder-to-renderer probes against GStreamer
+      - name: Verify SHVC whole-AU delivery, decoder probes and YUV comparison against GStreamer
         if: github.ref_name == 'Nuvio_webOS_2.0.9.3_fel_test'
         timeout-minutes: 5
         run: |
-          if ! pkg-config --exists gstreamer-1.0; then
+          if ! pkg-config --exists gstreamer-video-1.0; then
             sudo apt-get -q update
-            sudo apt-get -q install -y --no-install-recommends libgstreamer1.0-dev
+            sudo apt-get -q install -y --no-install-recommends libgstreamer-plugins-base1.0-dev
           fi
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           g++ -std=c++11 -fPIC -shared -pthread -Isrc/dts/adapter \
-            tests/fel_shvc_properties.cpp $(pkg-config --cflags --libs gstreamer-1.0) \
+            tests/fel_shvc_properties.cpp $(pkg-config --cflags --libs gstreamer-video-1.0) \
             -ldl -o "$tmp/fel_probe.so"
           python3 -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).check_fel_shvc_properties())' "$tmp/fel_probe.so"
       - name: Experimental HEVC SEI compatibility regressions

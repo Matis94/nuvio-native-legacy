@@ -134,6 +134,8 @@ struct Pipeline {
   std::atomic<unsigned> native_drop_events{0};
   std::atomic<int64_t> native_drop_value{0};
   std::chrono::steady_clock::time_point fel_output_next;
+  uint64_t fel_pixel_source = 0;
+  unsigned fel_pixel_session = 0;
 #endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
@@ -207,6 +209,49 @@ static std::string fel_count(bool available, uint64_t value) {
   return available ? std::to_string(value) : "n/a";
 }
 
+static void fel_print_pixel_delta(const char *scope, const char *mode, const char *side,
+                                  uint64_t pts, const FelPixelDelta &d) {
+  if (!d.comparable) return;
+  std::printf("[fel-yuv] compare=%s mode=%s side=%s pts_ns=%llu mean=%.2f/%.2f/%.2f max=%u/%u/%u changed=%u/%u/%u of=%u\n",
+              scope, mode, side, (unsigned long long)pts,
+              double(d.total[0]) / fel_plane_samples, double(d.total[1]) / fel_plane_samples,
+              double(d.total[2]) / fel_plane_samples, d.peak[0], d.peak[1], d.peak[2],
+              d.changed[0], d.changed[1], d.changed[2], fel_plane_samples);
+}
+
+static void fel_report_pixels(Pipeline *p, const FelOutputStats &stats) {
+  static FelPixelCompare compare;
+  const char *mode = p->shvc_whole_au ? "B" : "8.1/single";
+  FelPixelDelta path, modes;
+  const char *mode_side = nullptr;
+  for (const auto *tap : {&stats.decoder, &stats.renderer}) {
+    const bool renderer = tap == &stats.renderer;
+    const char *side = renderer ? "renderer" : "dec";
+    for (unsigned i = 0; i < tap->pixel_count; ++i) {
+      const auto &s = tap->pixels[i];
+      std::printf("[fel-yuv] mode=%s side=%s pts_ns=%llu layout=%s Y=%u-%u/%08x U=%u-%u/%08x V=%u-%u/%08x\n",
+                  mode, side, (unsigned long long)s.pts, s.layout,
+                  s.planes[0].low, s.planes[0].high, unsigned(s.planes[0].hash),
+                  s.planes[1].low, s.planes[1].high, unsigned(s.planes[1].hash),
+                  s.planes[2].low, s.planes[2].high, unsigned(s.planes[2].hash));
+      const auto d = compare.add(p->fel_pixel_source, p->fel_pixel_session, p->shvc_whole_au, renderer, s);
+      fel_print_pixel_delta("dec-to-sink", mode, side, s.pts, d.path);
+      fel_print_pixel_delta("B-vs-8.1", mode, side, s.pts, d.modes);
+      if (d.path.comparable) path = d.path;
+      if (d.modes.comparable) { modes = d.modes; mode_side = side; }
+    }
+  }
+  char detail[128];
+  if (modes.comparable)
+    std::snprintf(detail, sizeof detail, "YUV B vs 8.1 %s max %u/%u/%u", mode_side,
+                  modes.peak[0], modes.peak[1], modes.peak[2]);
+  else if (path.comparable)
+    std::snprintf(detail, sizeof detail, "YUV dec to sink max %u/%u/%u", path.peak[0], path.peak[1], path.peak[2]);
+  else
+    std::snprintf(detail, sizeof detail, "YUV dec %s | sink %s", stats.decoder.pixel_status, stats.renderer.pixel_status);
+  stage(p, "fel-pixels", detail);
+}
+
 /* Feed and Play run on the adapter worker. Query the native queue here,
  * outside the firmware callback, and publish at most one sample per second. */
 static void fel_output_progress(Pipeline *p) {
@@ -241,11 +286,13 @@ static void fel_output_progress(Pipeline *p) {
     const auto pts = fel_count(sample->pts != UINT64_MAX, sample->pts);
     const auto luma = sample->y_min < 0 ? std::string("n/a") :
         std::to_string(sample->y_min) + "-" + std::to_string(sample->y_max);
-    std::printf("[fel-out] side=%s buffers=%llu gaps=%llu pts_ns=%s caps=%s memory=%s luma=%s\n",
+    std::printf("[fel-out] side=%s buffers=%llu gaps=%llu pts_ns=%s caps=%s memory=%s luma=%s pixelRead=%s bytes=%zu meta=%d\n",
                 sample == &dec ? "dec" : "renderer", (unsigned long long)sample->buffers,
                 (unsigned long long)sample->gaps, pts.c_str(), sample->caps[0] ? sample->caps : "n/a",
-                sample->memory[0] ? sample->memory : "n/a", luma.c_str());
+                sample->memory[0] ? sample->memory : "n/a", luma.c_str(),
+                sample->pixel_status, sample->pixel_bytes, int(sample->video_meta));
   }
+  fel_report_pixels(p, stats);
   std::fflush(stdout);
 }
 
@@ -454,6 +501,10 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #ifdef NV_FEL_TEST
   p->shvc_whole_au = p->shvc_enabled && m->dovi_shvc == DTS_SHVC_WHOLE_AU;
   p->fel_output_enabled = p->shvc_whole_au || (!p->shvc_enabled && m->dovi_fel_single_control && valid_dv && m->dovi_profile == 8);
+  if (p->fel_output_enabled) {
+    p->fel_pixel_source = m->dovi_fel_source;
+    p->fel_pixel_session = next_fel_trace_id();
+  }
   const bool fel_p7 = v && !strcmp(v, "H265") &&
     nv_fel_test_p7(m->dovi_profile, m->dovi_el_present, m->dovi_bl_present, m->dovi_rpu_present);
   if (fel_p7) { valid_dv = true; track_type = "dual"; }

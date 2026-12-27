@@ -1,5 +1,6 @@
 #include "fel_decoder_probe.h"
 #include <gst/gst.h>
+#include <gst/video/video.h>
 #include <cassert>
 #include <vector>
 
@@ -329,6 +330,8 @@ static void check_output_probe() {
   assert(gst_pad_push_event(out, gst_event_new_gap(GST_SECOND, GST_MSECOND)));
 
   std::vector<uint8_t> pixels(16 * 16 * 3 / 2, 32);
+  std::fill(pixels.begin() + 256, pixels.begin() + 320, 100);
+  std::fill(pixels.begin() + 320, pixels.end(), 170);
   auto *list = gst_buffer_list_new();
   gst_buffer_list_add(list, make_buffer(pixels));
   gst_buffer_list_add(list, make_buffer(pixels));
@@ -340,6 +343,54 @@ static void check_output_probe() {
   assert(stats.decoder.pts == 78 * GST_SECOND && stats.renderer.pts == 78 * GST_SECOND);
   assert(!std::strcmp(stats.decoder.memory, "system") && std::strstr(stats.renderer.caps, "NV12 16x16"));
   assert(stats.sink_stats && stats.rendered > 0 && stats.dropped == 0);
+  assert(stats.decoder.pixel_count == 1 && stats.renderer.pixel_count == 1);
+  const auto base = stats.decoder.pixels[0];
+  assert(base.pts == 78 * GST_SECOND && !std::strcmp(base.layout, "i420-default"));
+  assert(base.planes[0].low == 32 && base.planes[1].low == 100 && base.planes[2].low == 170);
+  assert(fel_pixel_delta(base, stats.renderer.pixels[0]).peak[2] == 0);
+
+  std::vector<uint8_t> padded(576, 255);
+  for (unsigned y = 0; y < 16; ++y)
+    std::fill_n(padded.begin() + 24 * y, 16, 35);
+  for (unsigned y = 0; y < 8; ++y) {
+    std::fill_n(padded.begin() + 384 + 12 * y, 8, 102);
+    std::fill_n(padded.begin() + 480 + 12 * y, 8, 190);
+  }
+  auto *with_meta = make_buffer(padded);
+  GST_BUFFER_PTS(with_meta) = 79 * GST_SECOND;
+  gsize offsets[GST_VIDEO_MAX_PLANES] = {0, 384, 480, 0};
+  gint strides[GST_VIDEO_MAX_PLANES] = {24, 12, 12, 0};
+  assert(gst_buffer_add_video_meta_full(with_meta, GST_VIDEO_FRAME_FLAG_NONE,
+                                       GST_VIDEO_FORMAT_I420, 16, 16, 3, offsets, strides));
+  assert(gst_pad_push(out, with_meta) == GST_FLOW_OK);
+  stats = probe.output_samples();
+  assert(stats.decoder.pixel_count == 1 && stats.renderer.pixel_count == 1);
+  auto other = stats.renderer.pixels[0];
+  assert(other.pts == 79 * GST_SECOND && !std::strcmp(other.layout, "video-meta"));
+  assert(other.planes[0].high == 35 && other.planes[1].high == 102 && other.planes[2].high == 190);
+  assert(!fel_pixel_delta(base, other).comparable);
+  assert(probe.output_samples().renderer.pixel_count == 0);
+
+  static FelPixelCompare compare;
+  assert(!compare.add(42, 1, true, false, base).path.comparable);
+  const auto same_path = compare.add(42, 1, true, true, base);
+  assert(same_path.path.comparable && same_path.path.changed[2] == 0);
+  assert(!compare.add(42, 2, false, false, other).modes.comparable);
+  other.pts = base.pts;
+  assert(!compare.add(43, 3, false, false, other).modes.comparable);
+  assert(!compare.add(42, 2, false, false, other).path.comparable);
+  const auto same_pts = compare.add(42, 2, false, true, other);
+  assert(same_pts.path.comparable && same_pts.path.peak[2] == 0);
+  assert(same_pts.modes.comparable && same_pts.modes.peak[0] == 3 &&
+         same_pts.modes.peak[1] == 2 && same_pts.modes.peak[2] == 20);
+
+  auto *short_buffer = make_buffer(std::vector<uint8_t>(8, 0));
+  GST_BUFFER_PTS(short_buffer) = 80 * GST_SECOND;
+  assert(gst_pad_push(out, short_buffer) == GST_FLOW_OK);
+  stats = probe.output_samples();
+  assert(stats.decoder.pixel_count == 0 && stats.decoder.pixel_bytes == 8);
+  assert(!std::strcmp(stats.decoder.pixel_status, "i420-size-mismatch"));
+  assert(!std::strcmp(stats.renderer.pixel_status, "i420-size-mismatch"));
   assert(gst_element_set_state(pipeline, GST_STATE_NULL) != GST_STATE_CHANGE_FAILURE);
   probe.stop();
   gst_object_unref(pipeline);

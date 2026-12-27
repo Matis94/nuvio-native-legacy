@@ -3187,6 +3187,10 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #ifdef NV_FEL_TEST
       const int fel_test = e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska") &&
         nv_fel_test_p7(conf->dv_profile, conf->el_present_flag, conf->bl_present_flag, conf->rpu_present_flag);
+      if (fel_test && (e->fel_p7_mode == NV_FEL_SHVC_WHOLE_AU || e->fel_p7_mode == NV_FEL_P81_SINGLE)) {
+        e->info.dovi_fel_source = (uint64_t)final_hash(e->url) << 32 |
+                                 (uint32_t)(e->fmt->duration ^ e->info.video_stream);
+      }
       if (fel_test && e->fel_p7_mode >= NV_FEL_SHVC) {
         if (vp->width != FELSHVC_WIDTH || vp->height != FELSHVC_HEIGHT)
           return fail(e,"SHVC/FEL test requires a 3840x2160 P7 base layer",0);

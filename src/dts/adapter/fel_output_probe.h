@@ -2,6 +2,7 @@
 #define NV_FEL_OUTPUT_PROBE_H
 
 #include "fel_gst_abi.h"
+#include "fel_pixel_sample.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -17,6 +18,11 @@ struct FelOutputSample {
   unsigned pads = 0;
   char caps[80] = "", memory[16] = "";
   int y_min = -1, y_max = -1;
+  const char *pixel_status = "waiting";
+  size_t pixel_bytes = 0;
+  bool video_meta = false;
+  unsigned pixel_count = 0;
+  std::array<FelPixelSample, 8> pixels;
 };
 
 struct FelOutputStats {
@@ -60,6 +66,9 @@ class FelOutputProbe {
     void *(*list_buffer)(void *, unsigned);
     void (*weak_ref)(void *, void (*)(void *, void *), void *);
     unsigned (*memory_count)(void *);
+    size_t (*buffer_size)(void *);
+    int (*map_buffer)(void *, fel_gst::MapInfo *, int);
+    void (*unmap_buffer)(void *, fel_gst::MapInfo *);
     void *(*peek_memory)(void *, unsigned);
     int (*memory_is)(void *, const char *);
     void *(*sink_stats)(void *);
@@ -72,7 +81,8 @@ class FelOutputProbe {
     Api api;
     FelOutputSample sample;
     std::mutex lock;
-    bool linear = false, sixteen = false;
+    FelPixelFormat format = FelPixelFormat::Unknown;
+    uint64_t last_pixel_pts = UINT64_MAX;
     int width = 0, height = 0;
     std::shared_ptr<std::atomic<bool>> list_live;
     std::array<void *, 64> list_members{};
@@ -119,9 +129,12 @@ class FelOutputProbe {
     tap.width = tap.height = 0;
     a.get_int(s, "width", &tap.width);
     a.get_int(s, "height", &tap.height);
-    tap.sixteen = format && !std::strcmp(format, "P010_10LE");
-    tap.linear = type && !std::strcmp(type, "video/x-raw") && a.feature(features, "memory:SystemMemory") &&
-                 format && (tap.sixteen || !std::strcmp(format, "NV12") || !std::strcmp(format, "I420"));
+    tap.format = FelPixelFormat::Unknown;
+    if (type && !std::strcmp(type, "video/x-raw") && a.feature(features, "memory:SystemMemory") && format) {
+      if (!std::strcmp(format, "I420")) tap.format = FelPixelFormat::I420;
+      else if (!std::strcmp(format, "NV12")) tap.format = FelPixelFormat::NV12;
+      else if (!std::strcmp(format, "P010_10LE")) tap.format = FelPixelFormat::P010;
+    }
     tap.sample.y_min = tap.sample.y_max = -1;
     std::snprintf(tap.sample.caps, sizeof tap.sample.caps, "%.24s/%.10s %dx%d %.18s",
                   type ? type : "?", format ? format : "-", tap.width, tap.height, color ? color : "-");
@@ -139,35 +152,60 @@ class FelOutputProbe {
     inspect_caps(tap, caps);
   }
 
-  static void sample_luma(Tap &tap, void *buffer) {
-    if (!tap.linear || !tap.api.video_meta || tap.width < 8 || tap.height < 8 ||
-        tap.width > 16384 || tap.height > 16384) return;
-    void *meta = tap.api.video_meta(buffer);
-    if (!meta) return;
-    fel_gst::MapInfo map{};
-    void *plane = nullptr;
-    int stride = 0;
-    if (!tap.api.map_plane(meta, 0, &map, &plane, &stride, fel_gst::map_read)) return;
-    const unsigned step = tap.sixteen ? 2 : 1;
-    const auto start = reinterpret_cast<uintptr_t>(map.data);
-    const auto base = reinterpret_cast<uintptr_t>(plane);
-    const size_t row = size_t(tap.width) * step;
-    if (plane && base >= start && base - start <= map.size && stride > 0 && size_t(stride) >= row &&
-        uint64_t(tap.height - 1) * stride + row <= map.size - (base - start)) {
-      int low = 1023, high = 0;
-      for (int y = 1; y <= 7; ++y) {
-        const auto *line = static_cast<const uint8_t *>(plane) + (size_t(tap.height) * y / 8) * stride;
-        for (int x = 1; x <= 7; ++x) {
-          const auto *pixel = line + (size_t(tap.width) * x / 8) * step;
-          const int value = tap.sixteen ? ((unsigned(pixel[1]) << 8) | pixel[0]) >> 6 : pixel[0];
-          low = std::min(low, value);
-          high = std::max(high, value);
-        }
-      }
-      tap.sample.y_min = low;
-      tap.sample.y_max = high;
+  static const char *sample_with_meta(Tap &tap, void *meta, FelPixelSample &result) {
+    const bool planar = tap.format == FelPixelFormat::I420;
+    const bool ten_bit = tap.format == FelPixelFormat::P010;
+    const unsigned step = ten_bit ? 2 : 1;
+    for (unsigned plane = 0; plane < (planar ? 3u : 2u); ++plane) {
+      fel_gst::MapInfo map{};
+      void *data = nullptr;
+      int stride = 0;
+      if (!tap.api.map_plane(meta, plane, &map, &data, &stride, fel_gst::map_read)) return "meta-map-failed";
+      const auto *pixels = static_cast<const uint8_t *>(data);
+      const unsigned w = plane ? (tap.width + 1) / 2 : tap.width;
+      const unsigned h = plane ? (tap.height + 1) / 2 : tap.height;
+      const unsigned pitch = plane && !planar ? step * 2 : step;
+      bool ok = fel_sample_plane(result.planes[plane], map.data, map.size, pixels, stride, w, h, pitch, 0, ten_bit);
+      if (ok && plane && !planar)
+        ok = fel_sample_plane(result.planes[2], map.data, map.size, pixels, stride, w, h, pitch, step, ten_bit);
+      tap.api.unmap_plane(meta, plane, &map);
+      if (!ok) return "meta-layout-outside-buffer";
     }
-    tap.api.unmap_plane(meta, 0, &map);
+    result.layout = "video-meta";
+    return result.layout;
+  }
+
+  static const char *sample_default_i420(Tap &tap, void *buffer, unsigned memories, FelPixelSample &result) {
+    // At these alignments the documented I420 strides equal the visible widths.
+    // Unknown padding, opaque handles and differently sized buffers must never
+    // be read as if they were standard pixel storage.
+    if (tap.format != FelPixelFormat::I420 || tap.width % 8 || tap.height % 2 || memories != 1)
+      return "no-meta-layout-unknown";
+    const unsigned w = tap.width, h = tap.height;
+    const size_t y = size_t(w) * h, uv = y / 4, expected = y + 2 * uv;
+    if (tap.sample.pixel_bytes != expected) return "i420-size-mismatch";
+    fel_gst::MapInfo map{};
+    if (!tap.api.map_buffer(buffer, &map, fel_gst::map_read)) return "i420-map-failed";
+    const bool ok = map.data && map.size == expected &&
+      fel_sample_plane(result.planes[0], map.data, map.size, map.data, w, w, h, 1, 0, false) &&
+      fel_sample_plane(result.planes[1], map.data, map.size, map.data + y, w / 2, w / 2, h / 2, 1, 0, false) &&
+      fel_sample_plane(result.planes[2], map.data, map.size, map.data + y + uv, w / 2, w / 2, h / 2, 1, 0, false);
+    tap.api.unmap_buffer(buffer, &map);
+    if (!ok) return "i420-mapped-layout-mismatch";
+    result.layout = "i420-default";
+    return result.layout;
+  }
+
+  static const char *sample_pixels(Tap &tap, void *buffer, unsigned memories, bool system,
+                                  FelPixelSample &result) {
+    if (!system) return memories ? "non-system-memory" : "no-memory";
+    if (tap.format == FelPixelFormat::Unknown) return "caps-not-linear-yuv";
+    if (tap.width < 8 || tap.height < 8 || tap.width > 16384 || tap.height > 16384)
+      return "invalid-dimensions";
+    if (!tap.api.video_meta) return "video-meta-api-missing";
+    void *meta = tap.api.video_meta(buffer);
+    tap.sample.video_meta = meta != nullptr;
+    return meta ? sample_with_meta(tap, meta, result) : sample_default_i420(tap, buffer, memories, result);
   }
 
   static void record(Tap &tap, void *buffer) {
@@ -175,7 +213,12 @@ class FelOutputProbe {
     auto &s = tap.sample;
     ++s.buffers;
     std::memcpy(&s.pts, static_cast<const uint8_t *>(buffer) + offsetof(fel_gst::BufferHead, pts), sizeof s.pts);
-    if (s.buffers != 1 && s.buffers % 24 != 0) return;
+    // Pick by media PTS at both pads and in both modes. Buffer counts differ
+    // when a renderer probe attaches late. A 50 ms window covers one or two
+    // frames per second on the 23.976 fps test remux.
+    const bool timed = s.pts != UINT64_MAX && s.pts % UINT64_C(1000000000) < UINT64_C(50000000);
+    if (s.buffers != 1 && (!timed || s.pts == tap.last_pixel_pts)) return;
+    tap.last_pixel_pts = s.pts;
     const auto &a = tap.api;
     const unsigned memories = a.memory_count(buffer);
     bool system = memories != 0, dma = false;
@@ -185,8 +228,18 @@ class FelOutputProbe {
       dma |= a.memory_is(memory, "dmabuf") != 0;
     }
     std::snprintf(s.memory, sizeof s.memory, "%s", system ? "system" : dma ? "dmabuf" : memories ? "opaque" : "none");
-    s.y_min = s.y_max = -1;
-    if (system) sample_luma(tap, buffer);
+    FelPixelSample result;
+    result.pts = s.pts;
+    result.width = tap.width;
+    result.height = tap.height;
+    result.format = tap.format;
+    s.pixel_bytes = a.buffer_size(buffer);
+    s.video_meta = false;
+    s.pixel_status = sample_pixels(tap, buffer, memories, system, result);
+    s.y_min = result.layout ? int(result.planes[0].low) : -1;
+    s.y_max = result.layout ? int(result.planes[0].high) : -1;
+    if (result.layout && result.pts != UINT64_MAX && s.pixel_count < s.pixels.size())
+      s.pixels[s.pixel_count++] = result;
   }
 
   static void list_finalized(void *context, void *) {
@@ -296,14 +349,23 @@ class FelOutputProbe {
     }
   }
 
-  static void accumulate(FelOutputSample &dst, const FelOutputSample &s) {
+  static void accumulate(FelOutputSample &dst, FelOutputSample &s) {
     ++dst.pads;
     dst.buffers += s.buffers;
     dst.gaps += s.gaps;
     if (s.pts != UINT64_MAX && (dst.pts == UINT64_MAX || s.pts > dst.pts)) dst.pts = s.pts;
     if (s.caps[0]) std::memcpy(dst.caps, s.caps, sizeof dst.caps);
     if (s.memory[0]) std::memcpy(dst.memory, s.memory, sizeof dst.memory);
-    if (s.y_min >= 0) { dst.y_min = s.y_min; dst.y_max = s.y_max; }
+    if (s.buffers) {
+      dst.y_min = s.y_min;
+      dst.y_max = s.y_max;
+      dst.pixel_status = s.pixel_status;
+      dst.pixel_bytes = s.pixel_bytes;
+      dst.video_meta = s.video_meta;
+    }
+    for (unsigned i = 0; i < s.pixel_count && dst.pixel_count < dst.pixels.size(); ++i)
+      dst.pixels[dst.pixel_count++] = s.pixels[i];
+    s.pixel_count = 0;
   }
 
 public:
@@ -336,6 +398,8 @@ public:
           load(gst, a.list_length, "gst_buffer_list_length") && load(gst, a.list_buffer, "gst_buffer_list_get") &&
           load(gst, a.weak_ref, "gst_mini_object_weak_ref") && load(gst, a.memory_count, "gst_buffer_n_memory") &&
           load(gst, a.peek_memory, "gst_buffer_peek_memory") && load(gst, a.memory_is, "gst_memory_is_type") &&
+          load(gst, a.buffer_size, "gst_buffer_get_size") && load(gst, a.map_buffer, "gst_buffer_map") &&
+          load(gst, a.unmap_buffer, "gst_buffer_unmap") &&
           load(gst, a.free_structure, "gst_structure_free"))) return false;
     // The callbacks may still be unwinding when the probes are removed.
     const int flags = RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE;
