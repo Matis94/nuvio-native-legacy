@@ -212,7 +212,7 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   }
 
   hud->dolby = 1;
-  snprintf(hud->mode, sizeof hud->mode, "Profile 7 · FEL path");
+  snprintf(hud->mode, sizeof hud->mode, "Profile 7 · FEL");
   const char *layers = strstr(info->lines[0], " | ");
   size_t route_len = layers ? (size_t)(layers - info->lines[0]) : strlen(info->lines[0]);
   snprintf(hud->route, sizeof hud->route, "%.*s", (int)route_len, info->lines[0]);
