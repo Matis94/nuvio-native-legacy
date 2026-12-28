@@ -13,7 +13,7 @@ typedef struct {
   DtsBufferInfo buffer;
   double buffered_until;
 #ifdef NV_DV_FEL
-  double video_mbps;
+  double video_mbps, fel_el_mbps;
   int video_rate_valid;
 #endif
   double start_position; /* Position applied by the latest successful Load. */

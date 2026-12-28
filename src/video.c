@@ -5630,6 +5630,7 @@ static void bombearDts(void) {
   dts_playback_status(dtsSessao, &st);
 #ifdef NV_DV_FEL
   felHudMedia.video_mbps = st.video_mbps;
+  felHudMedia.fel_el_mbps = st.fel_el_mbps;
   felHudMedia.video_rate_valid = st.video_rate_valid;
 #endif
   // Following another cut: its events (own audio / resumed / lost).

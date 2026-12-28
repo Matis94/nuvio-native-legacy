@@ -733,10 +733,11 @@ static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
         p->presented >= p->preroll_target + DTS_VIDEO_RATE_SECONDS &&
         p->presented >= p->video_rate_measured_at + 1.0) {
       int64_t end_ns = llround(p->presented * 1e9);
-      uint64_t bytes = 0;
+      DtsVideoBytes bytes = {0};
       p->status.video_rate_valid = dts_engine_video_bytes(p->engine,
           end_ns - DTS_VIDEO_RATE_SECONDS * INT64_C(1000000000), end_ns, &bytes);
-      p->status.video_mbps = bytes * 8.0 / (DTS_VIDEO_RATE_SECONDS * 1e6);
+      p->status.video_mbps = bytes.video * 8.0 / (DTS_VIDEO_RATE_SECONDS * 1e6);
+      p->status.fel_el_mbps = bytes.el * 8.0 / (DTS_VIDEO_RATE_SECONDS * 1e6);
       p->video_rate_measured_at = p->presented;
     }
 #endif

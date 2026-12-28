@@ -49,7 +49,7 @@ static void performance_line(char *out, size_t cap, uint32_t elapsed, int sample
 }
 
 enum {
-  HUD_X = 40, HUD_Y = 124, HUD_INSET = 35, HUD_ROW = 27,
+  HUD_X = 40, HUD_Y = 124, HUD_BOTTOM = 1060, HUD_INSET = 35, HUD_ROW = 27,
   HUD_SECTION = 39, HUD_LABEL = 215, HUD_WIDTH = 960,
   HUD_INNER = HUD_WIDTH - 2 * HUD_INSET,
   HUD_CARD_GAP = 10, HUD_CARD_PAD = 18, HUD_CARD_LABEL = 150,
@@ -196,12 +196,13 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
     snprintf(hud->buffered, sizeof hud->buffered, "%s%.1f s",
              info->buffer_estimated ? "~" : "", info->buffered);
 
+  if (info->video_rate_valid)
+    snprintf(hud->video_rate, sizeof hud->video_rate, "%.1f Mb/s%s", info->video_mbps,
+             info->video_rate_reported ? " · reported by TV" : "");
+  else if (hud->fel || info->width > 0 || info->codec[0])
+    snprintf(hud->video_rate, sizeof hud->video_rate, "—");
+
   if (!hud->fel) {
-    if (info->video_rate_valid)
-      snprintf(hud->video_rate, sizeof hud->video_rate, "%.1f Mb/s%s", info->video_mbps,
-               info->video_rate_reported ? " · reported by TV" : "");
-    else if (info->width > 0 || info->codec[0])
-      snprintf(hud->video_rate, sizeof hud->video_rate, "—");
     int dolby = !strcasecmp(info->hdr, "DolbyVision") || !strcasecmp(info->hdr, "dolby_vision");
     if (info->dv_profile && (dolby || !info->hdr[0])) {
       const char *sub = info->dv_profile == 8 && info->dv_compatibility == 1 ? ".1" : "";
@@ -225,7 +226,7 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   if (layers) {
     char text[160];
     if (info->video_rate_valid)
-      snprintf(text, sizeof text, "%s · EL %.1f Mb/s", layers + 3, info->video_mbps);
+      snprintf(text, sizeof text, "%s · EL %.1f Mb/s", layers + 3, info->fel_el_mbps);
     else
       snprintf(text, sizeof text, "%s · EL —", layers + 3);
     detail_wrap(&hud->details[FEL_LAYERS], text, 1);
@@ -276,10 +277,12 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
     (buffer_rows ? HUD_SECTION + HUD_ROW * buffer_rows : 0) +
     HUD_SECTION + HUD_ROW * (!!*cpu + !!*ram + !!*avail);
   if (hud->fel) height += HUD_SECTION + stream_height + HUD_CARD_GAP + output_height;
-  GfxRect frame = {HUD_X, HUD_Y, HUD_WIDTH, height};
+  float top = HUD_Y;
+  if (hud->fel && top + height > HUD_BOTTOM) top = HUD_BOTTOM - height;
+  GfxRect frame = {HUD_X, top, HUD_WIDTH, height};
   gfx_cor(frame, 0.05f, 0.055f, 0.077f, 0.111f, 0.92f);
   gfx_anel(frame, 0.05f, 1, 0.38f, 0.45f, 0.54f, 0.8f);
-  float x = HUD_X + HUD_INSET, y = HUD_Y + 20;
+  float x = HUD_X + HUD_INSET, y = top + 20;
   title("Playback", x, y, TXT_G26B);
   y += 36;
   section("VIDEO", x, HUD_INNER, &y);

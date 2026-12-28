@@ -75,7 +75,7 @@ void dts_engine_earc(DtsEngine *e, unsigned formats) { (void)e; (void)formats; }
 #endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
-int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, uint64_t *bytes) {
+int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVideoBytes *bytes) {
   (void)e; (void)start_ns; (void)end_ns; (void)bytes;
   return 0;
 }
@@ -320,7 +320,7 @@ struct DtsEngine {
   int fel_enabled;
   FelShvc *fel_shvc;
   /* The playback window plus decoder read-ahead, in demux order. */
-  struct { int64_t pts_ns; size_t bytes; } video_rate_history[2048];
+  struct { int64_t pts_ns; size_t bytes, el_bytes; } video_rate_history[2048];
   unsigned video_rate_next, video_rate_count;
   int64_t video_rate_discarded_through;
   FelShvcUnit fel_unit; /* Returned bytes stay live until the next read or seek. */
@@ -5739,7 +5739,7 @@ static int fel_shvc_layout(void) {
   return newer;
 }
 
-static void record_video_bytes(DtsEngine *e, int64_t pts_ns, size_t bytes) {
+static void record_video_bytes(DtsEngine *e, int64_t pts_ns, size_t bytes, size_t el_bytes) {
   if (pts_ns < 0) return;
   const unsigned capacity = sizeof e->video_rate_history / sizeof e->video_rate_history[0];
   unsigned i = e->video_rate_next;
@@ -5749,17 +5749,19 @@ static void record_video_bytes(DtsEngine *e, int64_t pts_ns, size_t bytes) {
     e->video_rate_discarded_through = e->video_rate_history[i].pts_ns;
   e->video_rate_history[i].pts_ns = pts_ns;
   e->video_rate_history[i].bytes = bytes;
+  e->video_rate_history[i].el_bytes = el_bytes;
   e->video_rate_next = (i + 1) % capacity;
 }
 
-int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, uint64_t *bytes) {
+int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVideoBytes *bytes) {
   int sampled = 0;
-  uint64_t total = 0;
+  DtsVideoBytes total = {0};
   if (start_ns < e->video_rate_discarded_through) return 0;
   for (unsigned i = 0; i < e->video_rate_count; i++) {
     int64_t pts = e->video_rate_history[i].pts_ns;
     if (pts > start_ns && pts <= end_ns) {
-      total += e->video_rate_history[i].bytes;
+      total.video += e->video_rate_history[i].bytes;
+      total.el += e->video_rate_history[i].el_bytes;
       sampled = 1;
     }
   }
@@ -5804,7 +5806,7 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     ++e->fel_inputs;
     result = felshvc_push(e->fel_shvc,FELSHVC_BL,f->data,f->size,f->pts_ns);
     if (result == FELSHVC_OK)
-      record_video_bytes(e, f->pts_ns, felshvc_input_el_bytes(e->fel_shvc));
+      record_video_bytes(e, f->pts_ns, f->size, felshvc_input_el_bytes(e->fel_shvc));
     if (e->fel_inputs <= 3 || (!e->fel_outputs && e->fel_inputs % 30 == 0))
       printf("[fel-shvc] input AU=%u pts_ns=%lld bytes=%zu status=%d\n",
              e->fel_inputs,(long long)f->pts_ns,f->size,result);
@@ -5921,7 +5923,7 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   }
 #ifdef NV_DV_FEL
   if (!shvc && result == 1 && f->kind == DTS_VIDEO)
-    record_video_bytes(e, f->pts_ns, f->size);
+    record_video_bytes(e, f->pts_ns, f->size, 0);
 #endif
 #ifdef NV_DTS_PICTURE_DIAG
   if(result==1 && f->kind==DTS_VIDEO && e->picture_count<120) {

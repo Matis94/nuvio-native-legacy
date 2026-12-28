@@ -73,10 +73,11 @@ void dts_engine_p7_mapping(DtsEngine *e,int enabled) {assert(e);last_p7_mapping=
 #endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e,int enabled) { (void)e; (void)enabled; }
-int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,uint64_t *bytes) {
+int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,DtsVideoBytes *bytes) {
  assert(end_ns - start_ns == INT64_C(3000000000));
  assert(start_ns >= (int64_t)(e->base * 1e9));
- *bytes = e->base < 100 ? 5250000 : 3750000;
+ bytes->video = e->base < 100 ? 5250000 : 3750000;
+ bytes->el = e->info.dovi_shvc ? bytes->video / 2 : 0;
  return 1;
 }
 int dts_pipeline_trace_scene(DtsPipeline *p,double seconds) { (void)p; (void)seconds; return 0; }
@@ -854,7 +855,7 @@ int main(int argc,char **argv) {
   for (int i=0;i<1500 && !s.video_rate_valid;i++) {
    nap();dts_playback_status(p,&s);
   }
-  assert(s.video_rate_valid && s.video_mbps == 14);
+  assert(s.video_rate_valid && s.video_mbps == 14 && s.fel_el_mbps == (fel ? 7 : 0));
   dts_playback_seek(p,100);
   dts_playback_status(p,&s);
   assert(!s.video_rate_valid);
@@ -871,7 +872,7 @@ int main(int argc,char **argv) {
   for (int i=0;i<1500 && !s.video_rate_valid;i++) {
    nap();dts_playback_status(p,&s);
   }
-  assert(s.video_rate_valid && s.video_mbps == 10);
+  assert(s.video_rate_valid && s.video_mbps == 10 && s.fel_el_mbps == (fel ? 5 : 0));
   dts_playback_close(p);
   printf("%s bitrate uses three seconds of presented video and resets on seek\n",fel?"FEL EL":"Video");return 0;
  }
