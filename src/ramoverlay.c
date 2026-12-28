@@ -6,6 +6,7 @@
 #include <stdio.h>
 #if defined(NV_WEBOS) && defined(NV_DV_FEL)
 #include "video.h"
+#include <math.h>
 #include <string.h>
 #include <strings.h>
 #include <time.h>
@@ -49,7 +50,8 @@ static void performance_line(char *out, size_t cap, uint32_t elapsed, int sample
 }
 
 enum {
-  HUD_X = 40, HUD_Y = 124, HUD_BOTTOM = 1060, HUD_INSET = 35, HUD_ROW = 27,
+  HUD_X = 40, HUD_Y = 106, HUD_MIN_TOP = 40, HUD_BOTTOM = 1060, HUD_BAR_GAP = 16,
+  HUD_INSET = 35, HUD_ROW = 27,
   HUD_SECTION = 39, HUD_LABEL = 215, HUD_WIDTH = 960,
   HUD_INNER = HUD_WIDTH - 2 * HUD_INSET,
   HUD_CARD_GAP = 10, HUD_CARD_PAD = 18, HUD_CARD_LABEL = 150,
@@ -266,7 +268,8 @@ static void fel_card_draw(const PlaybackHud *hud, const char *heading,
   }
 }
 
-static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, const char *avail) {
+static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, const char *avail,
+                     float bar_top) {
   float stream_height = fel_card_height(hud, FEL_LAYERS, FEL_OUTPUT);
   float output_height = fel_card_height(hud, FEL_OUTPUT, FEL_DETAIL_COUNT);
   int video_rows = !!hud->picture[0] + !!hud->mode[0] + !!hud->format[0] +
@@ -277,12 +280,18 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
     (buffer_rows ? HUD_SECTION + HUD_ROW * buffer_rows : 0) +
     HUD_SECTION + HUD_ROW * (!!*cpu + !!*ram + !!*avail);
   if (hud->fel) height += HUD_SECTION + stream_height + HUD_CARD_GAP + output_height;
-  float top = HUD_Y;
-  if (hud->fel && top + height > HUD_BOTTOM) top = HUD_BOTTOM - height;
-  GfxRect frame = {HUD_X, top, HUD_WIDTH, height};
+  float bottom = HUD_BOTTOM;
+  if (bar_top > HUD_MIN_TOP + HUD_BAR_GAP)
+    bottom = fminf(bottom, bar_top - HUD_BAR_GAP);
+  /* Move the panel up first. Scale only when its rows still won't fit. */
+  float scale = fminf(1.0f, (bottom - HUD_MIN_TOP) / height);
+  float top = fminf(HUD_Y, bottom - height * scale);
+  float previous_scale = gfx_escala();
+  gfx_escala_sair(scale);
+  GfxRect frame = {HUD_X / scale, top / scale, HUD_WIDTH, height};
   gfx_cor(frame, 0.05f, 0.055f, 0.077f, 0.111f, 0.92f);
   gfx_anel(frame, 0.05f, 1, 0.38f, 0.45f, 0.54f, 0.8f);
-  float x = HUD_X + HUD_INSET, y = top + 20;
+  float x = frame.x + HUD_INSET, y = frame.y + 20;
   title("Playback", x, y, TXT_G26B);
   y += 36;
   section("VIDEO", x, HUD_INNER, &y);
@@ -313,10 +322,11 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
     fel_card_draw(hud, "Output & renderer", FEL_OUTPUT, FEL_DETAIL_COUNT,
                   (GfxRect){x, y, HUD_INNER, output_height});
   }
+  gfx_escala_sair(previous_scale);
 }
 #endif
 
-void ramoverlay_desenhar(uint32_t now, int enabled) {
+void ramoverlay_desenhar(uint32_t now, int enabled, float bar_top) {
   static int sampled;
   static uint32_t sampled_at;
   static MemlogInfo memory;
@@ -345,8 +355,9 @@ void ramoverlay_desenhar(uint32_t now, int enabled) {
     else snprintf(line2, sizeof line2, "Unavailable");
   }
 #if defined(NV_WEBOS) && defined(NV_DV_FEL)
-  hud_draw(&hud, performance, line1, line2);
+  hud_draw(&hud, performance, line1, line2, bar_top);
 #else
+  (void)bar_top;
   TxtLinha lines[2];
   int count = 2;
   lines[0] = txt_linha(TXT_G19M, line1, 240, 240, 240, 255);

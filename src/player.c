@@ -7540,7 +7540,7 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);
 }
 
-static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
+static float desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
 // O QUE FICA FORA DO FURO. Video em tela cheia com barras (Original, 2.39:1,
 // 4:3...): PRETO de verdade, (0,0,0,1). O Glass UI (5a058b6c) trocou o chapado
 // por #0B0C0E para todo caso, e na TCL (Android TV) as barras viraram cinza.
@@ -8364,7 +8364,7 @@ void player_desenhar(Uint32 agora) {
     desenharLegendaExterna();
     desenharAcoesEpisodio();
 #ifdef NV_HTTP_BUFFER_DIAG
-    ramoverlay_desenhar(agora,ajustes_ram_overlay());
+    ramoverlay_desenhar(agora, ajustes_ram_overlay(), 0.0f);
 #endif
     return;
   }   // tocando limpo
@@ -8392,19 +8392,22 @@ void player_desenhar(Uint32 agora) {
    * quando o chrome some, o retorno acima ja desenhou a legenda sozinha.
    */
   desenharLegendaExterna();
-  desenharOsd(agora, a, ac, c);
 #ifdef NV_HTTP_BUFFER_DIAG
-  ramoverlay_desenhar(agora,ajustes_ram_overlay());
+  float bar_top = desenharOsd(agora, a, ac, c);
+  ramoverlay_desenhar(agora, ajustes_ram_overlay(), bar_top);
+#else
+  desenharOsd(agora, a, ac, c);
 #endif
 }
 
 // O CORPO DO OSD (barra, titulo, Seekr, botoes, tempo, selos e o botao de
 // pular), na camada ampliada: tudo aqui mede pela tela virtual.
-static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c);
-static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c) {
+static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c);
+static float desenharOsd(Uint32 agora, float a, float ac, const CatItem *c) {
   ESCALA_INI();
-  desenharOsdCorpo(agora, a, ac, c);
+  float bar_top = desenharOsdCorpo(agora, a, ac, c) * gfx_escala();
   ESCALA_FIM();
+  return bar_top;
 }
 // FILEIRA DE FORMATO ("4K · Dolby Vision · Atmos · Inglês 5.1", como no pedido
 // #4141 do NuvioTV). Vem do FLUXO, nao de constante: selo que mente e pior que
@@ -8696,7 +8699,7 @@ static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, fl
   }
 }
 
-static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
+static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).
@@ -8961,6 +8964,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // que devia pausar deu "seek para 149s", o fim da abertura). A posicao ja
   // acompanha `anim` (sobe acima dos controles), era so a chamada que faltava.
   desenharAcoesEpisodio();
+  return yBarra;
 }
 
 #ifdef NV_SHOT_HOOKS
