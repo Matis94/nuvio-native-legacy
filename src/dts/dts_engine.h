@@ -77,7 +77,7 @@ void dts_engine_earc(DtsEngine *, unsigned formats);
 #ifdef NV_DV_FEL
 /* Enable the FEL parser relay for a compatible P7 MKV before opening it. */
 void dts_engine_enable_fel(DtsEngine *, int enabled);
-/* Worker only. Original EL video bytes in (start_ns, end_ns]. */
+/* Worker only. Video bytes in (start_ns, end_ns], or only source EL for FEL. */
 int dts_engine_video_bytes(DtsEngine *, int64_t start_ns, int64_t end_ns, uint64_t *bytes);
 #endif
 /* Snapshot before open; P7 RPU only, no extra video or HTTP buffers. */

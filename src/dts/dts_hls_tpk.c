@@ -335,6 +335,15 @@ typedef struct {
   unsigned uso;
 } Gerador;
 
+#if defined(NV_WEBOS_HLS_TEST) && defined(NV_DV_FEL)
+enum { VIDEO_RATE_SEGMENTS = 16 };
+typedef struct {
+  int seg;
+  unsigned count;
+  DtsRemuxVideoSample *samples;
+} VideoRateSegment;
+#endif
+
 typedef struct Sessao {
   unsigned id;
   char token[12];
@@ -350,6 +359,9 @@ typedef struct Sessao {
   char externalLangs[64];
   int lastSegment;                // last segment sent in full (pacing)
   struct { int seg; int64_t bytes; } sent[64];   // pacing: sizes of the last segments sent
+#ifdef NV_DV_FEL
+  VideoRateSegment video_rate[VIDEO_RATE_SEGMENTS];
+#endif
 #endif
   volatile int cancelar;
   pthread_mutex_t m;
@@ -391,6 +403,9 @@ static void sessaoDestruir(Sessao *s) {
   free(s->url); free(s->cabs); free(s->initMp4);
 #ifdef NV_WEBOS_HLS_TEST
   free(s->externalUrl); free(s->externalHeaders);
+#ifdef NV_DV_FEL
+  for (int i = 0; i < VIDEO_RATE_SEGMENTS; i++) free(s->video_rate[i].samples);
+#endif
   if (s->retiring) atomic_fetch_sub(&webosRetiring, 1);
 #endif
   pthread_cond_destroy(&s->c); pthread_mutex_destroy(&s->m);
@@ -805,8 +820,23 @@ static int servirFluxo(int sock, Sessao *s, const Pedido *pd, unsigned nr, int s
   soltarGerador(s, ger);
 #ifdef NV_WEBOS_HLS_TEST
   if (s->webos && seg >= 0 && ok) {
+#ifdef NV_DV_FEL
+    DtsRemuxVideoSample *samples = NULL;
+    if (st.video_pkts > 0 && st.video_pkts <= DTS_HLS_VIDEO_SAMPLES) {
+      size_t size = (size_t)st.video_pkts * sizeof *samples;
+      samples = malloc(size);
+      if (samples) memcpy(samples, st.video_samples, size);
+    }
+#endif
     pthread_mutex_lock(&s->m);
     s->sent[seg & 63].seg = seg; s->sent[seg & 63].bytes = enviados;
+#ifdef NV_DV_FEL
+    if (samples) {
+      VideoRateSegment *rate = &s->video_rate[seg % VIDEO_RATE_SEGMENTS];
+      free(rate->samples);
+      *rate = (VideoRateSegment){seg, (unsigned)st.video_pkts, samples};
+    }
+#endif
     pthread_mutex_unlock(&s->m);
     s->lastSegment = seg;
   }
@@ -1302,6 +1332,35 @@ void dts_hls_webos_buffer_info(DtsBufferInfo *out) {
   }
   pthread_mutex_unlock(&G);
 }
+
+#ifdef NV_DV_FEL
+double dts_hls_webos_video_mbps(double position, double window_seconds) {
+  uint64_t bytes = 0;
+  double start = position - window_seconds;
+  if (!isfinite(position) || !isfinite(window_seconds) || window_seconds <= 0 || start < 0)
+    return 0;
+  pthread_mutex_lock(&G);
+  Sessao *s = atual;
+  if (s && s->webos) {
+    pthread_mutex_lock(&s->m);
+    if (s->estado == DTSTPK_PRONTO && s->rx) {
+      int first = dts_remux_segment_at(s->rx, start);
+      int last = dts_remux_segment_at(s->rx, nextafter(position, start));
+      for (int seg = first; seg >= 0 && seg <= last; seg++) {
+        const VideoRateSegment *rate = &s->video_rate[seg % VIDEO_RATE_SEGMENTS];
+        if (!rate->samples || rate->seg != seg) { bytes = 0; break; }
+        for (unsigned i = 0; i < rate->count; i++) {
+          const DtsRemuxVideoSample *sample = &rate->samples[i];
+          if (sample->pts >= start && sample->pts < position) bytes += sample->bytes;
+        }
+      }
+    }
+    pthread_mutex_unlock(&s->m);
+  }
+  pthread_mutex_unlock(&G);
+  return bytes * 8.0 / (window_seconds * 1e6);
+}
+#endif
 
 int dts_hls_webos_switch_audio(const char *url, const char *headers, int ordinal) {
   int ok = 0;

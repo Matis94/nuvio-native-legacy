@@ -38,12 +38,20 @@ typedef struct {
   int dv_el, dv_compat, dv_level;        /* enhancement layer present; base-layer compatibility id */
 } DtsRemuxInfo;
 
+#if defined(NV_WEBOS_HLS_TEST) && defined(NV_DV_FEL)
+enum { DTS_HLS_VIDEO_SAMPLES = 2048 };
+typedef struct { double pts; unsigned bytes; } DtsRemuxVideoSample;
+#endif
+
 typedef struct {
   int64_t bytes_out;
   long video_pkts, audio_pkts;
   double first_pts_s, last_pts_s; /* source time of the first/last video packet out */
   double wall_s, cpu_s, audio_cpu_s, range_wait_s;
   int fresh;                      /* 1 = this run started with a seek */
+#if defined(NV_WEBOS_HLS_TEST) && defined(NV_DV_FEL)
+  DtsRemuxVideoSample video_samples[DTS_HLS_VIDEO_SAMPLES];
+#endif
 } DtsRemuxStats;
 
 /* Writes n bytes; returns n, or < 0 to stop the run (client gone). */

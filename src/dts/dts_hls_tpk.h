@@ -54,6 +54,10 @@ int dts_hls_webos_switch_audio(const char *url, const char *headers, int audio_o
 void dts_hls_webos_position(double s);
 /* End of the last segment the player fetched in full (s, -1 none). */
 double dts_hls_webos_served_until(void);
+#ifdef NV_DV_FEL
+/* Video-only bitrate from segments already sent to the player. */
+double dts_hls_webos_video_mbps(double position, double window_seconds);
+#endif
 #endif
 /* Continuous TS: the URL that restarts the stream at s (same session). */
 int dts_tpk_url_em(double s, char *out, size_t n);

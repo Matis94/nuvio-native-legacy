@@ -154,7 +154,7 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 #ifdef NV_DV_FEL
 static char felHud[VIDEO_FEL_HUD_ROWS][128];
 static VideoHudInfo felHudMedia;
-static double nativeHudFps;
+static double nativeHudFps, nativeHudVideoBps;
 static int nativeHudDepth, nativeHudDvProfile;
 // Protected by audioMkvLock; the header belongs to the load that started the probe.
 static struct { unsigned session; int profile, compatibility, hdr10_base; } nativeHudMkv;
@@ -1662,6 +1662,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       double profile = end ? js_num(video_info, end, "dolbyVisionProfile", 0) : 0;
       if (profile >= 1 && profile <= 127 && profile == (int)profile)
         nativeHudDvProfile = (int)profile;
+      double bps = end ? js_num(video_info, end, "bitRate", 0) : 0;
+      nativeHudVideoBps = isfinite(bps) && bps > 0 ? bps : 0;
     }
 #endif
     v = numeroDe(p, "\"bitRate\":");    if (v > 0) vidBits = (long)v;
@@ -4413,6 +4415,7 @@ static int tocarInternoRota(const char *url, int comDV, int hlsLoad) {
   vidCodec[0] = 0;
 #ifdef NV_DV_FEL
   nativeHudFps = 0;
+  nativeHudVideoBps = 0;
   nativeHudDepth = 0;
   nativeHudDvProfile = 0;
 #endif
@@ -5484,6 +5487,10 @@ void video_fel_hud(VideoHudInfo *out) {
   } else {
     memset(out, 0, sizeof *out);
     out->fps = nativeHudFps;
+    if (nativeHudVideoBps > 0) {
+      out->video_mbps = nativeHudVideoBps / 1e6;
+      out->video_rate_valid = out->video_rate_reported = 1;
+    }
     snprintf(out->route, sizeof out->route, "Native player");
     snprintf(out->codec, sizeof out->codec, "%s", vidCodec);
     const VideoFaixa *track = video_audio(video_audio_atual());
@@ -5494,6 +5501,13 @@ void video_fel_hud(VideoHudInfo *out) {
 #ifdef NV_WEBOS_HLS_TEST
     if (hlsAtivo()) {
       snprintf(out->route, sizeof out->route, "HLS");
+      double mbps = bufferandoSeekPendente() ? 0 :
+        dts_hls_webos_video_mbps(posSeg, DTS_VIDEO_RATE_SECONDS);
+      if (mbps > 0) {
+        out->video_mbps = mbps;
+        out->video_rate_valid = 1;
+        out->video_rate_reported = 0;
+      }
       if (hls.dv7 && video_tem_dolby_vision()) {
         out->dv_profile = 8;
         out->dv_compatibility = 1;

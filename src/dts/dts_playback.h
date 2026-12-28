@@ -3,6 +3,7 @@
 #include "dts_media.h"
 #include "dts_subtitles.h"
 #include "dts_engine.h"
+#define DTS_VIDEO_RATE_SECONDS 3
 typedef struct DtsPlayback DtsPlayback;
 typedef struct {
   int prepared, failed, eof, revision, native_loaded;

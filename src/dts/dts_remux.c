@@ -1713,6 +1713,10 @@ static int emitVideo(DtsRemuxGen *g, int target, DtsRemuxStats *st, char *err, s
       }
       /* nn <= 0: left as is; the muxer's own filter converts it, as before */
     }
+#if defined(NV_WEBOS_HLS_TEST) && defined(NV_DV_FEL)
+    if (g->src->webos && target >= 0 && st && st->video_pkts < DTS_HLS_VIDEO_SAMPLES)
+      st->video_samples[st->video_pkts] = (DtsRemuxVideoSample){ ps, p->size };
+#endif
     int rr = writePkt(g, p, g->src->vtb, g->ov, st, 1);
     if (rr < 0) { fail(err, errn, g->wfail ? "Client closed" : "Mux video", rr); return g->wfail ? -2 : -1; }
   }

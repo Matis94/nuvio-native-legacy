@@ -69,6 +69,7 @@ typedef struct {
 
 typedef struct {
   char picture[64], mode[64], format[64], route[128];
+  char video_rate[48];
   char audio[80], buffered[24], queued[72];
   HudDetail details[FEL_DETAIL_COUNT];
   int fel, dolby;
@@ -196,6 +197,11 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
              info->buffer_estimated ? "~" : "", info->buffered);
 
   if (!hud->fel) {
+    if (info->video_rate_valid)
+      snprintf(hud->video_rate, sizeof hud->video_rate, "%.1f Mb/s%s", info->video_mbps,
+               info->video_rate_reported ? " · reported by TV" : "");
+    else if (info->width > 0 || info->codec[0])
+      snprintf(hud->video_rate, sizeof hud->video_rate, "—");
     int dolby = !strcasecmp(info->hdr, "DolbyVision") || !strcasecmp(info->hdr, "dolby_vision");
     if (info->dv_profile && (dolby || !info->hdr[0])) {
       const char *sub = info->dv_profile == 8 && info->dv_compatibility == 1 ? ".1" : "";
@@ -262,7 +268,8 @@ static void fel_card_draw(const PlaybackHud *hud, const char *heading,
 static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, const char *avail) {
   float stream_height = fel_card_height(hud, FEL_LAYERS, FEL_OUTPUT);
   float output_height = fel_card_height(hud, FEL_OUTPUT, FEL_DETAIL_COUNT);
-  int video_rows = !!hud->picture[0] + !!hud->mode[0] + !!hud->format[0] + !!hud->route[0];
+  int video_rows = !!hud->picture[0] + !!hud->mode[0] + !!hud->format[0] +
+                   !!hud->video_rate[0] + !!hud->route[0];
   int buffer_rows = !!hud->buffered[0] + !!hud->queued[0];
   float height = 20 + 36 + HUD_SECTION + HUD_ROW * video_rows + 18 +
     (HUD_SECTION + HUD_ROW) * !!hud->audio[0] +
@@ -279,6 +286,7 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
   row("Picture", hud->picture, x, &y);
   row(hud->dolby ? "Dolby Vision" : "HDR", hud->mode, x, &y);
   row("Video format", hud->format, x, &y);
+  row("Video bitrate", hud->video_rate, x, &y);
   row("Playback", hud->route, x, &y);
 
   if (hud->audio[0]) {

@@ -142,7 +142,7 @@ typedef struct {
   char lines[VIDEO_FEL_HUD_ROWS][128];
   char audio[24], codec[32], hdr[24], route[16];
   double fps, buffered, video_mbps;
-  int buffer_estimated, video_rate_valid;
+  int buffer_estimated, video_rate_valid, video_rate_reported;
   int width, height, depth, channels, audio_hz;
   int fel_active, dv_profile, dv_compatibility;
 } VideoHudInfo;

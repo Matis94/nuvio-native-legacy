@@ -28,7 +28,6 @@
 #define DTS_FEED_AHEAD_SECONDS 6.0
 /* Use the SHVC budget from Load onward, including while its clock is starting. */
 #define DTS_SHVC_FEED_AHEAD_SECONDS 2.5
-#define DTS_VIDEO_RATE_SECONDS 3
 #define DTS_SHVC_PROBE_WAIT_SECONDS 1.25
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
@@ -729,8 +728,8 @@ static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
     p->status.buffer = b;
     p->status.buffered_until = fmax(0, fmin(audio_pts, video_pts));
 #ifdef NV_DV_FEL
-    /* Read-ahead fills the EL history early. Only count the part the viewer has played. */
-    if (p->status.info.dovi_shvc && p->load_complete && p->clock_seen && !p->pause &&
+    /* Read-ahead fills the video history early. Only count what the viewer has played. */
+    if (p->load_complete && p->clock_seen && !p->pause &&
         p->presented >= p->preroll_target + DTS_VIDEO_RATE_SECONDS &&
         p->presented >= p->video_rate_measured_at + 1.0) {
       int64_t end_ns = llround(p->presented * 1e9);

@@ -5919,6 +5919,10 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     f->data=e->dv7_buffer; f->size=(int)size;
     break;
   }
+#ifdef NV_DV_FEL
+  if (!shvc && result == 1 && f->kind == DTS_VIDEO)
+    record_video_bytes(e, f->pts_ns, f->size);
+#endif
 #ifdef NV_DTS_PICTURE_DIAG
   if(result==1 && f->kind==DTS_VIDEO && e->picture_count<120) {
     e->picture_count++;

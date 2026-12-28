@@ -840,15 +840,16 @@ int main(int argc,char **argv) {
  }
 #ifdef NV_DV_TRUEHD_TEST
 #ifdef NV_EARC_TEST
- if(!strcmp(argv[1],"fel-el-rate")) {
-  scenario=SEEK_PREROLL;truehd_fixture=1;test_dts_off=1;
-  dts_playback_next_dv(1);dts_playback_next_fel(1);
+ if(!strcmp(argv[1],"fel-el-rate") || !strcmp(argv[1],"video-rate")) {
+  int fel = !strcmp(argv[1],"fel-el-rate");
+  scenario=SEEK_PREROLL;truehd_fixture=fel;test_dts_off=fel;
+  dts_playback_next_dv(1);dts_playback_next_fel(fel);
   p=start(0,4,NULL,0,0);s=wait_status(p,0,0);
   wait_count(&accepted,1);
   emit("{\"currentTime\":{\"currentTime\":2999}}");
   wait_settled();
   dts_playback_status(p,&s);
-  assert(s.info.dovi_shvc && !s.video_rate_valid);
+  assert(s.info.dovi_shvc == fel && !s.video_rate_valid);
   emit("{\"currentTime\":{\"currentTime\":3000}}");
   for (int i=0;i<1500 && !s.video_rate_valid;i++) {
    nap();dts_playback_status(p,&s);
@@ -872,7 +873,7 @@ int main(int argc,char **argv) {
   }
   assert(s.video_rate_valid && s.video_mbps == 10);
   dts_playback_close(p);
-  puts("FEL EL bitrate uses three seconds of presented video and resets on seek");return 0;
+  printf("%s bitrate uses three seconds of presented video and resets on seek\n",fel?"FEL EL":"Video");return 0;
  }
  if(!strcmp(argv[1],"fel-truehd-earc")) {
   scenario=DV_MAPPING;truehd_fixture=1;test_dts_off=1;
