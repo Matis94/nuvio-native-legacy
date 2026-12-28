@@ -73,6 +73,12 @@ void dts_engine_p7_mapping(DtsEngine *e,int enabled) {assert(e);last_p7_mapping=
 #endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e,int enabled) { (void)e; (void)enabled; }
+int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,uint64_t *bytes) {
+ assert(end_ns - start_ns == INT64_C(3000000000));
+ assert(start_ns >= (int64_t)(e->base * 1e9));
+ *bytes = e->base < 100 ? 5250000 : 3750000;
+ return 1;
+}
 int dts_pipeline_trace_scene(DtsPipeline *p,double seconds) { (void)p; (void)seconds; return 0; }
 #endif
 #ifdef NV_EARC_TEST
@@ -834,6 +840,40 @@ int main(int argc,char **argv) {
  }
 #ifdef NV_DV_TRUEHD_TEST
 #ifdef NV_EARC_TEST
+ if(!strcmp(argv[1],"fel-el-rate")) {
+  scenario=SEEK_PREROLL;truehd_fixture=1;test_dts_off=1;
+  dts_playback_next_dv(1);dts_playback_next_fel(1);
+  p=start(0,4,NULL,0,0);s=wait_status(p,0,0);
+  wait_count(&accepted,1);
+  emit("{\"currentTime\":{\"currentTime\":2999}}");
+  wait_settled();
+  dts_playback_status(p,&s);
+  assert(s.info.dovi_shvc && !s.video_rate_valid);
+  emit("{\"currentTime\":{\"currentTime\":3000}}");
+  for (int i=0;i<1500 && !s.video_rate_valid;i++) {
+   nap();dts_playback_status(p,&s);
+  }
+  assert(s.video_rate_valid && s.video_mbps == 14);
+  dts_playback_seek(p,100);
+  dts_playback_status(p,&s);
+  assert(!s.video_rate_valid);
+  wait_count(&loads,2);
+  for (int i=0;i<1500 && (!s.native_loaded || s.start_position != 100);i++) {
+   nap();dts_playback_status(p,&s);
+  }
+  assert(s.native_loaded && s.start_position == 100);
+  emit("{\"currentTime\":{\"currentTime\":102999}}");
+  wait_settled();
+  dts_playback_status(p,&s);
+  assert(!s.video_rate_valid);
+  emit("{\"currentTime\":{\"currentTime\":103000}}");
+  for (int i=0;i<1500 && !s.video_rate_valid;i++) {
+   nap();dts_playback_status(p,&s);
+  }
+  assert(s.video_rate_valid && s.video_mbps == 10);
+  dts_playback_close(p);
+  puts("FEL EL bitrate uses three seconds of presented video and resets on seek");return 0;
+ }
  if(!strcmp(argv[1],"fel-truehd-earc")) {
   scenario=DV_MAPPING;truehd_fixture=1;test_dts_off=1;
   dts_playback_next_dv(1);dts_playback_next_fel(1);dts_playback_next_earc(receiverFormats);

@@ -184,6 +184,7 @@ struct FelShvc {
   Meta *meta;                   /* of the access unit being read */
   Buffer sets, made_sets, scratch, key, rpu;    /* rpu: the last one for a main picture alone */
   Unit *units, **units_end;
+  size_t el_input_bytes;
 };
 
 #define TRY(call) \
@@ -2109,6 +2110,9 @@ parse_nal (FelShvc * s, int layer, const uint8_t * nal, size_t size, int64_t pts
   }
   if (nal[0] & 1 || nal[1] >> 3)
     return FELSHVC_OK;          /* layers of another extension */
+  /* VCL and parameter sets of the original EL, inside the type 63 wrapper. */
+  if (layer == EL && type <= NAL_PPS)
+    s->el_input_bytes += size;
   if (type <= NAL_RASL_R || (type >= NAL_BLA_W_LP && type <= NAL_CRA)) {
     if (!(nal[1] & 7))
       return bad_data (s, "damaged NAL unit header");
@@ -2943,6 +2947,7 @@ felshvc_push (FelShvc * s, FelShvcLayer track, const uint8_t * data, size_t size
 
   if (s->result != FELSHVC_OK)
     return s->result;
+  s->el_input_bytes = 0;
   while (next_nal (s, data, size, &pos, &nal, &nal_size))
     TRY (parse_nal (s, track, nal, nal_size, pts));
   TRY (s->result);
@@ -2953,6 +2958,12 @@ felshvc_push (FelShvc * s, FelShvcLayer track, const uint8_t * data, size_t size
   free_meta (s->meta);
   s->meta = NULL;
   return advance (s);
+}
+
+size_t
+felshvc_input_el_bytes (const FelShvc * s)
+{
+  return s->el_input_bytes;
 }
 
 bool

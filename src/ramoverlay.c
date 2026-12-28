@@ -216,7 +216,14 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   const char *layers = strstr(info->lines[0], " | ");
   size_t route_len = layers ? (size_t)(layers - info->lines[0]) : strlen(info->lines[0]);
   snprintf(hud->route, sizeof hud->route, "%.*s", (int)route_len, info->lines[0]);
-  if (layers) detail_wrap(&hud->details[FEL_LAYERS], layers + 3, 1);
+  if (layers) {
+    char text[160];
+    if (info->video_rate_valid)
+      snprintf(text, sizeof text, "%s · EL %.1f Mb/s", layers + 3, info->video_mbps);
+    else
+      snprintf(text, sizeof text, "%s · EL —", layers + 3);
+    detail_wrap(&hud->details[FEL_LAYERS], text, 1);
+  }
   detail_wrap(&hud->details[FEL_STATE], info->lines[2], 1);
   detail_wrap(&hud->details[FEL_FEED], info->lines[1], 2);
   detail_wrap(&hud->details[FEL_DECODER], info->lines[3], 2);

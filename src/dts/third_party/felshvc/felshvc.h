@@ -132,6 +132,8 @@ void felshvc_set_webos26 (FelShvc * s, bool webos26);
  * be pushed on their own first, as NAL units. */
 FelShvcResult felshvc_push (FelShvc * s, FelShvcLayer track,
     const uint8_t * data, size_t size, int64_t pts);
+/* Original EL video bytes from the last successful push. */
+size_t felshvc_input_el_bytes (const FelShvc * s);
 bool felshvc_pull (FelShvc * s, FelShvcUnit * unit);
 
 /* Forget all pictures (seek). */

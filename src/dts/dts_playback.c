@@ -28,6 +28,7 @@
 #define DTS_FEED_AHEAD_SECONDS 6.0
 /* Use the SHVC budget from Load onward, including while its clock is starting. */
 #define DTS_SHVC_FEED_AHEAD_SECONDS 2.5
+#define DTS_VIDEO_RATE_SECONDS 3
 #define DTS_SHVC_PROBE_WAIT_SECONDS 1.25
 #define DTS_STALL_SECONDS 8.0
 #define DTS_STALL_SEEK_SECONDS 2.0
@@ -81,6 +82,7 @@ struct DtsPlayback {
 #ifdef NV_DV_FEL
   int trace_scene_requested;
   double trace_scene_position;
+  double video_rate_measured_at;
 #endif
 #ifdef NV_EARC_TEST
   unsigned (*earc_formats)(void);
@@ -339,6 +341,10 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   p->status.buffer = (DtsBufferInfo){0};
   p->status.buffered_until = 0;
   p->status.buffering_ms = 0;
+#ifdef NV_DV_FEL
+  p->status.video_rate_valid = 0;
+  p->video_rate_measured_at = 0;
+#endif
   p->load_complete = 0;
   pthread_mutex_unlock(&p->lock);
   /* Keep the existing DV plane paused while configuring the new audio and
@@ -607,6 +613,10 @@ static int reposition(DtsPlayback *p,int stream,int core,double target,DtsFrame 
     p->status.info=*info;p->status.eof=0;
     if(stream!=before.audio_stream) p->status.revision++;
     p->status.buffer=(DtsBufferInfo){0};p->status.buffered_until=0;
+#ifdef NV_DV_FEL
+    p->status.video_rate_valid = 0;
+    p->video_rate_measured_at = 0;
+#endif
     p->presented=p->preroll_target=target;p->clock_seen=0;
     p->clock_guard=1;p->clock_target=target;p->clock_advances=0;p->clock_anchor=target;
     p->pause_dirty=p->volume_dirty=1;
@@ -718,6 +728,19 @@ static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
   } else {
     p->status.buffer = b;
     p->status.buffered_until = fmax(0, fmin(audio_pts, video_pts));
+#ifdef NV_DV_FEL
+    /* Read-ahead fills the EL history early. Only count the part the viewer has played. */
+    if (p->status.info.dovi_shvc && p->load_complete && p->clock_seen && !p->pause &&
+        p->presented >= p->preroll_target + DTS_VIDEO_RATE_SECONDS &&
+        p->presented >= p->video_rate_measured_at + 1.0) {
+      int64_t end_ns = llround(p->presented * 1e9);
+      uint64_t bytes = 0;
+      p->status.video_rate_valid = dts_engine_video_bytes(p->engine,
+          end_ns - DTS_VIDEO_RATE_SECONDS * INT64_C(1000000000), end_ns, &bytes);
+      p->status.video_mbps = bytes * 8.0 / (DTS_VIDEO_RATE_SECONDS * 1e6);
+      p->video_rate_measured_at = p->presented;
+    }
+#endif
   }
   pthread_mutex_unlock(&p->lock);
 }
@@ -802,6 +825,9 @@ static void *run(void *user) {
     int ext_quiet = ext_live && p->ext_offset_quiet;
     if (ext_dirty || ext_live) { ext_offset = p->ext_offset_ms; p->ext_offset_dirty = 0; p->ext_offset_live = 0; p->ext_offset_quiet = 0; }
     audio = p->audio_dirty; p->audio_dirty = 0;
+#ifdef NV_DV_FEL
+    if (seek || audio) p->status.video_rate_valid = 0;
+#endif
     new_stream = p->audio_stream; target = p->target;
     if (p->ext_swap) {
       p->ext_swap = 0; p->ext_swap_now = 1;
@@ -1717,7 +1743,14 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
 }
 void dts_playback_status(DtsPlayback *p, DtsPlaybackStatus *out) {
   if (!p || !out) return;
-  pthread_mutex_lock(&p->lock); *out = p->status; out->native_loaded = p->load_complete; pthread_mutex_unlock(&p->lock);
+  pthread_mutex_lock(&p->lock);
+  *out = p->status;
+  out->native_loaded = p->load_complete;
+#ifdef NV_DV_FEL
+  if (p->seek_dirty || p->audio_dirty || p->stop || p->status.failed)
+    out->video_rate_valid = 0;
+#endif
+  pthread_mutex_unlock(&p->lock);
 }
 int dts_playback_event(DtsPlayback *p, char *json, size_t n) {
   int have;

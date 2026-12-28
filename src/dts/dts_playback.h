@@ -11,6 +11,10 @@ typedef struct {
   char media_id[64], error[160];
   DtsBufferInfo buffer;
   double buffered_until;
+#ifdef NV_DV_FEL
+  double video_mbps;
+  int video_rate_valid;
+#endif
   double start_position; /* Position applied by the latest successful Load. */
   unsigned buffering_ms; /* Worker-managed refill; user pause remains separate. */
   int ext_cut_s, ext_speed; /* audio of another version: other cut (s) / other speed */
