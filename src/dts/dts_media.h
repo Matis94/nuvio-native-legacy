@@ -29,7 +29,11 @@ typedef struct {
   int dovi_shvc; /* P8.1 RPU with two-layer SHVC via the parser relay. */
   int earc_codec; /* Original compressed codec carried in pre-packed HDMI bursts. */
   int earc_atmos;
+  int video_only; /* The demuxer verified a supported P7 MKV with no audio streams. */
 } DtsMediaInfo;
+static inline int dts_media_video_only(const DtsMediaInfo *info) {
+  return info && info->video_only;
+}
 typedef struct {
   int kind, stream_index;
   const unsigned char *data;

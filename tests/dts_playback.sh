@@ -20,6 +20,8 @@ else
 fi
 if [[ ${NV_TEST_EARC:-0} == 1 ]];then
  "$tmp/test" fel-truehd-earc
+ "$tmp/test" fel-silent
+ "$tmp/test" p8-silent
  "$tmp/test" fel-el-rate
  FEL_DIAGNOSTICS=1 "$tmp/test" fel-el-rate
  FEL_DIAGNOSTICS=1 "$tmp/test" video-rate

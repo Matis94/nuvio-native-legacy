@@ -356,7 +356,7 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   double began = clockSeconds(CLOCK_MONOTONIC), opened;
   int reused=source_ready,defer_start=stream<0 && target>0;
   info=dts_engine_info(p->engine);
-  if(!reused && reuse && info && stream>=0) {
+  if(!reused && reuse && info && (stream>=0 || dts_media_video_only(info))) {
     nativeEvent(p,"{\"dtsStage\":{\"name\":\"source-seek-requested\"}}");
     if(p->ext_swap_now) {
       /* Another version: only it is reopened, this source stays (owner,
@@ -417,7 +417,8 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
     pthread_mutex_unlock(&p->lock);
     nativeEvent(p,"{\"dtsStage\":{\"name\":\"startup-resume\"}}");
   }
-  if (stream < 0 && info && !reused && !p->external) {
+  const int video_only = dts_media_video_only(info);
+  if (stream < 0 && info && !reused && !p->external && !video_only) {
     int i, count = 0, desired = -1, matches = 0, first_audio = -1;
     for (i = 0; i < info->n_tracks; i++) {
       const DtsTrack *t = &info->tracks[i];
@@ -473,11 +474,10 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   if(pct_resume && stream>=0 && dts_engine_seek(p->engine,target)<0) {
     fail(p,dts_engine_error(p->engine));return 0;
   }
-  /* External audio has no track to match, so the deferred start seek above
-   * never ran: both files were read from 0 and trimmed up to the position
-   * (owner's log 07/11: a minute of catch-up, the CPU budget tripped by
-   * converting the skipped audio). Seek the source and the other version. */
-  if(p->external && target>0 && (pct_resume || (defer_start && !reused)) &&
+  /* No embedded track is selected for external audio or video-only FEL.
+   * In both cases an initial seek deferred until after track discovery must
+   * still run. */
+  if((p->external || video_only) && target>0 && (pct_resume || (defer_start && !reused)) &&
      dts_engine_seek(p->engine,target)<0) {
     fail(p,dts_engine_error(p->engine));return 0;
   }
@@ -721,7 +721,7 @@ static void reportRate(DtsPlayback *p, DtsRate *rate, double presented,
   }
   memset(rate, 0, sizeof *rate); rate->start = now;
 }
-static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
+static void reportBuffer(DtsPlayback *p, double buffered_end) {
   DtsBufferInfo b;
   dts_engine_buffer_info(p->engine, &b);
   pthread_mutex_lock(&p->lock);
@@ -730,7 +730,7 @@ static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
     p->status.buffered_until = 0;
   } else {
     p->status.buffer = b;
-    p->status.buffered_until = fmax(0, fmin(audio_pts, video_pts));
+    p->status.buffered_until = fmax(0, buffered_end);
 #ifdef NV_DV_FEL
     /* Read-ahead fills the video history early. Only count what the viewer has played. */
     if (p->load_complete && p->clock_seen && !p->pause &&
@@ -757,9 +757,9 @@ static int refillTail(const DtsBufferInfo *b) {
   return b->total>0 && b->position>=b->total-b->contiguous_bytes;
 }
 static int refillFullReady(double since,double wall,int pending,int preroll,int complete,
-                           double audio,double video,double target) {
+                           double buffered_end,double target) {
   return since>=0 && wall-since>=DTS_REFILL_FULL_SECONDS && pending && !preroll && complete &&
-         audio>=target+DTS_REFILL_MIN_SECONDS && video>=target+DTS_REFILL_MIN_SECONDS;
+         buffered_end>=target+DTS_REFILL_MIN_SECONDS;
 }
 static void refillPublish(DtsPlayback *p,int active,double elapsed) {
   unsigned ms=active?(unsigned)(fmax(0,elapsed)*1000)+1:0;
@@ -815,8 +815,15 @@ static void *run(void *user) {
   if (!prepare(p, stream, core, position)) goto done;
   pthread_mutex_lock(&p->lock);position=p->preroll_target;pthread_mutex_unlock(&p->lock);
   timestamp_anchor=position;resetStall(&stall,position);
-  stream = dts_engine_info(p->engine)->audio_stream;
+  const DtsMediaInfo *initial_info = dts_engine_info(p->engine);
+  stream = initial_info->audio_stream;
+  if (dts_media_video_only(initial_info)) {
+    seek_preroll = 1;
+    fed_audio = fed_video = position;
+  }
   for (;;) {
+    const DtsMediaInfo *info = dts_engine_info(p->engine);
+    const int video_only = dts_media_video_only(info);
     int stop, pause, pause_dirty, seek, audio, new_stream, audio_error, complete, clock_seen;
     int subtitle, subtitle_stream, volume, volume_dirty, clock_advances;
     double target, presented, preroll;
@@ -828,7 +835,7 @@ static void *run(void *user) {
     int ext_live = !seek && p->ext_offset_dirty && p->ext_offset_live;
     int ext_quiet = ext_live && p->ext_offset_quiet;
     if (ext_dirty || ext_live) { ext_offset = p->ext_offset_ms; p->ext_offset_dirty = 0; p->ext_offset_live = 0; p->ext_offset_quiet = 0; }
-    audio = p->audio_dirty; p->audio_dirty = 0;
+    audio = p->audio_dirty && !video_only; p->audio_dirty = 0;
 #ifdef NV_DV_FEL
     if (seek || audio) p->status.video_rate_valid = 0;
 #endif
@@ -888,6 +895,7 @@ static void *run(void *user) {
       fflush(stdout);
     }
     double wall = clockSeconds(CLOCK_MONOTONIC);
+    const double buffered_end = video_only ? fed_video : fmin(fed_audio, fed_video);
 #ifdef NV_DTS_WEBOS_RECOVERY
     if(!network_hold && !dv_audio_hold)refill_full_since=-1;
     if(network_hold && (seek || audio)) {
@@ -897,7 +905,7 @@ static void *run(void *user) {
     }
     if(!network_hold && !seek && !audio && !pause && !eof && complete && clock_seen &&
        !seek_preroll && !dv_audio_hold && !fast_pending &&
-       (fed_audio-presented<0.5 || fed_video-presented<0.5)) {
+       buffered_end-presented<0.5) {
       DtsBufferInfo b;dts_engine_buffer_info(p->engine,&b);
       if(b.capacity_bytes>0 && !refillTail(&b) && b.contiguous_bytes<refillGoal(&b)) {
         network_hold=1;network_since=wall;network_target=presented;p->starved=0;
@@ -909,11 +917,10 @@ static void *run(void *user) {
     if(network_hold) {
       DtsBufferInfo b;dts_engine_buffer_info(p->engine,&b);
       if(pause)network_since=wall;
-      int enough=fed_audio>=network_target+DTS_REFILL_SECONDS &&
-                 fed_video>=network_target+DTS_REFILL_SECONDS;
+      int enough=buffered_end>=network_target+DTS_REFILL_SECONDS;
       int bytes_ready=b.contiguous_bytes>=refillGoal(&b) || refillTail(&b);
       int full_ready=refillFullReady(refill_full_since,wall,have_frame,seek_preroll,complete,
-                                    fed_audio,fed_video,network_target);
+                                    buffered_end,network_target);
       /* Audio of another version (owner's log 11/11): the TV full with
        * enough of both for a while is not a missing network; waiting on
        * the byte goal there only stood still until the fallback. */
@@ -980,11 +987,11 @@ static void *run(void *user) {
     }
     if (!dv_audio_hold && !network_hold && (recovery_waiting || (complete && clock_seen)) && stalled(&stall, wall, DTS_STALL_SEEK_SECONDS)) native_unhealthy = 1;
     if (pause || dv_audio_hold || network_hold || (!recovery_waiting && (!complete || !clock_seen || seek_preroll)) || eof) stall.full_since = -1;
-    const int shvc = dts_engine_info(p->engine)->dovi_shvc;
+    const int shvc = info->dovi_shvc;
     if (pause || dv_audio_hold || network_hold) stall.shvc_paced_since = -1;
     const double feed_ahead = shvc && stall.shvc_probe_from < 0 ?
       DTS_SHVC_FEED_AHEAD_SECONDS : DTS_FEED_AHEAD_SECONDS;
-    reportRate(p, &rate, presented, fed_audio, fed_video, clock_seen,
+    reportRate(p, &rate, presented, video_only ? presented : fed_audio, fed_video, clock_seen,
                pause || network_hold, complete, seek_preroll, shvc ? feed_ahead : 0,
                clock_seen ? wall-stall.changed_at : 0);
     /* The other version stopped answering after its reconnections: said once
@@ -1023,7 +1030,7 @@ static void *run(void *user) {
       int full_ready=0;
 #ifdef NV_DTS_WEBOS_RECOVERY
       full_ready=refillFullReady(refill_full_since,wall,have_frame,seek_preroll,complete,
-                                fed_audio,fed_video,hold_target);
+                                buffered_end,hold_target);
 #endif
       if(!pause && (((enough || full_ready) && bytes_ready) || wall-hold_since>=DTS_DV_AUDIO_HOLD_MAX_SECONDS)) {
         printf("[dts] dv-audio-hold-release reason=%s ms=%.0f aheadA=%.2f aheadV=%.2f contiguousKiB=%lld\n",
@@ -1224,7 +1231,7 @@ static void *run(void *user) {
       continue;
     }
 #endif
-    reportBuffer(p, fed_audio, fed_video);
+    reportBuffer(p, video_only ? fed_video : fmin(fed_audio, fed_video));
     /* Native load completion needs preroll even when opened paused. */
     if (paused && !seek_preroll && !dv_audio_hold && !network_hold && (complete || position > preroll + 2.0)) {
       cpu_window = clockSeconds(CLOCK_MONOTONIC); cpu_used = 0;
@@ -1416,8 +1423,8 @@ static void *run(void *user) {
        * hide later video packets and stall the native video presentation clock.
        * Native byte backpressure remains the fallback for extreme skew. */
       const double pace_from = shvc ? fmax(presented,preroll) : presented;
-      if (complete && fed_audio - pace_from > feed_ahead + 0.000001 &&
-          fed_video - pace_from > feed_ahead + 0.000001) {
+      const double lead = (video_only ? fed_video : fmin(fed_audio, fed_video)) - pace_from;
+      if (complete && lead > feed_ahead + 0.000001) {
         /* Probe only when our time limit is the blocker. The ordinary A/V
          * ceiling and the native byte limits still bound recovery. */
         if (shvc && stall.shvc_probe_from < 0 && !pause && !dv_audio_hold && !network_hold) {
@@ -1468,13 +1475,12 @@ static void *run(void *user) {
         stall.full_since = -1;
         const int reference = shvc && frame.kind == DTS_VIDEO && (frame.flags & DTS_FRAME_SHVC_REFERENCE);
         if (!reference) position = frame.pts_ns / 1e9;
-        /* A paused seek still needs the keyframe preroll and both streams at
-         * its target; Load completion alone does not establish video preroll
-         * for this decoder state. Resume can arrive during this feed. */
+        /* A paused seek waits for a display picture and any configured
+         * audio at the target. Load completion alone does not finish preroll. */
         if (seek_preroll && !reference && position >= preroll) {
           if (frame.kind == DTS_AUDIO) seek_audio = 1;
           else if (frame.kind == DTS_VIDEO) seek_video = 1;
-          if (seek_audio && seek_video) seek_preroll = 0;
+          if (seek_video && (video_only || seek_audio)) seek_preroll = 0;
         }
         if (frame.kind == DTS_AUDIO) { rate.audio++; if (position > fed_audio) fed_audio = position; }
         else {
@@ -1809,6 +1815,7 @@ void dts_playback_seek(DtsPlayback *p, double seconds) {
 void dts_playback_audio(DtsPlayback *p, int stream) {
   if (!p || stream < 0 || p->external) return;
   pthread_mutex_lock(&p->lock);
+  if (dts_media_video_only(&p->status.info)) { pthread_mutex_unlock(&p->lock); return; }
   if (!p->seek_dirty) p->target = p->presented;
   p->audio_stream = stream; p->audio_dirty = 1;
   p->status.buffer = (DtsBufferInfo){0};p->status.buffered_until = 0;
@@ -1817,6 +1824,7 @@ void dts_playback_audio(DtsPlayback *p, int stream) {
 void dts_playback_audio_at(DtsPlayback *p, int stream, double seconds) {
   if (!p || stream < 0 || p->external || !isfinite(seconds) || seconds >= 9e9) return;
   pthread_mutex_lock(&p->lock);
+  if (dts_media_video_only(&p->status.info)) { pthread_mutex_unlock(&p->lock); return; }
   if (!p->seek_dirty) p->target = seconds < 0 ? 0 : seconds;
   p->audio_stream = stream; p->audio_dirty = 1;
   p->status.buffer = (DtsBufferInfo){0};p->status.buffered_until = 0;

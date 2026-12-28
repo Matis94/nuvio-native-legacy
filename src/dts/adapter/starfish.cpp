@@ -108,7 +108,7 @@ struct Pipeline {
   /* Accepted controls belong to the worker. Native state callbacks never
    * clear these guards: a late/duplicate callback must not reissue controls. */
   bool loaded = false, want_play = false, play_issued = false, pause_issued = false, poisoned = false;
-  bool audio_fed = false, video_fed = false, started = false;
+  bool needs_audio = true, audio_fed = false, video_fed = false, started = false;
   bool backpressure_reported = false;
   uint64_t refused_feeds = 0;
   unsigned play_count = 0, pause_count = 0;
@@ -558,7 +558,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #else
   const bool earc = false;
 #endif
-  if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || (!earc && !audio_ok) ||
+  const bool video_only = dts_media_video_only(m);
+  const bool needs_audio = !earc && !video_only;
+  if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || (needs_audio && !audio_ok) ||
       (dv && !valid_dv) || (m->hdr[0] && strcmp(m->hdr,"SDR") && strcmp(m->hdr,"PQ") &&
       strcmp(m->hdr,"HDR10") && strcmp(m->hdr,"HLG") && !(dv && !strcmp(m->hdr,"DolbyVision")))) {
     p->error = "unsupported codec, HDR/Dolby Vision metadata, target or repeated load"; return 0;
@@ -572,9 +574,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   std::ostringstream j;
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
   if (!p->window.empty()) j << ",\"windowId\":" << quote(p->window.c_str());
-  if (earc) j << ",\"needAudio\":false";
+  if (!needs_audio) j << ",\"needAudio\":false";
   j << ",\"queryPosition\":false,\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":" << quote(v);
-  if (!earc) j << ",\"audio\":" << quote(pass ? pass : "AAC");
+  if (needs_audio) j << ",\"audio\":" << quote(pass ? pass : "AAC");
   j << "}";
   if (dv) j << ",\"DolbyHdrInfo\":{\"encryptionType\":\"clear\",\"profileId\":"
     << m->dovi_profile << ",\"trackType\":\"single\"}";
@@ -582,18 +584,18 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     << target_ns(target) << ",\"videoWidth\":" << m->width << ",\"videoHeight\":" << m->height;
   if (m->fps_num > 0 && m->fps_den > 0) j << ",\"videoFpsValue\":" << m->fps_num << ",\"videoFpsScale\":" << m->fps_den;
   j << "}";
-  if (!earc && dts) j << ",\"dtsInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  if (needs_audio && dts) j << ",\"dtsInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
-  else if (!earc && pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  else if (needs_audio && pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
-  else if (!earc) j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  else if (needs_audio) j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << ",\"profile\":2,\"format\":\"raw\"}";
   j << "},\"bufferingCtrInfo\":{\"srcBufferLevelVideo\":{\"minimum\":0,\"maximum\":8388608},\"srcBufferLevelAudio\":{\"minimum\":0,\"maximum\":2097152}}},\"transmission\":{\"contentsType\":\"LIVE\",\"trickType\":\"client-side\"}}}]}";
   /* Foreground notification is advisory: both reference players still Load
    * when it returns false. The visible application's state is already managed
    * by webOS; let Load report whether resources can actually be acquired. */
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
-      earc ? "eARC (video-only Starfish)" : (pass ? pass : "AAC"),m->channels); stage(p,"native-load-requested",d); }
+      earc ? "eARC (video-only Starfish)" : video_only ? "none" : (pass ? pass : "AAC"),m->channels); stage(p,"native-load-requested",d); }
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_codec=m->video_codec;
 #endif
@@ -647,7 +649,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #endif
     p->error = "Starfish Load refused"; return 0;
   }
-  p->error.clear(); p->loaded = true;
+  p->error.clear(); p->loaded = true; p->needs_audio = needs_audio;
 #ifdef NV_DV_FEL
   if (p->shvc_enabled && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
   fel_probe_progress(p);
@@ -665,11 +667,7 @@ static int play(void *ctx) {
   /* Some firmware completes Load synchronously before accepting any packets.
    * Both configured streams need their first packet before initial Play.
    * Once started, pause/resume controls keep their normal immediate ordering. */
-  bool needs_audio = true;
-#ifdef NV_EARC_TEST
-  needs_audio = !p->earc;
-#endif
-  if (!p->started && ((needs_audio && !p->audio_fed) || !p->video_fed)) return 1;
+  if (!p->started && ((p->needs_audio && !p->audio_fed) || !p->video_fed)) return 1;
   if (p->play_issued) return 1;
 #ifdef NV_DV_FEL
   if (p->shvc_enabled && !p->started && !p->shvc_display_aus && !p->shvc_preroll_full) {

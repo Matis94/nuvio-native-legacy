@@ -325,7 +325,8 @@ struct DtsEngine {
   int64_t video_rate_discarded_through;
   FelShvcUnit fel_unit; /* Returned bytes stay live until the next read or seek. */
   unsigned fel_inputs, fel_outputs, fel_outputs_with_residual;
-  int fel_eof, fel_reported_residual;
+  unsigned fel_inputs_with_el;
+  int fel_eof, fel_reported_residual, fel_seek_retried;
 #endif
   int neg_audio_logged;   /* encoder priming before 0 trimmed (once per media) */
   uint8_t *dv7_buffer;
@@ -2049,8 +2050,10 @@ static void reset_fel_shvc(DtsEngine *e) {
   e->fel_shvc = NULL;
   e->fel_unit = (FelShvcUnit){0};
   e->fel_inputs = e->fel_outputs = e->fel_outputs_with_residual = 0;
+  e->fel_inputs_with_el = 0;
   e->fel_eof = 0;
   e->fel_reported_residual = -1;
+  e->fel_seek_retried = 0;
 }
 #endif
 static void close_media(DtsEngine *e) {
@@ -2537,6 +2540,14 @@ static int reset_encoder(DtsEngine *e) {
   int r=avcodec_open2(e->enc,codec,NULL);
   return r<0?fail(e,"Audio encoder open",r):0;
 }
+static int configure_packet_reader(DtsEngine *e, double start, const char *allocation_error) {
+  e->in=av_packet_alloc(); e->out=av_packet_alloc();
+  if(!e->in || !e->out) return fail(e,allocation_error,0);
+  e->info.duration_ns=av_rescale_q(e->fmt->duration,AV_TIME_BASE_Q,NS);
+  e->info.start_ns=e->fmt->start_time==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->start_time,AV_TIME_BASE_Q,NS);
+  e->target_ns=(int64_t)(start*1000000000.0);
+  return start>0?dts_engine_seek(e,start):0;
+}
 static int configure_audio(DtsEngine *e,int core,double start) {
   int r;
   AVCodecParameters *ap=e->fmt->streams[e->info.audio_stream]->codecpar;
@@ -2560,8 +2571,6 @@ static int configure_audio(DtsEngine *e,int core,double start) {
   }
 #endif
   if(e->passthrough) {
-    e->in=av_packet_alloc(); e->out=av_packet_alloc();
-    if(!e->in || !e->out) return fail(e,"Audio queue allocation",0);
     e->info.channels=ap->ch_layout.nb_channels>0?ap->ch_layout.nb_channels:6;
     e->info.sample_rate=ap->sample_rate>0?ap->sample_rate:48000;
     if(dts_native) {
@@ -2574,10 +2583,7 @@ static int configure_audio(DtsEngine *e,int core,double start) {
       fflush(stdout);
     }
     snprintf(e->info.audio_codec,sizeof(e->info.audio_codec),"%s",avcodec_get_name(ap->codec_id));
-    e->info.duration_ns=e->fmt->duration==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->duration,AV_TIME_BASE_Q,NS);
-    e->info.start_ns=e->fmt->start_time==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->start_time,AV_TIME_BASE_Q,NS);
-    e->target_ns=(int64_t)(start*1000000000.0);
-    return start>0?dts_engine_seek(e,start):0;
+    return configure_packet_reader(e,start,"Audio queue allocation");
   }
   const AVCodec *decoder=avcodec_find_decoder(ap->codec_id);
   if(!decoder) return fail(e,"DTS decoder absent",0);
@@ -3160,6 +3166,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     return fail(e,"Finite VOD duration required",0);
   e->info.audio_stream=e->info.video_stream=-1;
   int external=dts_engine_external_active(e), unlisted=0;
+#ifdef NV_DV_FEL
+  unsigned audio_tracks = 0;
+#endif
   for(unsigned i=0;i<e->fmt->nb_streams;i++) {
     AVStream *s=e->fmt->streams[i]; AVCodecParameters *p=s->codecpar;
     if(av_packet_side_data_get(p->coded_side_data,p->nb_coded_side_data,AV_PKT_DATA_ENCRYPTION_INIT_INFO)
@@ -3167,6 +3176,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       return fail(e,"Encrypted media is unsupported",0);
     if(p->codec_type==AVMEDIA_TYPE_VIDEO && e->info.video_stream<0 && !(s->disposition&AV_DISPOSITION_ATTACHED_PIC))
       e->info.video_stream=i;
+#ifdef NV_DV_FEL
+    if(p->codec_type==AVMEDIA_TYPE_AUDIO) ++audio_tracks;
+#endif
     /* Dolby Vision path: AC-3/E-AC-3 normally pass through; the fixed-output
      * test still selects by SOURCE metadata before configuring its encoder. */
     if(!external && engine_feeds_audio(e, p)
@@ -3185,7 +3197,12 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     } else if(kind) unlisted++;
   }
   if(unlisted) { printf("[dts] %d track(s) over the list limit not listed (%d listed)\n",unlisted,e->info.n_tracks); fflush(stdout); }
-  if(e->info.video_stream<0 || (!external && e->info.audio_stream<0)) return fail(e,"Selected DTS track or video absent",0);
+  int video_only = 0;
+#ifdef NV_DV_FEL
+  video_only = !external && audio == -1 && (e->fel_enabled || e->allow_p7) && audio_tracks == 0;
+#endif
+  if(e->info.video_stream<0 || (!external && e->info.audio_stream<0 && !video_only))
+    return fail(e,"Selected DTS track or video absent",0);
 #ifdef NV_MP4_BD_TEST
   if(mp4_configure(e)<0)return -1;
 #endif
@@ -3269,6 +3286,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     }
     /* mp4toannexb preserves HEVC RPU NAL units; no video re-encode occurs. */
   }
+  if(video_only && ((!e->info.dovi_shvc && !e->dv7) || !e->fmt->iformat ||
+                    !strstr(e->fmt->iformat->name,"matroska")))
+    return fail(e,"Selected DTS track or video absent",0);
   e->info.width=vp->width; e->info.height=vp->height;
   snprintf(e->info.video_codec,sizeof(e->info.video_codec),"%s",avcodec_get_name(vp->codec_id));
   e->info.fps_num=v->avg_frame_rate.num; e->info.fps_den=v->avg_frame_rate.den;
@@ -3294,6 +3314,14 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     if(r<0) return fail(e,"Video filter allocation",r);
     avcodec_parameters_copy(e->bsf->par_in,vp); e->bsf->time_base_in=v->time_base;
     if((r=av_bsf_init(e->bsf))<0) return fail(e,"Video filter open",r);
+  }
+  if(video_only) {
+    e->info.video_only=1;
+    e->passthrough=1;
+    printf("[dv7] video-only input confirmed: audio streams=0 mode=%s\n",
+           e->info.dovi_shvc ? "SHVC/FEL" : "P8.1");
+    fflush(stdout);
+    return configure_packet_reader(e,start,"Video packet allocation");
   }
   return external?configure_external(e,start):configure_audio(e,core,start);
 }
@@ -5769,6 +5797,21 @@ int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVi
   return sampled;
 }
 
+static int fel_shvc_retry_seek(DtsEngine *e) {
+  if (!dts_media_video_only(&e->info) || e->fel_outputs || e->target_ns <= 0 || e->fel_seek_retried)
+    return 0;
+  /* A Matroska cue can point at a BL keyframe. Start decoding from an
+   * earlier cue while leaving the playback target in place for preroll. */
+  const int64_t target = e->target_ns;
+  const double anchor = fmax(0.0, target / 1e9 - 10.0);
+  printf("[fel-shvc] video-only seek retry target=%.3f anchor=%.3f\n",target/1e9,anchor);
+  fflush(stdout);
+  if (dts_engine_seek(e,anchor)<0) return -1;
+  e->target_ns = target;
+  e->fel_seek_retried = 1;
+  return 1;
+}
+
 static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
   if (!e->fel_shvc) {
     if (eos) return fail(e,"No SHVC/FEL input before EOF",0);
@@ -5805,16 +5848,25 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
   } else {
     ++e->fel_inputs;
     result = felshvc_push(e->fel_shvc,FELSHVC_BL,f->data,f->size,f->pts_ns);
+    const size_t el_bytes = felshvc_input_el_bytes(e->fel_shvc);
+    e->fel_inputs_with_el += el_bytes != 0;
     if (result == FELSHVC_OK)
-      record_video_bytes(e, f->pts_ns, f->size, felshvc_input_el_bytes(e->fel_shvc));
+      record_video_bytes(e, f->pts_ns, f->size, el_bytes);
     if (e->fel_inputs <= 3 || (!e->fel_outputs && e->fel_inputs % 30 == 0))
-      printf("[fel-shvc] input AU=%u pts_ns=%lld bytes=%zu status=%d\n",
-             e->fel_inputs,(long long)f->pts_ns,f->size,result);
+      printf("[fel-shvc] input AU=%u pts_ns=%lld bytes=%zu elBytes=%zu status=%d\n",
+             e->fel_inputs,(long long)f->pts_ns,f->size,el_bytes,result);
   }
   if (result != FELSHVC_OK) {
+    const char *reason = felshvc_reason(e->fel_shvc);
     printf("[fel-shvc] converter error status=%d input=%u output=%u reason=%s\n",
-           result,e->fel_inputs,e->fel_outputs,felshvc_reason(e->fel_shvc));
+           result,e->fel_inputs,e->fel_outputs,reason);
     fflush(stdout);
+    if (!strcmp(reason,"the layers have no keyframe in common") ||
+        !strcmp(reason,"one layer is too far ahead of the other") ||
+        !strcmp(reason,"an access unit without enhancement layer")) {
+      const int retry = fel_shvc_retry_seek(e);
+      if (retry) return retry < 0 ? -1 : 0;
+    }
     return fail(e,"SHVC/FEL conversion failed",0);
   }
   if (eos || e->fel_inputs <= 3) fflush(stdout);
@@ -5823,10 +5875,16 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
 
 static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   if (!e->fel_shvc || !felshvc_pull(e->fel_shvc,&e->fel_unit)) {
-    if (!e->fel_outputs && (e->fel_eof || e->fel_inputs >= 120)) {
-      printf("[fel-shvc] no paired keyframe input=%u reason=%s\n",
-             e->fel_inputs,felshvc_reason(e->fel_shvc));
+    const int video_only = dts_media_video_only(&e->info);
+    /* Allow a wider keyframe search from the beginning or on the single
+     * video-only retry. Keep the existing startup limit for A/V sources. */
+    const unsigned limit = video_only && (e->fel_seek_retried || e->target_ns == 0) ? 240 : 120;
+    if (!e->fel_outputs && (e->fel_eof || e->fel_inputs >= limit)) {
+      printf("[fel-shvc] no paired keyframe input=%u withEL=%u eof=%d reason=%s\n",
+             e->fel_inputs,e->fel_inputs_with_el,e->fel_eof,felshvc_reason(e->fel_shvc));
       fflush(stdout);
+      const int retry = fel_shvc_retry_seek(e);
+      if (retry) return retry < 0 ? -1 : 0;
       return fail(e,"SHVC/FEL produced no units",0);
     }
     return 0;

@@ -22,7 +22,7 @@ static atomic_int allow_decode_failure, transport_stalled, release_transport, st
 static atomic_int jam_native, native_full, seek_failure;
 static atomic_int timestamp_fault, timestamp_fail_open, timestamp_block_open, timestamp_open_entered;
 static int last_dv, audio_reconfigs, audio_fail_once, missing_dv;
-static int truehd_fixture, hidden_dts_fixture, late_dv_fixture;
+static int truehd_fixture, hidden_dts_fixture, late_dv_fixture, silent_dv_fixture, silent_shvc;
 static atomic_int prime_block, prime_entered, prime_release;
 static int prime_serial;
 static int seamless_fixture, flush_refuse, audio_format_change, stale_clock;
@@ -218,6 +218,13 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
   if(earcTrack(&e->info)<0) return -1;
  }
 #endif
+ if (silent_dv_fixture) {
+  assert(stream == -1);
+  e->info.video_only=1;
+  e->info.dovi_shvc=silent_shvc; e->info.dovi_el_present=silent_shvc;
+  e->info.audio_stream=-1; e->info.audio_codec[0]=0;
+  e->info.channels=e->info.sample_rate=0; e->info.n_tracks=1;
+ }
  e->core=core;e->base=target;e->serial=0;return 0;
 }
 int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
@@ -283,7 +290,7 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   while(!atomic_load(&allow_decode_failure) && !atomic_load(&e->cancelled)) nap();
  if((scenario==CORE_RECOVERY && !e->core) ||
     scenario==NO_CORE_FAIL) return -1;
- if(scenario==EOF_MODE && e->serial==3) return 0;
+ if((scenario==EOF_MODE && e->serial==3) || (silent_dv_fixture && e->serial==12)) return 0;
  if(atomic_load(&e->cancelled)) return -1;
  if(scenario==SUSTAINED && atomic_load(&stall_transport)) {
   atomic_store(&transport_stalled,1);
@@ -314,6 +321,13 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   }
  }
  if((scenario==SUBTITLES || scenario==SUB_FLOOD) && !(e->serial%2)) { f->kind=DTS_SUBTITLE;f->stream_index=20; }
+ if (silent_dv_fixture) {
+  f->kind=DTS_VIDEO; f->stream_index=0;
+  if (e->serial==1) {
+   if (silent_shvc) f->flags=DTS_FRAME_SHVC_REFERENCE;
+   else f->pts_ns-=INT64_C(200000000);
+  }
+ }
  return 1;
 }
 int dts_engine_seek(DtsEngine *e,double target) {
@@ -338,6 +352,7 @@ int dts_pipeline_load(DtsPipeline *p,const DtsMediaInfo *m,double t) {
 }
 int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  assert(p->loaded);int refused=0;
+ if (silent_dv_fixture) assert(f->kind == DTS_VIDEO);
 #ifdef DTS_REFILL_FIXTURE
  if(!p->running && atomic_load(&refill_limit_pts)>0 && f->pts_ns>atomic_load(&refill_limit_pts)) {
   atomic_fetch_add(&native_full,1);return 0;
@@ -848,6 +863,34 @@ int main(int argc,char **argv) {
  }
 #ifdef NV_DV_TRUEHD_TEST
 #ifdef NV_EARC_TEST
+ if(!strcmp(argv[1],"fel-silent") || !strcmp(argv[1],"p8-silent")) {
+  silent_dv_fixture=1; silent_shvc=!strcmp(argv[1],"fel-silent");
+  fixture_duration=INT64_C(100000000000);
+  dts_playback_next_dv(1); dts_playback_next_fel(silent_shvc);
+  dts_playback_next_p7(!silent_shvc);
+  dts_playback_next_resume_pct(10);
+  p=start(1,-1,NULL,0,0);
+  s=wait_status(p,0,0);
+  assert(dts_media_video_only(&s.info) && s.info.dovi_shvc==silent_shvc && s.start_position==10);
+  wait_count(&accepted,2);
+  wait_settled();
+  assert(count(&accepted)==2 && !count(&plays));
+  dts_playback_audio(p,4);
+  dts_playback_seek(p,25);
+  wait_count(&loads,2);
+  wait_count(&accepted,4);
+  wait_settled();
+  s=wait_status(p,0,0);
+  assert(!s.failed && s.start_position==25 && s.buffered_until>25);
+  assert(count(&accepted)==4 && count(&opens)==1 && count(&seeks)==2);
+  assert(!count(&audio_reconfigs));
+  dts_playback_pause(p,0);
+  s=wait_status(p,0,1);
+  assert(s.eof && !s.failed && count(&plays)>0);
+  dts_playback_close(p);
+  printf("Silent %s: resume, video preroll, paused seek, playback and EOS passed\n",silent_shvc?"FEL":"P8.1");
+  return 0;
+ }
  if(!strcmp(argv[1],"fel-el-rate") || !strcmp(argv[1],"video-rate")) {
   int fel = !strcmp(argv[1],"fel-el-rate");
   int diagnostics = getenv("FEL_DIAGNOSTICS") != NULL;
