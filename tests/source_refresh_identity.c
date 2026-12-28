@@ -4,7 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include "../src/tbwebdl.h"
+#include "../src/torboxfiles.h"
+#include "../src/fonteescolha.h"
 typedef unsigned Uint32;
 typedef struct {char imdb[64],tipo[12],origem[96];int nElenco;} CatItem;
 typedef struct {int unused;} Stream;
@@ -95,6 +96,12 @@ int main(int argc,char **argv){
  assert(argc==2);
  int mode=atoi(argv[1]);
  if(mode==8){
+   assert(fonteescolha_abre_folha(1,1,0,-1));
+   assert(fonteescolha_abre_folha(2,1,0,-1));
+   assert(!fonteescolha_abre_folha(0,1,0,-1));
+   assert(!fonteescolha_abre_folha(1,0,0,-1));
+   assert(fonteescolha_abre_folha(1,0,1,-1));
+   assert(!fonteescolha_abre_folha(1,0,1,0));
    strcpy(series.imdb,"st:store:tb-webdl:123");
    strcpy(series.tipo,"other");
    strcpy(series.origem,"store-config-A");

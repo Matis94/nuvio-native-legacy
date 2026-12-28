@@ -18,6 +18,7 @@
 #include "ajustes.h"
 #include "diretor.h"
 #include "addons.h"
+#include "torboxfiles.h"
 #include "nuvem.h"
 #include "fundo.h"
 #include "focoprof.h"
@@ -1858,7 +1859,8 @@ static void abrirItem(const CatItem *src) {
   if (!strncmp(it.imdb, "tmdb:", 5)) {
     desc_pedir_titulo_tmdb(atol(it.imdb + 5), !strcmp(it.tipo, "series") ? "tv" : "movie");
   } else {
-    int idx = it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
+    int idx = torbox_file_kind(it.tipo, it.imdb) ? cat_indice_publicacao(&it) :
+              it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
     if (idx < 0) idx = cat_acrescentar(&it);
     if (idx >= 0) pedAbrir = idx;
   }
@@ -3323,6 +3325,9 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
       gfx_tex_aspect_atual = tex_aspecto(arteCard);
       gfx_rect(r, t, GFX_CARD, sel ? 1.0f : 0.0f, 0, 0, raio, 0, 0, 0, ac * aArte);
       gfx_tex_aspect_atual = 0.0f;
+    } else if (torbox_file_kind(it->tipo, it->imdb)) {
+      txt_bloco_corta(TXT_DET_META2, it->titulo, c, c, c, r.x + 12.0f,
+                      r.y + r.h * 0.40f, r.w - 24.0f, 28.0f, ac, 5);
     }
   } else cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);

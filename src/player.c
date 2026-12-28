@@ -65,6 +65,7 @@
 #include "layout.h"
 #include "telefoneui.h"
 #include "catalogo.h"
+#include "torboxfiles.h"
 #include "episodeview.h"
 #include "artehero.h"
 #include "detail.h"
@@ -790,7 +791,8 @@ static const CatItem *item(void) {
 static int idxVivo = -1;
 static int idxAtual(void) {
   if (temFixo && itemFixo.imdb[0]) {
-    int i = cat_indice_titulo(itemFixo.imdb, idxVivo >= 0 ? idxVivo : idx);
+    int i = torbox_file_kind(itemFixo.tipo, itemFixo.imdb) ? cat_indice_publicacao(&itemFixo) :
+            cat_indice_titulo(itemFixo.imdb, idxVivo >= 0 ? idxVivo : idx);
     if (i < 0 && (aberto || mini) && !canalSessao && cat_n() > 0) {
       i = cat_acrescentar(&itemFixo);
       if (i >= 0) {

@@ -16,7 +16,7 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "addons.h"
-#include "tbwebdl.h"
+#include "torboxfiles.h"
 #include "rede.h"
 #include "nuvem.h"
 #include "cwordem.h"
@@ -1336,10 +1336,10 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   memset(d, 0, sizeof *d);
   if (!js_texto(ini, fim, "name", d->titulo, sizeof d->titulo)) return 0;
   // Read the root identity for streams and progress (#524) before accepting
-  // a posterless TorBox WebDL download.
+  // a TorBox file item without artwork.
   if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
     js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
-  const int webdl = tbwebdl_item(tipo, d->imdb);
+  const int arquivoTorBox = torbox_file_kind(tipo, d->imdb);
   // ARTE DA RAIZ DO ITEM (#200). O AIOMetadata manda, no meta que sai do cache
   // dele, `_providerArt: {poster, background, logo}` (a arte do TMDB no idioma
   // configurado) ANTES do `poster` da raiz — que e o ja trocado pela URL de
@@ -1350,7 +1350,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   //
   // Poster comprido demais ate para NV_ARTE_URL_MAX (#361): o titulo fica, sem cartaz
   // e com a linha no registro — sumir da fileira seria o defeito calado.
-  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo) && !webdl)
+  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo) && !arquivoTorBox)
     return 0;
   urlArteInteira(ini, fim, "background", 0, d->backdrop, sizeof d->backdrop, d->titulo);
   snprintf(d->backdropCatalogo, sizeof d->backdropCatalogo, "%s", d->backdrop);
@@ -1412,7 +1412,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   // Stremio traz o proprio `type`; quando ele e filme ou serie, e ele que vale.
   // Na raiz do item: `trailers[]` tambem tem "type" ("Trailer").
   { char proprio[16];
-    if (!webdl && js_texto_raiz_em(ini, fim, "type", proprio, sizeof proprio) &&
+    if (!arquivoTorBox && js_texto_raiz_em(ini, fim, "type", proprio, sizeof proprio) &&
         (!strcmp(proprio, "movie") || !strcmp(proprio, "series")))
       snprintf(d->tipo, sizeof d->tipo, "%s", proprio);
     tipo = d->tipo; }
@@ -1458,7 +1458,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
         } }
     }
     snprintf(d->genero, sizeof d->genero, "%s%s%s%s%s",
-             i18n(rotuloTipoSing(tipo)),
+             i18n(arquivoTorBox ? "Arquivo" : rotuloTipoSing(tipo)),
              g1[0] ? "  \xc2\xb7  " : "", g1,
              g2[0] ? "  \xc2\xb7  " : "", g2);
   }
@@ -2713,7 +2713,10 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
       snprintf(d->id,   sizeof d->id,   "%s", id);
       addons_catalogo_chave(addonId, base, tipo, id, d->chave, sizeof d->chave);
       snprintf(d->desativar, sizeof d->desativar, "%s_%s_%s_%s", base, tipo, id, nome);
-      formatarTitulo(nome, tipo, d->titulo, sizeof d->titulo);
+      if (torbox_file_catalog(tipo, id))
+        snprintf(d->titulo, sizeof d->titulo, "%s", nome[0] ? nome : id);
+      else
+        formatarTitulo(nome, tipo, d->titulo, sizeof d->titulo);
       // Nome legivel do addon, para a linha "de <addon>" sob o titulo da
       // fileira de resultados. O manifesto tem `name`; sem ele fica o id.
       { char an[96] = "";
@@ -5077,6 +5080,9 @@ static void *montar(void *u) {
           int t, repetida = 0;
           if (desligada(d)) {
             if (dentroDeColecaoVisivel(d)) engolidasNaDeclaracao++;
+            if (torbox_file_catalog(d->tipo, d->id))
+              printf("[desc] TorBox catalog excluded from Home by row settings: %s (%s)\n",
+                     d->titulo, d->nomeAddon);
             continue;
           }
           // Deduplicate repeated declarations within one installed instance.
@@ -9265,8 +9271,8 @@ static void *buscarEps(void *u) {
   if (!descSessaoVincular(pedido ? pedido->sessao : nv_perfil_sessao_ler())) { epConcluir(); return NULL; }
   if (pedido) base = pedido->base;
   else if (!cat_copiar_item(alvoItem, &base)) { epConcluir(); return NULL; }
-  // The source worker reads Store's file list. Its "other" type is final.
-  if (!base.imdb[0] || tbwebdl_item(base.tipo, base.imdb)) { epConcluir(); return NULL; }
+  // The source worker reads the file list. Its "other" type is final.
+  if (!base.imdb[0] || torbox_file_kind(base.tipo, base.imdb)) { epConcluir(); return NULL; }
   orig = &base;
   if (preCede(orig->imdb)) { epConcluir(); return NULL; }
   if (!pedido) snprintf(epAlvoId, sizeof epAlvoId, "%s", orig->imdb);

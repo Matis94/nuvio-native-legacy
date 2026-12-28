@@ -76,6 +76,20 @@ int main(void) {
     assert(deMeta(js, NULL, "other", &d));
     assert(!strcmp(d.tipo, "other")); }
   puts("ok  TorBox WebDL without a poster keeps its catalog ID and type");
+  { const char *ids[] = { "st:store:tb:987", "st:store:st-tb:988",
+                          "torbox:torrents-123", "torbox:usenet-124", "torbox:webdl-125" };
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
+      char json[256];
+      snprintf(json, sizeof json, "{\"id\":\"%s\",\"type\":\"other\",\"name\":\"Library download.mkv\"}", ids[i]);
+      assert(deMeta(json, NULL, "other", &d));
+      assert(!strcmp(d.imdb, ids[i]) && !strcmp(d.titulo, "Library download.mkv") && !d.poster[0]);
+    }
+    assert(!torbox_file_kind("other", "st:store:tb:action"));
+    assert(!torbox_file_kind("other", "torbox:webdl-125:4"));
+    assert(!torbox_file_kind("movie", "torbox:webdl-125"));
+    assert(torbox_file_catalog("other", "681791b.st:store:tb-webdl"));
+    assert(torbox_file_catalog("other", "torrentio-torbox-torrents"));
+    assert(!torbox_file_catalog("movie", "torrentio-torbox-torrents")); }
 
   // 4) A ficha (/meta) passa pelo mesmo deMeta com o ponteiro em "meta":{...}.
   { const char *js =

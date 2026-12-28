@@ -170,7 +170,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "tpkborda.h"
 #endif
 #include "addons.h"
-#include "tbwebdl.h"
+#include "torboxfiles.h"
 #include "legauto.h"
 #include "idioma.h"
 #include "descoberta.h"
@@ -1203,7 +1203,7 @@ static void fitPassivaPermitir(void) {
 
 static void origemFontes(const CatItem *c) {
   char base[NV_ADDON_URL_MAX] = "";
-  if (c && tbwebdl_item(c->tipo, c->imdb))
+  if (c && torbox_file_kind(c->tipo, c->imdb))
     addons_base_por_origem_copiar(c->origem, base, sizeof base);
   else if (c && !idbase_e_imdb(c->imdb))
     addons_base_por_id_copiar(c->origem, base, sizeof base);
@@ -1255,7 +1255,7 @@ static void renovarListaDoPlayer(void) {
   const CatItem *ci = cat_item(player_indice());
   char alvoP[64]; alvoPlayer(alvoP, sizeof alvoP);
   if (ci && ci->imdb[0] && alvoP[0] &&
-      (tbwebdl_item(ci->tipo, ci->imdb) || stream_idade_ms() > NV_LINK_VALIDO_MS ||
+      (torbox_file_kind(ci->tipo, ci->imdb) || stream_idade_ms() > NV_LINK_VALIDO_MS ||
        !stream_lista_do_alvo(alvoP))) {
     printf("fonte: lista com %ums%s, renovando (%s)\n",
            (unsigned)stream_idade_ms(),
@@ -1394,7 +1394,7 @@ static int tocarFonteGuardada(int deCw) {
   Uint32 started = SDL_GetTicks();
   const CatItem *item = cat_item(player_indice());
   // Store URLs belong to the exact add-on instance and selected file.
-  if (item && tbwebdl_item(item->tipo, item->imdb)) return 0;
+  if (item && torbox_file_kind(item->tipo, item->imdb)) return 0;
   // #618: a fresh automatic choice must use the add-on's current order.
   // Keep the saved link intact for the other selection modes.
   if (ajustes_fonte_prioridade() == 3) return 0;
@@ -1532,7 +1532,7 @@ static void idBaseDoTitulo(char *dst, size_t tam) {
   if (tam) dst[0] = 0;
   if (player_id_canal()[0]) return;
   c = cat_item(player_aberto() ? player_indice() : detail_indice());
-  if (!c || !c->imdb[0]) return;
+  if (!c || !c->imdb[0] || torbox_file_kind(c->tipo, c->imdb)) return;
   fontepref_id_base(c->imdb, dst, (unsigned)tam);
 }
 
@@ -5777,7 +5777,7 @@ void app_atualizar(float dt, Uint32 agora) {
           int idxFoco = cat_indice_por_imdb(foco.imdb);
           const CatItem *itemFoco = cat_item(idxFoco);
           cat_id_stream(idxFoco, foco.serie ? foco.t : 0, foco.serie ? foco.e : 0, alvo, sizeof alvo);
-          if (!(itemFoco && tbwebdl_item(itemFoco->tipo, itemFoco->imdb)) &&
+          if (!(itemFoco && torbox_file_kind(itemFoco->tipo, itemFoco->imdb)) &&
               fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), agora, &s) &&
               fonteGuardadaServe(alvo, &s)) retomamorna_foco(s.url);
           else retomamorna_cancelar();
@@ -6271,7 +6271,7 @@ void app_atualizar(float dt, Uint32 agora) {
           if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
-      int mudouOrigem = ci && tbwebdl_item(ci->tipo, ci->imdb) && strcmp(ci->origem, ultimaOrigem);
+      int mudouOrigem = ci && torbox_file_kind(ci->tipo, ci->imdb) && strcmp(ci->origem, ultimaOrigem);
       if (!cwEspera && !player_aberto() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
           (strcmp(alvo, ultimoAlvo) || mudouOrigem || corrigiu ||
            (detail_aberto() && ultimaVersao != addons_versao()))) {
@@ -6316,6 +6316,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // sem verificar entregava o video de aviso do debrid — que toca normal e
       // por isso passa por sucesso.
       const CatItem *ci = cat_item(detail_indice());
+      const int arquivoTorBox = ci && torbox_file_kind(ci->tipo, ci->imdb);
       limparFonteVOD();
       char alvoPreparo[64], basePreparo[24];
       int idxPreparado = -1;
@@ -6332,11 +6333,11 @@ void app_atualizar(float dt, Uint32 agora) {
       // Do Continuar assistindo com "Reusar o ultimo link": a fonte guardada
       // vem antes da que a pagina preparou (tocarFonteGuardada abaixo).
       int deCw = cwRetomar; cwRetomar = 0;
-      int usouPreparo = !ajustes_fonte_manual() && !(deCw && ajustes_link_reusar()) &&
+      int usouPreparo = !arquivoTorBox && !ajustes_fonte_manual() && !(deCw && ajustes_link_reusar()) &&
                        preparoUsar(alvoPreparo, lembradaPreparo, &idxPreparado);
       // Armado antes da abertura: o proximo quadro nao cancela o worker
       // quando a pagina do titulo cede lugar ao player.
-      if (!usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
+      if (!arquivoTorBox && !usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
         preparoEspera = 1; preparoLembradaPlay = lembradaPreparo;
       }
       diagnostico_cancelar_vazao();
@@ -6370,11 +6371,11 @@ void app_atualizar(float dt, Uint32 agora) {
       } else {
         if (usouPreparo) limparFonteVOD();
         renovarListaDoPlayer();
-        if (tocarParteGuardada() || tocarFonteGuardada(deCw)) { preparoEspera = 0; }
+        if (!arquivoTorBox && (tocarParteGuardada() || tocarFonteGuardada(deCw))) { preparoEspera = 0; }
         else {
           aguardandoFonte = 1;
-          if (deCw) cwSeguirUltimaFonte(alvoDefinitivo);
-          else if (!doInicio) detalheSeguirDepoisDoFim(alvoDefinitivo);
+          if (!arquivoTorBox && deCw) cwSeguirUltimaFonte(alvoDefinitivo);
+          else if (!arquivoTorBox && !doInicio) detalheSeguirDepoisDoFim(alvoDefinitivo);
         }
       }
     }
@@ -6543,8 +6544,8 @@ void app_atualizar(float dt, Uint32 agora) {
       // Initial Play remains manual. Explicit Next may follow a positive match
       // of the source already playing; without a match the sheet still opens.
       const CatItem *item = cat_item(player_indice());
-      int escolherArquivo = item && tbwebdl_item(item->tipo, item->imdb) && stream_n() > 1;
-      if (escolherArquivo || (ajustes_fonte_manual() && nextCorrespondente < 0 && stream_n() > 0)) {
+      int arquivosTorBox = item && torbox_file_kind(item->tipo, item->imdb);
+      if (fonteescolha_abre_folha(stream_n(), arquivosTorBox, ajustes_fonte_manual(), nextCorrespondente)) {
         aguardandoFonte = 0;
         folhaParaTocar = 1;
         nomeParaFolha(); stream_folha_abrir();

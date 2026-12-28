@@ -1,5 +1,5 @@
 #include "addons.h"
-#include "tbwebdl.h"
+#include "torboxfiles.h"
 #include "video_dvretry.h"
 #include "plugins.h"
 #include "idbase.h"
@@ -2849,15 +2849,35 @@ static char *baixarStream(Consulta *c, const char *nome, const char *url, int se
   return corpo;
 }
 
-/* Store gives the download ID to the catalog and a different ID to each
- * playable file. Keep the file ID out of the 64-byte title and cache keys. */
-static int consultarWebdl(Consulta *c, const char *base, Stream **saida, Resumo *rs) {
+static int fontesEmVideo(const char *video, const char *fim, const char *provedor, Stream **saida) {
+  const char *array = js_valor_raiz_em(video, fim, "streams");
+  if (!array || *array != '[') return 0;
+  const char *fimArray = js_fim(array);
+  if (!fimArray || fimArray > fim || fimArray <= array || fimArray[-1] != ']') return 0;
+  const char prefixo[] = "{\"streams\":";
+  const size_t n = (size_t)(fimArray - array);
+  char *json = malloc(sizeof prefixo + n + 1);
+  if (!json) return 0;
+  memcpy(json, prefixo, sizeof prefixo - 1);
+  memcpy(json + sizeof prefixo - 1, array, n);
+  memcpy(json + sizeof prefixo - 1 + n, "}", 2);
+  const int total = stream_extrair(json, provedor, saida);
+  free(json);
+  return total;
+}
+
+/* The publishing instance owns the download metadata. Torrentio puts the
+ * playable URLs in videos[].streams. Store can supply a separate video ID. */
+static int consultarArquivosTorBox(Consulta *c, const char *base, enum TorBoxFileKind kind,
+                                  Stream **saida, Resumo *rs) {
   if (consultaCancelada(c)) return -1;
   int i;
   for (i = 0; base && *base && i < c->nOrigens; i++)
     if (!strcmp(base, c->origens[i].base)) break;
-  if (!base || !*base || i == c->nOrigens || !c->origens[i].ativo || !resolverStream(c, i))
-    return consultaCancelada(c) ? -1 : 0;
+  if (!base || !*base || i == c->nOrigens || !c->origens[i].ativo) {
+    puts("[addons] TorBox file catalog: no active publishing instance");
+    return 0;
+  }
   const AddonPedido *a = &c->origens[i];
   const Uint32 inicio = SDL_GetTicks();
   char url[NV_ADDON_PEDIDO_MAX], idUrl[3 * IDCANAL_LONGO_MAX + 1];
@@ -2873,10 +2893,10 @@ static int consultarWebdl(Consulta *c, const char *base, Stream **saida, Resumo 
   const char *fimMeta = meta && *meta == '{' ? js_fim(meta) : NULL;
   const char *videos = fimMeta ? js_valor_raiz_em(meta, fimMeta, "videos") : NULL;
   char pai[64], tipo[16];
-  int valido = status < 400 && videos && *videos == '[' &&
+  int valido = status >= 200 && status < 300 && videos && *videos == '[' &&
       js_texto_raiz_em(meta, fimMeta, "id", pai, sizeof pai) && !strcmp(pai, c->id) &&
       js_texto_raiz_em(meta, fimMeta, "type", tipo, sizeof tipo) && !strcmp(tipo, "other");
-  int parcial = !valido, total = 0;
+  int parcial = !valido, total = 0, incorporadas = 0, consultas = 0;
   const size_t paiN = strlen(c->id);
   Stream *lista = NULL;
   const char *primeiro = valido ? videos + 1 + strspn(videos + 1, " \t\n\r") : NULL;
@@ -2889,23 +2909,40 @@ static int consultarWebdl(Consulta *c, const char *base, Stream **saida, Resumo 
         strncmp(id, c->id, paiN) || id[paiN] != ':' || !id[paiN + 1] ||
         !nv_addon_id(idUrl, sizeof idUrl, id)) continue;
 
-    const Uint32 gasto = SDL_GetTicks() - inicio;
-    if (gasto >= ADD_PRAZO_VOD_S * 1000u - 1000u) { parcial = 1; break; }
-    int prazo = ADD_PRAZO_VOD_S - (int)((gasto + 999u) / 1000u);
-    if (!nv_addon_pedido_coube(a->nome, nv_addon_url(url, sizeof url, a->base,
-                             "/stream/other/%s.json", idUrl), sizeof url)) continue;
-    char *resp = baixarStream(c, a->nome, url, prazo < 8 ? prazo : 8, NULL);
-    if (!resp) { parcial = 1; continue; }
-
     Stream *l = NULL;
-    int n = stream_extrair(resp, a->nome, &l), nHttp = 0;
-    free(resp);
-    js_texto_raiz_em(v, fim, "title", nome, sizeof nome);
+    int n = fontesEmVideo(v, fim, a->nome, &l);
+    if (n) incorporadas++;
+    else if (kind == TORBOX_FILE_STORE) {
+      free(l);
+      l = NULL;
+      const Uint32 gasto = SDL_GetTicks() - inicio;
+      if (gasto >= ADD_PRAZO_VOD_S * 1000u - 1000u) { parcial = 1; break; }
+      const int prazo = ADD_PRAZO_VOD_S - (int)((gasto + 999u) / 1000u);
+      if (!nv_addon_pedido_coube(a->nome, nv_addon_url(url, sizeof url, a->base,
+                               "/stream/other/%s.json", idUrl), sizeof url)) continue;
+      consultas++;
+      char *resp = baixarStream(c, a->nome, url, prazo < 8 ? prazo : 8, NULL);
+      if (!resp) { parcial = 1; continue; }
+      n = stream_extrair(resp, a->nome, &l);
+      free(resp);
+    }
+
+    int nHttp = 0;
+    if (!js_texto_raiz_em(v, fim, "title", nome, sizeof nome) || !nome[0])
+      js_texto_raiz_em(v, fim, "name", nome, sizeof nome);
     for (int j = 0; j < n; j++) {
       if (!l[j].url[0]) continue;
-      if (nome[0] && !l[j].arquivo[0]) {
+      if (nome[0] && !l[j].arquivoReal) {
         snprintf(l[j].arquivo, sizeof l[j].arquivo, "%s", nome);
         l[j].arquivoReal = 1;
+      }
+      if (l[j].arquivo[0] && !strstr(l[j].descricao, l[j].arquivo)) {
+        const size_t usados = strlen(l[j].descricao);
+        const size_t bytes = strlen(l[j].arquivo);
+        if (usados + bytes + (usados != 0) < sizeof l[j].descricao) {
+          if (usados) l[j].descricao[usados] = '\n';
+          memcpy(l[j].descricao + usados + (usados != 0), l[j].arquivo, bytes + 1);
+        }
       }
       if (nv_url_e_mp4(l[j].arquivo)) l[j].mp4 = 1;
       if (nHttp != j) l[nHttp] = l[j];
@@ -2923,8 +2960,8 @@ static int consultarWebdl(Consulta *c, const char *base, Stream **saida, Resumo 
   }
   free(corpo);
   if (consultaCancelada(c)) { free(lista); return -1; }
-  printf("[addons] %s: TorBox WebDL metadata HTTP %d, %d file sources%s\n",
-         a->nome, status, total, parcial ? " (incomplete)" : "");
+  printf("[addons] %s: TorBox file metadata HTTP %d, valid=%d embedded=%d file requests=%d sources=%d%s\n",
+         a->nome, status, valido, incorporadas, consultas, total, parcial ? " (incomplete)" : "");
   if (rs) {
     rs->consultados++;
     if (total) rs->comFontes++;
@@ -3445,9 +3482,10 @@ static int consultar(const char *id, const char *tipo, const char *base, int fio
   memset(&c, 0, sizeof c); c.sessao = sessao;
   c.stopFlag = cancelado == cancelarBusca ? &fioCancelado : NULL;
   c.origens = capturarPedidos(sessao, &c.nOrigens, &c.versao);
-  if (tbwebdl_item(tipo, id)) {
+  const enum TorBoxFileKind arquivosTorBox = torbox_file_kind(tipo, id);
+  if (arquivosTorBox) {
     c.id = id; c.tipo = tipo; c.cancelado = cancelado; c.ctx = ctx;
-    n = consultarWebdl(&c, base, saida, rs);
+    n = consultarArquivosTorBox(&c, base, arquivosTorBox, saida, rs);
     free(c.origens);
     return n;
   }
@@ -4055,7 +4093,7 @@ static void *buscar(void *u) {
       resultadoQuando = SDL_GetTicks();
       resultadoCacheavel = n > 0 && rs.semResposta == 0 && !rs.extraIncompleta;
       resumo = rs;
-      if (!tbwebdl_item(pedido->tipo, pedido->id))
+      if (!torbox_file_kind(pedido->tipo, pedido->id))
         fontecache_guardar_sessao(pedido->id, pedido->tipo, achados, n, pedido->escopo.sessao);
       resultado = achados; nResultado = n; achados = NULL;
       atomic_store(&estado, n ? ADD_PRONTO : ADD_VAZIO);
@@ -4105,7 +4143,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   int serie, renovar;
   char id[sizeof alvoId];
   if (!imdb || !*imdb) return;
-  int webdl = tbwebdl_item(tipo, imdb);
+  int arquivosTorBox = torbox_file_kind(tipo, imdb);
   stream_filtro_tipo(tipo);
   stream_folha_canal(nv_tipo_canal(tipo));
   if (jfid_e(imdb)) {
@@ -4153,7 +4191,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   if (strcmp(id, imdb)) stream_definir_alvo(id);
   if (fioVivo) {
     if (buscaRetirada() || forcar || !escopoAindaAtual(&fioEscopo) || strcmp(id, alvoId) ||
-        strcmp(tipo ? tipo : "movie", alvoTipo) || (webdl && strcmp(alvoBase, fioBase))) {
+        strcmp(tipo ? tipo : "movie", alvoTipo) || (arquivosTorBox && strcmp(alvoBase, fioBase))) {
       snprintf(pendId, sizeof pendId, "%s", imdb);
       snprintf(pendTipo, sizeof pendTipo, "%s", tipo ? tipo : "movie");
       pendRenovar = forcar;
@@ -4170,7 +4208,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
       // as fontes que chegarem daqui em diante entram (as de plugin, quase
       // sempre as mais lentas) e o automatico escolhe entre elas.
       if (progLigado && !stream_lista_do_alvo(id)) progRepublicar();
-      if (webdl) alvoBase[0] = 0;
+      if (arquivosTorBox) alvoBase[0] = 0;
     }
     return;
   }
@@ -4189,7 +4227,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
     if (cat_numeracao_fonte) cat_numeracao_fonte(alvoId, &t, &e);
     debrid_definir_episodio(t, e); }
   // The generic non-VOD cache has no add-on-instance key.
-  if (webdl) { dispararBusca(); return; }
+  if (arquivosTorBox) { dispararBusca(); return; }
   if (alvoVod()) {
     FontecacheEscopo escopo;
     Stream *l;

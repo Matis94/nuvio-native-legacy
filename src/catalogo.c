@@ -1370,6 +1370,16 @@ int cat_indice_por_imdb(const char *imdb) {
   return -1;
 }
 
+int cat_indice_publicacao(const CatItem *item) {
+  if (!item || !item->imdb[0]) return -1;
+  for (int i = 0; i < cat_n(); i++) {
+    const CatItem *c = cat_item(i);
+    if (c && !strcmp(c->imdb, item->imdb) && !strcmp(c->tipo, item->tipo) &&
+        !strcmp(c->origem, item->origem)) return i;
+  }
+  return -1;
+}
+
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
   int i, achou = -1;
   if (!imdb || !imdb[0] || !tipo_certo(tipo)) return -1;

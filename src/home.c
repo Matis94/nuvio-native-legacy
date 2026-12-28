@@ -31,6 +31,7 @@
 #include "episodeview.h"
 #include "proximo.h"
 #include "vertudo.h"
+#include "torboxfiles.h"
 #include "ctxmenu.h"
 #include "marco.h"
 #include "titulotempo.h"
@@ -1298,6 +1299,11 @@ static void desenhaArteAusente(GfxRect r, float raio, const CatItem *item,
                                float alpha) {
   gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
           NV_COR_ESQUELETO_B, alpha);
+  if (item && torbox_file_kind(item->tipo, item->imdb)) {
+    txt_bloco_corta(TXT_CAPTION, item->titulo, 220, 224, 232, r.x + 14.0f,
+                    r.y + r.h * 0.30f, r.w - 28.0f, 27.0f, alpha, r.h >= 220.0f ? 5 : 3);
+    return;
+  }
   TxtLinha estado = txt_linha_corta(TXT_CAPTION, "Arte indisponível",
                                     184, 188, 198, 255, r.w - 32.0f);
   float centro = r.y + r.h * 0.5f;

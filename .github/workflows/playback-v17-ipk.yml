@@ -124,6 +124,11 @@ jobs:
       - name: Install host test dependencies
         timeout-minutes: 6
         run: bash .github/build/host_deps.sh
+      - name: Verify add-on file catalogs and standard video sources
+        timeout-minutes: 5
+        run: |
+          bash tests/custom_id_stream.sh
+          bash tests/posterprov.sh
       - name: Episode metadata numbering and tracking regressions
         timeout-minutes: 5
         run: |

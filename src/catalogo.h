@@ -323,6 +323,7 @@ int cat_tipo_confirmado_por_id(const char *id, char *tipo, unsigned tam);
 // Como cat_indice_por_imdb, mas fica em `preferido` enquanto ele for o mesmo
 // titulo e prefere uma copia COM episodios (#151; ver catalogo.c).
 int cat_indice_titulo(const char *imdb, int preferido);
+int cat_indice_publicacao(const CatItem *item);
 // O indice de quem GUARDOU `indice` junto com o id do titulo (#190): o
 // proprio `indice` enquanto ele ainda for aquele titulo (id identico, custo de
 // um strcmp), senao cat_indice_titulo. -1 se o titulo nao esta mais no

@@ -19,4 +19,9 @@ static inline int fonteescolha_cai_para_proxima(int escolhida, int preferida,
                                                 int temUrl, int canal) {
   return temUrl && !canal && fonteescolha_e_preferencia(escolhida, preferida);
 }
+
+static inline int fonteescolha_abre_folha(int total, int catalogoArquivos,
+                                         int manual, int proximaCorrespondente) {
+  return total > 0 && (catalogoArquivos || (manual && proximaCorrespondente < 0));
+}
 #endif

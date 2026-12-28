@@ -5304,7 +5304,7 @@ int stream_folha_n(void) { return nFiltrados(); }
 // NUNCA toca em Stream.url: la mora a chave do debrid.
 static int   detAberto;
 static float detAnim, detRol, detRolAlvo, detAlt;   // detAlt: altura do corpo, medida no desenho
-static char  detProv[96], detTit[512], detArq[512], detDesc[4096];
+static char  detProv[96], detTit[512], detArq[sizeof ((Stream *)0)->arquivo], detDesc[4096];
 static char  detAudio[4096], detLegendas[4096];
 #define DET_PASSO 84.0f
 static void detalheAbrir(const Stream *s) {

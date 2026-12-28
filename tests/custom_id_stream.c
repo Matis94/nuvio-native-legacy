@@ -27,12 +27,13 @@ static const char streams[] = "{\"streams\":[{\"url\":\"https://fixture.invalid/
 static int webdl, webdl_calls, webdl_cancel_after_meta, webdl_cancel;
 static const char *webdl_base;
 static const char *webdl_meta;
+static const char *meta_path = "/meta/other/" STORE_ID ".json";
 
 static char *webdlResponse(const char *url, int seconds) {
   assert(webdl_base && !strncmp(url, webdl_base, strlen(webdl_base)));
   const char *path = url + strlen(webdl_base);
   webdl_calls++;
-  if (!strcmp(path, "/meta/other/" STORE_ID ".json")) {
+  if (!strcmp(path, meta_path)) {
     assert(seconds == 10);
     if (webdl_cancel_after_meta) webdl_cancel = 1;
     return strdup(webdl_meta);
@@ -51,6 +52,11 @@ static int calls;
 static char expected[512];
 char *rede_baixar(const char *url, int seconds) {
   if (webdl) return webdlResponse(url, seconds);
+  if (!strcmp(url, "https://arm.haglund.dev/api/v2/imdb?id=tt1375666")) {
+    assert(seconds == 8);
+    return strdup("{}");
+  }
+  if (strcmp(url, expected)) fprintf(stderr, "Unexpected fixture request: %s (%d s)\n", url, seconds);
   assert(seconds == (strstr(expected, "/stream/tv/") ? 12 : 30));
   assert(!strcmp(url, expected));
   calls++;
@@ -67,6 +73,8 @@ static int cancelWebdl(void *ignored) {
 static void checkWebdl(void) {
   const char *manifest = "{\"id\":\"fixture.shared\",\"resources\":[\"meta\","
       "{\"name\":\"stream\",\"types\":[\"other\"],\"idPrefixes\":[\"st:store:tb-webdl:\"]}]}";
+  const char *aio = "{\"id\":\"fixture.aio\",\"resources\":[\"meta\","
+      "{\"name\":\"stream\",\"types\":[\"movie\",\"series\"],\"idPrefixes\":[\"tt\"]}]}";
   nAddon = 2;
   for (int i = 0; i < nAddon; i++) {
     snprintf(addon[i].base, sizeof addon[i].base, "https://fixture.invalid/config-%d", i);
@@ -105,6 +113,9 @@ static void checkWebdl(void) {
 
   // A second instance can publish the same item. Give it its own lookup.
   webdl_base = addon[0].base;
+  // An aggregate catalog may publish files even if its generic stream
+  // declaration doesn't cover the parent ID.
+  capacidadesDoManifesto(0, aio);
   webdl_meta = "{\"meta\":{\"id\":\"" STORE_ID "\",\"type\":\"other\","
                "\"videos\":[{\"id\":\"" FILE_ID_2 "\",\"title\":\"B.mkv\"}]}}";
   Stream *l = NULL;
@@ -119,6 +130,52 @@ static void checkWebdl(void) {
   assert(consultar(STORE_ID, "other", webdl_base, 1, cancelWebdl, NULL, &l, NULL, 0, sessao) == -1);
   assert(!l && webdl_calls == 6);
   webdl = 0;
+}
+
+static void checkTorrentioAndStore(void) {
+  const char *torrentio = "{\"id\":\"com.stremio.torrentio.addon\",\"resources\":["
+      "{\"name\":\"stream\",\"types\":[\"movie\",\"series\",\"anime\"],\"idPrefixes\":[\"tt\",\"kitsu\"]},"
+      "{\"name\":\"meta\",\"types\":[\"other\"],\"idPrefixes\":[\"torbox\"]}]}";
+  static const char *const ids[] = {
+    "torbox:torrents-123", "torbox:usenet-124", "torbox:webdl-125",
+    "st:store:tb:126", "st:store:st-tb:127"
+  };
+  nAddon = 1;
+  capacidadesDoManifesto(0, torrentio);
+  webdl = 1;
+  webdl_base = addon[0].base;
+  const uint64_t sessao = perfis_sessao_geracao();
+  char nome[740], resposta[1900], caminho[160];
+  memset(nome, 'a', 690);
+  memcpy(nome + 690, ".mkv", sizeof ".mkv");
+  const int anterior = webdl_calls;
+  for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
+    const char *id = ids[i];
+    snprintf(caminho, sizeof caminho, "/meta/other/%s.json", id);
+    snprintf(resposta, sizeof resposta,
+             "{\"meta\":{\"id\":\"%s\",\"type\":\"other\",\"videos\":["
+             "{\"id\":\"%s:1\",\"title\":\"%s\","
+             "\"streams\":[{\"url\":\"https://fixture.invalid/file\"}]}]}}", id, id, nome);
+    meta_path = caminho;
+    webdl_meta = resposta;
+    Stream *l = NULL;
+    assert(consultar(id, "other", webdl_base, 1, NULL, NULL, &l, NULL, 0, sessao) == 1);
+    assert(l && !strcmp(l[0].url, "https://fixture.invalid/file"));
+    assert(!strcmp(l[0].arquivo, nome) && l[0].arquivoReal && strstr(l[0].descricao, nome));
+    free(l);
+  }
+  assert(webdl_calls == anterior + (int)(sizeof ids / sizeof ids[0]));
+  webdl = 0;
+  meta_path = "/meta/other/" STORE_ID ".json";
+
+  // This same provider still serves normal IMDb movie streams.
+  strcpy(expected, "https://fixture.invalid/config-0/stream/movie/tt1375666.json");
+  addons_buscar("tt1375666", "movie");
+  assert(fioVivo);
+  pthread_join(fio, NULL);
+  fioVivo = 0;
+  assert(nResultado == 1 && !strcmp(resultado[0].url, "https://fixture.invalid/video.mp4"));
+  free(resultado); resultado = NULL; nResultado = 0;
 }
 
 int main(void) {
@@ -176,5 +233,6 @@ int main(void) {
   free(resultado); resultado = NULL; nResultado = 0;
   assert(calls == 3);
   checkWebdl();
+  checkTorrentioAndStore();
   puts("PASS custom video IDs, long channel aliases, and TorBox WebDL file streams");
 }

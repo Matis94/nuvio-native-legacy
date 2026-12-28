@@ -75,6 +75,7 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
+#include "torboxfiles.h"
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"
@@ -3643,9 +3644,12 @@ static void revalidarIdx(void) {
   const CatItem *ci;
   int novo;
   if (!idxImdb[0]) return;
+  const int arquivoTorBox = idxTemCopia && torbox_file_kind(idxCopia.tipo, idxCopia.imdb);
   ci = cat_item(idx);
-  if (ci && !strcmp(ci->imdb, idxImdb)) return;      // caso comum: nada mudou
-  novo = cat_indice_por_imdb(idxImdb);
+  if (ci && !strcmp(ci->imdb, idxImdb) &&
+      (!arquivoTorBox || (!strcmp(ci->origem, idxCopia.origem) &&
+                         !strcmp(ci->tipo, idxCopia.tipo)))) return;
+  novo = arquivoTorBox ? cat_indice_publicacao(&idxCopia) : cat_indice_por_imdb(idxImdb);
   if (novo < 0 && idxTemCopia) novo = cat_acrescentar(&idxCopia);
   if (novo < 0) return;                              // sem para onde ir: fica
   // O MESMO TITULO NA MESMA POSICAO, so com o id escrito de outro jeito: o
