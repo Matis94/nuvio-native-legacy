@@ -1,5 +1,5 @@
 #include "addons.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "video_dvretry.h"
 #include "plugins.h"
 #include "idbase.h"

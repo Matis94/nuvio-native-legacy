@@ -16,7 +16,7 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "addons.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "rede.h"
 #include "nuvem.h"
 #include "cwordem.h"

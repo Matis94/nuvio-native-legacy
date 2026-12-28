@@ -1,5 +1,5 @@
-#ifndef NV_PERSONAL_CATALOG_FILES_H
-#define NV_PERSONAL_CATALOG_FILES_H
+#ifndef NV_CATALOG_FILES_H
+#define NV_CATALOG_FILES_H
 
 #include <string.h>
 #include <strings.h>

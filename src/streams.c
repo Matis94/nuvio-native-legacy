@@ -26,7 +26,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "arquivo_wrap.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "anim.h"
 #include "layout.h"
 #include "ilha.h"

@@ -75,7 +75,7 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"

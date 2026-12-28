@@ -170,7 +170,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "tpkborda.h"
 #endif
 #include "addons.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "legauto.h"
 #include "idioma.h"
 #include "descoberta.h"

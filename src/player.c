@@ -65,7 +65,7 @@
 #include "layout.h"
 #include "telefoneui.h"
 #include "catalogo.h"
-#include "personal_catalog_files.h"
+#include "catalog_files.h"
 #include "episodeview.h"
 #include "artehero.h"
 #include "detail.h"
