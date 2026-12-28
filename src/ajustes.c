@@ -7513,7 +7513,6 @@ static const char *rotuloNovo(int op) {
   }
 }
 static const char *rotuloOpcao(int op) {
-  if (op == AJ_FEL_DIAGNOSTICS && ajustes_idioma() == IDIOMA_PL) return "Szczegółowa diagnostyka FEL";
   if (op == AJ_WEBOS_HLS_MODE) {
     static char hls[96];
     snprintf(hls, sizeof hls, "HLS (%s)", i18n("experimental"));
@@ -8731,10 +8730,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
     case AJ_APOIAR: return "Se o Nuvio te ajuda e você quiser apoiar quem faz o app, aponte a câmera do celular para um dos códigos. É opcional: nada muda no app.";
     case AJ_UPDATE_NOTIFICATIONS: return "Show automatic notifications and the update panel when a new version is available. Turn off to hide them. You can still check for updates manually here.";
-    case AJ_FEL_DIAGNOSTICS:
-      return ajustes_idioma() == IDIOMA_PL
-        ? "Włącza szczegółowe logi i pomiary Dolby Vision FEL. Otwórz film ponownie, aby zastosować."
-        : "Enables detailed Dolby Vision FEL logs and measurements. Reopen the video to apply.";
+    case AJ_FEL_DIAGNOSTICS: return "Enables detailed Dolby Vision FEL logs and measurements. Reopen the video to apply.";
     case AJ_LOG_REDE: return "Mostra o registro desta TV numa página da sua rede: abra o endereço abaixo no celular ou no computador, na mesma rede. Sem senhas nem chaves; endereços vão cortados no host. Desligue quando terminar.";
     case AJ_ENVIAR_LOG: return "Manda os últimos 200 KB do registro desta sessão (sem senhas nem chaves) para quem faz o app. Use quando algo estiver errado agora.";
     case AJ_ENVIO_AUTO: return "Ligado, o app manda o registro sozinho: o da sessão anterior ao abrir e o desta a cada minuto. Sem senhas nem chaves; serve para achar o que trava a Samsung. Desligue quando quiser.";
