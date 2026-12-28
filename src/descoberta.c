@@ -16,6 +16,7 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "addons.h"
+#include "tbwebdl.h"
 #include "rede.h"
 #include "nuvem.h"
 #include "cwordem.h"
@@ -762,15 +763,6 @@ int desc_filme_visto(const CatItem *it) {
 
 // --- DE QUAL ADDON VEIO O ITEM (CatItem.origem) ------------------------------
 //
-// Detail requests metadata from the instance that published the title.
-// Store the transport hash, never credentials or a shared manifest ID.
-// addonDaOrigem also accepts manifest IDs from existing disk caches.
-static unsigned hashBaseAddon(const char *b) {
-  unsigned h = 2166136261u;
-  for (; b && *b; b++) h = (h ^ (unsigned char)*b) * 16777619u;
-  return h;
-}
-
 // Cinemeta e "origem" tambem, mas nao e um addon da lista do usuario (ou e, com
 // outro nome): so o texto "cinemeta" na base o identifica.
 static int baseEhCinemeta(const char *base) {
@@ -793,6 +785,7 @@ int desc_busca_base_oculta(const char *base) {
   return strstr(b, "cinemeta") != NULL;
 }
 
+// Store the publishing instance's transport hash. Older caches use manifest IDs.
 static void origemDaBase(const char *base, char *dst, size_t n) {
   int i, k;
   if (!n) return;
@@ -803,7 +796,7 @@ static void origemDaBase(const char *base, char *dst, size_t n) {
   for (i = 0; i < k; i++) {
     const char *b = addons_base(i);
     if (b && !strcmp(b, base)) {
-      snprintf(dst, n, "#%08x", hashBaseAddon(base));
+      snprintf(dst, n, "#%08x", nv_addon_base_hash(base));
       return;
     }
   }
@@ -819,7 +812,7 @@ static int addonDaOrigem(const char *origem) {
     if (origem[0] == '#') {
       const char *b = addons_base(i);
       char h[16];
-      snprintf(h, sizeof h, "#%08x", hashBaseAddon(b));
+      snprintf(h, sizeof h, "#%08x", nv_addon_base_hash(b));
       if (b && b[0] && !strcmp(h, origem)) return i;
     } else {
       const char *id = addons_id_manifesto(i);
@@ -1342,8 +1335,11 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   char v[900];
   memset(d, 0, sizeof *d);
   if (!js_texto(ini, fim, "name", d->titulo, sizeof d->titulo)) return 0;
-  // O poster e o unico obrigatorio: sem ele o card fica um retangulo cinza.
-  //
+  // Read the root identity for streams and progress (#524) before accepting
+  // a posterless TorBox WebDL download.
+  if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
+    js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
+  const int webdl = tbwebdl_item(tipo, d->imdb);
   // ARTE DA RAIZ DO ITEM (#200). O AIOMetadata manda, no meta que sai do cache
   // dele, `_providerArt: {poster, background, logo}` (a arte do TMDB no idioma
   // configurado) ANTES do `poster` da raiz — que e o ja trocado pela URL de
@@ -1354,7 +1350,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   //
   // Poster comprido demais ate para NV_ARTE_URL_MAX (#361): o titulo fica, sem cartaz
   // e com a linha no registro — sumir da fileira seria o defeito calado.
-  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo))
+  if (!urlArteInteira(ini, fim, "poster", 0, d->poster, sizeof d->poster, d->titulo) && !webdl)
     return 0;
   urlArteInteira(ini, fim, "background", 0, d->backdrop, sizeof d->backdrop, d->titulo);
   snprintf(d->backdropCatalogo, sizeof d->backdropCatalogo, "%s", d->backdrop);
@@ -1406,10 +1402,6 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   if (d->backdropTmdb[0] && strstr(d->backdropTmdb, "image.tmdb.org/t/p/"))
     snprintf(d->backdropTmdb, sizeof d->backdropTmdb, "%s", d->backdrop);
 
-  // Preserve the catalog identity used for streams and saved progress (#524).
-  // Provider mappings (including nested imdb_id fields) are not that identity.
-  if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
-    js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
   snprintf(d->tipo, sizeof d->tipo, "%s", tipo);
   // O TIPO DO PROPRIO ITEM VENCE O DO CATALOGO. Catalogo de anime do
   // AIOMetadata declara `type: "anime"` (simkl.trending.anime, mal.*), e o app
@@ -1420,7 +1412,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   // Stremio traz o proprio `type`; quando ele e filme ou serie, e ele que vale.
   // Na raiz do item: `trailers[]` tambem tem "type" ("Trailer").
   { char proprio[16];
-    if (js_texto_raiz_em(ini, fim, "type", proprio, sizeof proprio) &&
+    if (!webdl && js_texto_raiz_em(ini, fim, "type", proprio, sizeof proprio) &&
         (!strcmp(proprio, "movie") || !strcmp(proprio, "series")))
       snprintf(d->tipo, sizeof d->tipo, "%s", proprio);
     tipo = d->tipo; }
@@ -6192,7 +6184,7 @@ static void metaChaveContexto(const char *id, char *dst, size_t n) {
 }
 static int metaDiscoNome(const char *chave, char *dst, size_t n) {
   char nome[32];
-  snprintf(nome, sizeof nome, "meta-%02u.txt", hashBaseAddon(chave) % META_DISCO_SLOTS);
+  snprintf(nome, sizeof nome, "meta-%02u.txt", nv_addon_base_hash(chave) % META_DISCO_SLOTS);
   if (!dados_caminho(dst, (unsigned)n, nome)) return 0;
   return 1;
 }
@@ -6353,7 +6345,7 @@ static char *metaDoAddonT(int i, const char *tipo, const char *id, int prazo) {
   if (!nv_addon_id(idUrl, sizeof idUrl, id) || !idUrl[0]) return NULL;
   base = addons_base(i);
   if (!base || !base[0] || strstr(base, "cinemeta")) return NULL;
-  h = hashBaseAddon(base);
+  h = nv_addon_base_hash(base);
   snprintf(chave, sizeof chave, "%08x/%s/%s", h, tipo, id);
   unsigned geracao = metaCacheGeracao();
   c = metaCacheObter(chave);
@@ -9273,7 +9265,8 @@ static void *buscarEps(void *u) {
   if (!descSessaoVincular(pedido ? pedido->sessao : nv_perfil_sessao_ler())) { epConcluir(); return NULL; }
   if (pedido) base = pedido->base;
   else if (!cat_copiar_item(alvoItem, &base)) { epConcluir(); return NULL; }
-  if (!base.imdb[0]) { epConcluir(); return NULL; }
+  // The source worker reads Store's file list. Its "other" type is final.
+  if (!base.imdb[0] || tbwebdl_item(base.tipo, base.imdb)) { epConcluir(); return NULL; }
   orig = &base;
   if (preCede(orig->imdb)) { epConcluir(); return NULL; }
   if (!pedido) snprintf(epAlvoId, sizeof epAlvoId, "%s", orig->imdb);

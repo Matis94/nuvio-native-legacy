@@ -1,4 +1,6 @@
 #include "addons.h"
+#include "tbwebdl.h"
+#include "video_dvretry.h"
 #include "plugins.h"
 #include "idbase.h"
 #include "armids.h"
@@ -2847,6 +2849,92 @@ static char *baixarStream(Consulta *c, const char *nome, const char *url, int se
   return corpo;
 }
 
+/* Store gives the download ID to the catalog and a different ID to each
+ * playable file. Keep the file ID out of the 64-byte title and cache keys. */
+static int consultarWebdl(Consulta *c, const char *base, Stream **saida, Resumo *rs) {
+  if (consultaCancelada(c)) return -1;
+  int i;
+  for (i = 0; base && *base && i < c->nOrigens; i++)
+    if (!strcmp(base, c->origens[i].base)) break;
+  if (!base || !*base || i == c->nOrigens || !c->origens[i].ativo || !resolverStream(c, i))
+    return consultaCancelada(c) ? -1 : 0;
+  const AddonPedido *a = &c->origens[i];
+  const Uint32 inicio = SDL_GetTicks();
+  char url[NV_ADDON_PEDIDO_MAX], idUrl[3 * IDCANAL_LONGO_MAX + 1];
+  if (!nv_addon_id(idUrl, sizeof idUrl, c->id) ||
+      !nv_addon_pedido_coube(a->nome, nv_addon_url(url, sizeof url, a->base,
+                           "/meta/other/%s.json", idUrl), sizeof url)) return 0;
+
+  buscaRedeToken(c->stopFlag);
+  int status = 0;
+  char *corpo = rede_baixar_st(url, 10, NULL, &status);
+  buscaRedeToken(NULL);
+  const char *meta = js_valor_raiz_em(corpo, NULL, "meta");
+  const char *fimMeta = meta && *meta == '{' ? js_fim(meta) : NULL;
+  const char *videos = fimMeta ? js_valor_raiz_em(meta, fimMeta, "videos") : NULL;
+  char pai[64], tipo[16];
+  int valido = status < 400 && videos && *videos == '[' &&
+      js_texto_raiz_em(meta, fimMeta, "id", pai, sizeof pai) && !strcmp(pai, c->id) &&
+      js_texto_raiz_em(meta, fimMeta, "type", tipo, sizeof tipo) && !strcmp(tipo, "other");
+  int parcial = !valido, total = 0;
+  const size_t paiN = strlen(c->id);
+  Stream *lista = NULL;
+  const char *primeiro = valido ? videos + 1 + strspn(videos + 1, " \t\n\r") : NULL;
+  for (const char *v = primeiro; v && v < fimMeta && *v == '{' && !consultaCancelada(c);
+       v = js_prox(js_fim(v))) {
+    const char *fim = js_fim(v);
+    char id[IDCANAL_LONGO_MAX + 2], nome[sizeof ((Stream *)0)->arquivo];
+    if (!fim || fim <= v || fim > fimMeta) { parcial = 1; break; }
+    if (!js_texto_raiz_em(v, fim, "id", id, sizeof id) || strlen(id) > IDCANAL_LONGO_MAX ||
+        strncmp(id, c->id, paiN) || id[paiN] != ':' || !id[paiN + 1] ||
+        !nv_addon_id(idUrl, sizeof idUrl, id)) continue;
+
+    const Uint32 gasto = SDL_GetTicks() - inicio;
+    if (gasto >= ADD_PRAZO_VOD_S * 1000u - 1000u) { parcial = 1; break; }
+    int prazo = ADD_PRAZO_VOD_S - (int)((gasto + 999u) / 1000u);
+    if (!nv_addon_pedido_coube(a->nome, nv_addon_url(url, sizeof url, a->base,
+                             "/stream/other/%s.json", idUrl), sizeof url)) continue;
+    char *resp = baixarStream(c, a->nome, url, prazo < 8 ? prazo : 8, NULL);
+    if (!resp) { parcial = 1; continue; }
+
+    Stream *l = NULL;
+    int n = stream_extrair(resp, a->nome, &l), nHttp = 0;
+    free(resp);
+    js_texto_raiz_em(v, fim, "title", nome, sizeof nome);
+    for (int j = 0; j < n; j++) {
+      if (!l[j].url[0]) continue;
+      if (nome[0] && !l[j].arquivo[0]) {
+        snprintf(l[j].arquivo, sizeof l[j].arquivo, "%s", nome);
+        l[j].arquivoReal = 1;
+      }
+      if (nv_url_e_mp4(l[j].arquivo)) l[j].mp4 = 1;
+      if (nHttp != j) l[nHttp] = l[j];
+      nHttp++;
+    }
+    if (nHttp) {
+      Stream *tmp = realloc(lista, ((size_t)total + (size_t)nHttp) * sizeof *lista);
+      if (!tmp) { parcial = 1; free(l); break; }
+      lista = tmp;
+      fonteAddonCarimbar(l, nHttp, i, a->base);
+      memcpy(lista + total, l, (size_t)nHttp * sizeof *l);
+      total += nHttp;
+    }
+    free(l);
+  }
+  free(corpo);
+  if (consultaCancelada(c)) { free(lista); return -1; }
+  printf("[addons] %s: TorBox WebDL metadata HTTP %d, %d file sources%s\n",
+         a->nome, status, total, parcial ? " (incomplete)" : "");
+  if (rs) {
+    rs->consultados++;
+    if (total) rs->comFontes++;
+    else if (!parcial) { rs->responderam++; snprintf(rs->vazio, sizeof rs->vazio, "%s", a->nome); }
+    if (parcial) { rs->semResposta++; snprintf(rs->mudo, sizeof rs->mudo, "%s", a->nome); }
+  }
+  *saida = lista;
+  return total;
+}
+
 // Os ids a mais de UM addon (streamIdsExtras) num fio proprio, ao mesmo tempo
 // que o pedido pelo id do item: um agregador lento (AIOStreams espera os
 // scrapers dele a cada pedido) nao soma os dois tempos, e o que vier pelo id do
@@ -3357,6 +3445,12 @@ static int consultar(const char *id, const char *tipo, const char *base, int fio
   memset(&c, 0, sizeof c); c.sessao = sessao;
   c.stopFlag = cancelado == cancelarBusca ? &fioCancelado : NULL;
   c.origens = capturarPedidos(sessao, &c.nOrigens, &c.versao);
+  if (tbwebdl_item(tipo, id)) {
+    c.id = id; c.tipo = tipo; c.cancelado = cancelado; c.ctx = ctx;
+    n = consultarWebdl(&c, base, saida, rs);
+    free(c.origens);
+    return n;
+  }
   // So na busca ampla: canal com origem conhecida pergunta a um addon so.
   memset(&extra, 0, sizeof extra);
   if (!(base && *base) && addons_origem_extra_ativa()) {
@@ -3961,7 +4055,8 @@ static void *buscar(void *u) {
       resultadoQuando = SDL_GetTicks();
       resultadoCacheavel = n > 0 && rs.semResposta == 0 && !rs.extraIncompleta;
       resumo = rs;
-      fontecache_guardar_sessao(pedido->id, pedido->tipo, achados, n, pedido->escopo.sessao);
+      if (!tbwebdl_item(pedido->tipo, pedido->id))
+        fontecache_guardar_sessao(pedido->id, pedido->tipo, achados, n, pedido->escopo.sessao);
       resultado = achados; nResultado = n; achados = NULL;
       atomic_store(&estado, n ? ADD_PRONTO : ADD_VAZIO);
     } else atomic_store(&estado, ADD_PARADO);
@@ -4010,6 +4105,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   int serie, renovar;
   char id[sizeof alvoId];
   if (!imdb || !*imdb) return;
+  int webdl = tbwebdl_item(tipo, imdb);
   stream_filtro_tipo(tipo);
   stream_folha_canal(nv_tipo_canal(tipo));
   if (jfid_e(imdb)) {
@@ -4056,7 +4152,8 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   // id cru agora mesmo; aqui ele vira o que de fato foi perguntado.
   if (strcmp(id, imdb)) stream_definir_alvo(id);
   if (fioVivo) {
-    if (buscaRetirada() || forcar || !escopoAindaAtual(&fioEscopo) || strcmp(id, alvoId) || strcmp(tipo ? tipo : "movie", alvoTipo)) {
+    if (buscaRetirada() || forcar || !escopoAindaAtual(&fioEscopo) || strcmp(id, alvoId) ||
+        strcmp(tipo ? tipo : "movie", alvoTipo) || (webdl && strcmp(alvoBase, fioBase))) {
       snprintf(pendId, sizeof pendId, "%s", imdb);
       snprintf(pendTipo, sizeof pendTipo, "%s", tipo ? tipo : "movie");
       pendRenovar = forcar;
@@ -4073,6 +4170,7 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
       // as fontes que chegarem daqui em diante entram (as de plugin, quase
       // sempre as mais lentas) e o automatico escolhe entre elas.
       if (progLigado && !stream_lista_do_alvo(id)) progRepublicar();
+      if (webdl) alvoBase[0] = 0;
     }
     return;
   }
@@ -4090,6 +4188,8 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
     // Season packs are picked by the numbering the addons were asked for.
     if (cat_numeracao_fonte) cat_numeracao_fonte(alvoId, &t, &e);
     debrid_definir_episodio(t, e); }
+  // The generic non-VOD cache has no add-on-instance key.
+  if (webdl) { dispararBusca(); return; }
   if (alvoVod()) {
     FontecacheEscopo escopo;
     Stream *l;
@@ -4179,6 +4279,23 @@ int addons_base_por_id_copiar(const char *id, char *base, unsigned tam) {
   }
   pthread_mutex_unlock(&addonTrava);
   return copiada;
+}
+
+int addons_base_por_origem_copiar(const char *origem, char *base, unsigned tam) {
+  if (!origem || origem[0] != '#') return addons_base_por_id_copiar(origem, base, tam);
+  if (!base || !tam) return 0;
+  base[0] = 0;
+  pthread_mutex_lock(&addonTrava);
+  for (int i = 0; i < nAddon; i++) {
+    char chave[16];
+    if (!addon[i].ativo || !addon[i].base[0]) continue;
+    snprintf(chave, sizeof chave, "#%08x", nv_addon_base_hash(addon[i].base));
+    if (strcmp(origem, chave)) continue;
+    if (base[0] && strcmp(base, addon[i].base)) { base[0] = 0; break; }
+    if (strlen(addon[i].base) < tam) snprintf(base, tam, "%s", addon[i].base);
+  }
+  pthread_mutex_unlock(&addonTrava);
+  return base[0] != 0;
 }
 
 AddonIdentidadeEstado addons_identidade_estado(const char *id) {

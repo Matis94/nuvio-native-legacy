@@ -61,6 +61,22 @@ int main(void) {
     assert(!strcmp(d.poster, "https://p/aninhado.jpg")); }
   puts("ok  sem poster na raiz: usa o aninhado, como antes");
 
+  // Store publishes WebDL downloads with a catalog ID and no poster.
+  { const char *js = "{\"id\":\"st:store:tb-webdl:12345678\",\"type\":\"other\","
+                     "\"name\":\"FEL sample.mkv\"}";
+    assert(deMeta(js, NULL, "other", &d));
+    assert(!strcmp(d.imdb, "st:store:tb-webdl:12345678"));
+    assert(!strcmp(d.titulo, "FEL sample.mkv"));
+    assert(!strcmp(d.tipo, "other") && !d.poster[0]);
+    assert(!deMeta(js, NULL, "movie", &d)); }
+  { const char *js = "{\"id\":\"unrelated:123\",\"name\":\"Item without a poster\"}";
+    assert(!deMeta(js, NULL, "other", &d)); }
+  { const char *js = "{\"id\":\"st:store:st-tb-webdl:123\",\"type\":\"movie\","
+                     "\"name\":\"Proxy sample.mp4\"}";
+    assert(deMeta(js, NULL, "other", &d));
+    assert(!strcmp(d.tipo, "other")); }
+  puts("ok  TorBox WebDL without a poster keeps its catalog ID and type");
+
   // 4) A ficha (/meta) passa pelo mesmo deMeta com o ponteiro em "meta":{...}.
   { const char *js =
       "{\"meta\":{\"id\":\"tt0903747\",\"name\":\"BB\","

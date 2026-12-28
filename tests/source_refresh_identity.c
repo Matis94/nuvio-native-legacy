@@ -4,8 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include "../src/tbwebdl.h"
 typedef unsigned Uint32;
-typedef struct {char imdb[64],tipo[12];int nElenco;} CatItem;
+typedef struct {char imdb[64],tipo[12],origem[96];int nElenco;} CatItem;
 typedef struct {int unused;} Stream;
 typedef struct {int unused;} FontecacheEscopo;
 typedef struct {int valido;} Resumo;
@@ -16,6 +17,7 @@ static int cwEspera,aguardandoFonte,requests,cacheDrops;
 static Uint32 ticks=1000;
 static char lastRequest[64],firstRequest[64],alvoId[64],alvoTipo[16],alvoBase[64],pendId[64],pendTipo[16],pendBase[64],listTarget[64],requestedTarget[64];
 static int pendRenovar;
+static char fioBase[64];
 static FontecacheEscopo fioEscopo;
 static Resumo resumo;
 static Uint32 SDL_GetTicks(void){return ticks;}
@@ -58,7 +60,14 @@ static int fontecache_vod_pegar(const char *a,const char *b,const char *c,Fontec
 static void stream_definir_lista_idade(const Stream *s,int n,Uint32 i){(void)i;stream_definir_lista(s,n);}
 static int fontecache_pegar(const char *a,const char *b,Stream **s,int *n){(void)a;(void)b;(void)s;(void)n;return FC_NADA;}
 #include "source_refresh_cancel.inc"
-static void dispararBusca(void){__atomic_store_n(&fioCancelado,0,__ATOMIC_RELEASE);requests++;if(requests==1)snprintf(firstRequest,sizeof firstRequest,"%s",alvoId);snprintf(lastRequest,sizeof lastRequest,"%s",alvoId);fioVivo=progLigado=1;estado=ADD_BUSCANDO;}
+static void dispararBusca(void){
+  __atomic_store_n(&fioCancelado,0,__ATOMIC_RELEASE);
+  snprintf(fioBase,sizeof fioBase,"%s",alvoBase);alvoBase[0]=0;
+  requests++;
+  if(requests==1)snprintf(firstRequest,sizeof firstRequest,"%s",alvoId);
+  snprintf(lastRequest,sizeof lastRequest,"%s",alvoId);
+  fioVivo=progLigado=1;estado=ADD_BUSCANDO;
+}
 #include "source_refresh_addons.inc"
 
 static void addons_buscar(const char *i,const char *t){buscarPedido(i,t,0);}
@@ -70,7 +79,9 @@ static int stream_folha_aberta(void){return 0;}
 static void fontepref_id_base(const char *p,char *o,unsigned n){snprintf(o,n,"%.*s",(int)strcspn(p,":"),p);}
 static int desc_elenco_precisa_pessoas(const CatItem *i){(void)i;return 0;}
 static void desc_episodios(int i,int t){(void)i;(void)t;}
-static void origemFontes(const CatItem *p){(void)p;}
+static void origemFontes(const CatItem *p){
+  snprintf(alvoBase,sizeof alvoBase,"%.63s",p->origem);
+}
 static void aquecerAoAbrirTitulo(void){}
 static void addons_buscar_legendas(const char *a,const char *b){(void)a;(void)b;}
 static int detail_aberto(void){return 1;}
@@ -83,6 +94,21 @@ static void finish(void){fioVivo=0;progLigado=0;sourceN=1;estado=ADD_PRONTO;snpr
 int main(int argc,char **argv){
  assert(argc==2);
  int mode=atoi(argv[1]);
+ if(mode==8){
+   strcpy(series.imdb,"st:store:tb-webdl:123");
+   strcpy(series.tipo,"other");
+   strcpy(series.origem,"store-config-A");
+   watch();
+   assert(requests==1&&!buscaRetirada()&&!strcmp(fioBase,"store-config-A"));
+   watch();
+   assert(requests==1&&!buscaRetirada());
+   strcpy(series.origem,"store-config-B");
+   watch();
+   assert(requests==1&&buscaRetirada()&&!strcmp(pendBase,"store-config-B"));
+   assert(!strcmp(pendId,series.imdb)&&!strcmp(pendTipo,"other"));
+   puts("PASS: the same WebDL item in another add-on instance replaces the pending request");
+   return 0;
+ }
  metaReady=mode>=2;
  if(mode==3)episode=13;
  watch();assert(requests==1);

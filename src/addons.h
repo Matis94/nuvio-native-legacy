@@ -108,6 +108,7 @@ const char *addons_id_manifesto(int i);   // "id" do manifesto; "" ate a sonda l
 const char *addons_nome_por_id(const char *id);   // nome de exibicao; "" se nao ha
 const char *addons_base_por_id(const char *idManifesto);   // "" ate a sonda conhecer o id
 int addons_base_por_id_copiar(const char *idManifesto, char *base, unsigned tam);
+int addons_base_por_origem_copiar(const char *origem, char *base, unsigned tam);
 typedef enum {
   ADD_IDENTIDADE_AUSENTE = 0, ADD_IDENTIDADE_PENDENTE,
   ADD_IDENTIDADE_FALHOU, ADD_IDENTIDADE_PRONTA

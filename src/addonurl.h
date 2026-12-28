@@ -42,6 +42,13 @@
 #include <stdio.h>
 #include <stddef.h>
 
+/* Key stored on catalog cards to keep the exact add-on instance. */
+static inline unsigned nv_addon_base_hash(const char *base) {
+  unsigned h = 2166136261u;
+  for (; base && *base; base++) h = (h ^ (unsigned char)*base) * 16777619u;
+  return h;
+}
+
 // A PORTA DE ENTRADA. Toda URL de addon que chega (conta, arquivo, instalacao
 // pela TV) passa por aqui antes de ser guardada. 1 = cabe. 0 = nao cabe, e a
 // linha de log e a unica noticia que o dono tera disso: quem chama PULA o

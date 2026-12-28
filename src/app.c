@@ -170,6 +170,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "tpkborda.h"
 #endif
 #include "addons.h"
+#include "tbwebdl.h"
 #include "legauto.h"
 #include "idioma.h"
 #include "descoberta.h"
@@ -1202,7 +1203,9 @@ static void fitPassivaPermitir(void) {
 
 static void origemFontes(const CatItem *c) {
   char base[NV_ADDON_URL_MAX] = "";
-  if (c && !idbase_e_imdb(c->imdb))
+  if (c && tbwebdl_item(c->tipo, c->imdb))
+    addons_base_por_origem_copiar(c->origem, base, sizeof base);
+  else if (c && !idbase_e_imdb(c->imdb))
     addons_base_por_id_copiar(c->origem, base, sizeof base);
   addons_definir_origem(base);
 }
@@ -1252,7 +1255,8 @@ static void renovarListaDoPlayer(void) {
   const CatItem *ci = cat_item(player_indice());
   char alvoP[64]; alvoPlayer(alvoP, sizeof alvoP);
   if (ci && ci->imdb[0] && alvoP[0] &&
-      (stream_idade_ms() > NV_LINK_VALIDO_MS || !stream_lista_do_alvo(alvoP))) {
+      (tbwebdl_item(ci->tipo, ci->imdb) || stream_idade_ms() > NV_LINK_VALIDO_MS ||
+       !stream_lista_do_alvo(alvoP))) {
     printf("fonte: lista com %ums%s, renovando (%s)\n",
            (unsigned)stream_idade_ms(),
            stream_lista_do_alvo(alvoP) ? "" : " e de outro alvo", alvoP);
@@ -1388,6 +1392,9 @@ static int tocarFonteGuardada(int deCw) {
   Stream s;
   char alvo[64];
   Uint32 started = SDL_GetTicks();
+  const CatItem *item = cat_item(player_indice());
+  // Store URLs belong to the exact add-on instance and selected file.
+  if (item && tbwebdl_item(item->tipo, item->imdb)) return 0;
   // #618: a fresh automatic choice must use the add-on's current order.
   // Keep the saved link intact for the other selection modes.
   if (ajustes_fonte_prioridade() == 3) return 0;
@@ -5768,8 +5775,10 @@ void app_atualizar(float dt, Uint32 agora) {
         if (strcmp(focoChave, foco.chave)) {
           snprintf(focoChave, sizeof focoChave, "%s", foco.chave);
           int idxFoco = cat_indice_por_imdb(foco.imdb);
+          const CatItem *itemFoco = cat_item(idxFoco);
           cat_id_stream(idxFoco, foco.serie ? foco.t : 0, foco.serie ? foco.e : 0, alvo, sizeof alvo);
-          if (fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), agora, &s) &&
+          if (!(itemFoco && tbwebdl_item(itemFoco->tipo, itemFoco->imdb)) &&
+              fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), agora, &s) &&
               fonteGuardadaServe(alvo, &s)) retomamorna_foco(s.url);
           else retomamorna_cancelar();
         }
@@ -6228,6 +6237,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // a consulta — a folha de fontes ficava vazia ate trocar de titulo.
     { static char ultimoAlvo[64] = "";
       static unsigned ultimaVersao = 0;
+      static char ultimaOrigem[sizeof ((CatItem *)0)->origem];
       int i = detail_indice();
       const CatItem *ci = cat_item(i);
       char alvo[64];
@@ -6261,11 +6271,14 @@ void app_atualizar(float dt, Uint32 agora) {
           if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
+      int mudouOrigem = ci && tbwebdl_item(ci->tipo, ci->imdb) && strcmp(ci->origem, ultimaOrigem);
       if (!cwEspera && !player_aberto() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || corrigiu || (detail_aberto() && ultimaVersao != addons_versao()))) {
+          (strcmp(alvo, ultimoAlvo) || mudouOrigem || corrigiu ||
+           (detail_aberto() && ultimaVersao != addons_versao()))) {
         if (corrigiu) printf("[addons] episode correction arrived: searching sources for %s again\n", alvo);
         else if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
         snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
+        memcpy(ultimaOrigem, ci->origem, sizeof ultimaOrigem);
         ultimaVersao = addons_versao();
         ultimaNumeracao = numeracao;
         // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
@@ -6529,7 +6542,9 @@ void app_atualizar(float dt, Uint32 agora) {
       //
       // Initial Play remains manual. Explicit Next may follow a positive match
       // of the source already playing; without a match the sheet still opens.
-      if (ajustes_fonte_manual() && nextCorrespondente < 0 && stream_n() > 0) {
+      const CatItem *item = cat_item(player_indice());
+      int escolherArquivo = item && tbwebdl_item(item->tipo, item->imdb) && stream_n() > 1;
+      if (escolherArquivo || (ajustes_fonte_manual() && nextCorrespondente < 0 && stream_n() > 0)) {
         aguardandoFonte = 0;
         folhaParaTocar = 1;
         nomeParaFolha(); stream_folha_abrir();
