@@ -502,7 +502,7 @@ static void testManualMetaRefresh(void) {
   fakeDados = tmp;
   addonMeta = 1; nFake = nRotas = 0;
   unsigned generation = metaCacheGeracao();
-  snprintf(key, sizeof key, "%08x/series/tt21975436", hashBaseAddon(addons_base(0)));
+  snprintf(key, sizeof key, "%08x/series/tt21975436", nv_addon_base_hash(addons_base(0)));
   metaCacheGuardar(key, "old metadata", generation);
   metaNegGuardar("failed metadata", generation);
   metaChaveContexto(key, ctx, sizeof ctx);
