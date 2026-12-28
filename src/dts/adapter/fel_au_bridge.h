@@ -264,10 +264,12 @@ public:
     if (s.failure) return 0;
     constexpr size_t budget = 32u * 1024u * 1024u;
     const size_t size = bytes ? bytes->size() : 0;
-    if (!size || size > budget - s.queued || s.expected.size() >= 512) {
-      s.fail("whole-AU queue limit exceeded or empty Feed AU");
+    if (!size || size > budget) {
+      s.fail("empty or oversized whole-AU Feed");
       return 0;
     }
+    /* The worker keeps the same AU and retries after the relay drains. */
+    if (size > budget - s.queued || s.expected.size() >= 512) return 0;
     try {
       s.expected.push_back(Unit{s.next_id, pts, duration, key, bytes});
     } catch (const std::bad_alloc &) {

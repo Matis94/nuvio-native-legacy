@@ -132,7 +132,7 @@ struct Pipeline {
   bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
-  bool shvc_relay_armed = false;
+  bool shvc_relay_armed = false, shvc_relay_full_logged = false;
   std::chrono::steady_clock::time_point shvc_relay_deadline;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
   std::atomic<bool> fel_diagnostics{false};
@@ -835,8 +835,14 @@ static int feed(void *ctx,const DtsFrame *f) {
     whole_id = bridge->enqueue(p->whole_pending, f->pts_ns,
         f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX, f->flags & DTS_FRAME_SHVC_KEY);
     if (!whole_id) {
-      fel_whole_au_ok(p);
-      return -1;
+      if (!fel_whole_au_ok(p)) return -1;
+      p->shvc_preroll_full = true;
+      if (!p->shvc_relay_full_logged) {
+        stage(p, "fel-state", "SHVC/FEL C relay queue full; waiting for decoder");
+        p->shvc_relay_full_logged = true;
+      }
+      if (p->want_play && p->completed && !p->play_issued && !play(p)) return -1;
+      return 0;
     }
   }
 #endif

@@ -151,8 +151,25 @@ static void check_parser_relay(bool diagnostics) {
   dlclose(gst);
 }
 
+static void check_queue_backpressure() {
+  FelAuBridge bridge;
+  const auto data = std::make_shared<FelAuBridge::Payload>(1, 0x7f);
+  uint64_t tail = 0;
+  for (unsigned i = 0; i < 512; ++i) {
+    tail = bridge.enqueue(data, i, 1, false);
+    assert(tail);
+  }
+  assert(!bridge.enqueue(data, 512, 1, false));
+  assert(!bridge.error() && bridge.take_metrics().queued == 512);
+  bridge.cancel(tail);
+  assert(bridge.enqueue(data, 512, 1, false));
+  assert(!bridge.error() && bridge.take_metrics().queued == 512);
+  assert(!bridge.enqueue({}, 513, 1, false) && bridge.error());
+}
+
 int main(int argc, char **argv) {
   gst_init(&argc, &argv);
+  check_queue_backpressure();
   check_parser_relay(false);
   check_parser_relay(true);
   return 0;

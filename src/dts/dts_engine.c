@@ -327,6 +327,8 @@ struct DtsEngine {
   unsigned fel_inputs, fel_outputs, fel_outputs_with_residual;
   unsigned fel_inputs_with_el;
   int fel_eof, fel_reported_residual, fel_seek_retried;
+  int fel_ready, fel_seed_pending;
+  int64_t fel_prime_target_ns;
 #endif
   int neg_audio_logged;   /* encoder priming before 0 trimmed (once per media) */
   uint8_t *dv7_buffer;
@@ -2044,16 +2046,21 @@ static void reset_video_rate(DtsEngine *e) {
   e->video_rate_discarded_through = 0;
 }
 
-static void reset_fel_shvc(DtsEngine *e) {
-  felshvc_free(e->fel_shvc);
+static void reset_fel_shvc(DtsEngine *e, int keep_converter) {
+  if (keep_converter) {
+    felshvc_flush(e->fel_shvc);
+  } else {
+    felshvc_free(e->fel_shvc);
+    e->fel_shvc = NULL;
+  }
   free(e->fel_unit.data);
-  e->fel_shvc = NULL;
   e->fel_unit = (FelShvcUnit){0};
   e->fel_inputs = e->fel_outputs = e->fel_outputs_with_residual = 0;
   e->fel_inputs_with_el = 0;
   e->fel_eof = 0;
   e->fel_reported_residual = -1;
-  e->fel_seek_retried = 0;
+  e->fel_ready = e->fel_seed_pending = e->fel_seek_retried = keep_converter;
+  e->fel_prime_target_ns = 0;
 }
 #endif
 static void close_media(DtsEngine *e) {
@@ -2061,7 +2068,7 @@ static void close_media(DtsEngine *e) {
   dts_earc_pack_free(&e->earc_pack);
 #endif
 #ifdef NV_DV_FEL
-  reset_fel_shvc(e);
+  reset_fel_shvc(e,0);
   reset_video_rate(e);
 #endif
 #ifdef NV_HTTP_BUFFER_DIAG
@@ -5798,17 +5805,27 @@ int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVi
 }
 
 static int fel_shvc_retry_seek(DtsEngine *e) {
-  if (!dts_media_video_only(&e->info) || e->fel_outputs || e->target_ns <= 0 || e->fel_seek_retried)
+  if (!dts_media_video_only(&e->info) || e->fel_outputs || e->fel_seek_retried)
     return 0;
-  /* A Matroska cue can point at a BL keyframe. Start decoding from an
-   * earlier cue while leaving the playback target in place for preroll. */
+  if (e->fel_prime_target_ns > INT64_C(10000000000)) {
+    /* Retain the earlier-cue retry for files that cannot prime at the start. */
+    const int64_t target = e->fel_prime_target_ns;
+    const double anchor = target / 1e9 - 10.0;
+    printf("[fel-shvc] video-only seek retry target=%.3f anchor=%.3f\n",target/1e9,anchor);
+    fflush(stdout);
+    if (dts_engine_seek(e,anchor)<0) return -1;
+    e->target_ns = target;
+    e->fel_seek_retried = 1;
+    return 1;
+  }
+  if (e->target_ns <= 0) return 0;
+  /* A Matroska cue can name just a BL keyframe. Prime the converter at
+   * the start, then use its normal flush path at the requested position. */
   const int64_t target = e->target_ns;
-  const double anchor = fmax(0.0, target / 1e9 - 10.0);
-  printf("[fel-shvc] video-only seek retry target=%.3f anchor=%.3f\n",target/1e9,anchor);
+  printf("[fel-shvc] video-only seek retry target=%.3f priming at start\n",target/1e9);
   fflush(stdout);
-  if (dts_engine_seek(e,anchor)<0) return -1;
-  e->target_ns = target;
-  e->fel_seek_retried = 1;
+  if (dts_engine_seek(e,0)<0) return -1;
+  e->fel_prime_target_ns = target;
   return 1;
 }
 
@@ -5823,21 +5840,30 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     felshvc_set_webos26(e->fel_shvc,layout);
     if (e->info.fps_num > 0 && e->info.fps_den > 0)
       felshvc_set_rate(e->fel_shvc,e->info.fps_num,e->info.fps_den);
+    e->fel_seed_pending = 1;
+    printf("[fel-shvc] Annex B input fps=%d/%d buffers=10 video_stream=%d\n",
+           e->info.fps_num,e->info.fps_den,e->info.video_stream);
+  }
+  if (eos && !e->fel_inputs && e->fel_seed_pending)
+    return fail(e,"No SHVC/FEL input before EOF",0);
+  if (e->fel_seed_pending) {
+    e->fel_seed_pending = 0;
     if (e->hevc_annexb.sets) {
       const size_t size = e->hevc_annexb.sets_size;
-      // Like dovifel, seed container sets before the first AU. Later in-band
-      // SPS/PPS can replace them without being overwritten at the next IRAP.
+      // Like dovifel, seed container sets before the first AU after creation
+      // or flush. Later in-band SPS/PPS can replace them.
       const FelShvcResult seed = size ?
         felshvc_push(e->fel_shvc,FELSHVC_BL,e->hevc_annexb.sets,size,-1) : FELSHVC_OK;
       printf("[fel-shvc] input config=hvcC-once setBytes=%zu nalLength=%d status=%d reason=%s\n",
              size,e->hevc_annexb.length_size,seed,felshvc_reason(e->fel_shvc));
       fflush(stdout);
-      if (seed != FELSHVC_OK) return fail(e,"Invalid SHVC/FEL container configuration",0);
+      if (seed != FELSHVC_OK) {
+        e->fel_ready = 0;
+        return fail(e,"Invalid SHVC/FEL container configuration",0);
+      }
     } else {
       printf("[fel-shvc] input config=FFmpeg\n");
     }
-    printf("[fel-shvc] Annex B input fps=%d/%d buffers=10 video_stream=%d\n",
-           e->info.fps_num,e->info.fps_den,e->info.video_stream);
   }
   FelShvcResult result;
   if (eos) {
@@ -5857,6 +5883,7 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
              e->fel_inputs,(long long)f->pts_ns,f->size,el_bytes,result);
   }
   if (result != FELSHVC_OK) {
+    e->fel_ready = 0;
     const char *reason = felshvc_reason(e->fel_shvc);
     printf("[fel-shvc] converter error status=%d input=%u output=%u reason=%s\n",
            result,e->fel_inputs,e->fel_outputs,reason);
@@ -5891,6 +5918,13 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   }
   const FelShvcUnit *u = &e->fel_unit;
   if (u->pts < 0) return fail(e,"SHVC/FEL unit without presentation timestamp",0);
+  e->fel_ready = 1;
+  if (e->fel_prime_target_ns > 0) {
+    const double target = e->fel_prime_target_ns / 1e9;
+    /* Discard priming units. The new native decoder receives the fresh
+     * parameter sets and preroll generated after this seek. */
+    return dts_engine_seek(e,target)<0 ? -1 : 0;
+  }
   ++e->fel_outputs;
   e->fel_outputs_with_residual += u->fel;
   if (e->fel_outputs <= 5 || e->fel_outputs % 240 == 0 || e->fel_reported_residual != u->fel) {
@@ -6055,8 +6089,10 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
 #ifdef NV_DV_FEL
   reset_video_rate(e);
   if (e->info.dovi_shvc) {
-    printf("[fel-shvc] seek target=%.3f resetting converter and SHVC preroll\n",seconds);
-    reset_fel_shvc(e);
+    const int keep = seconds > 0 && e->fel_ready && dts_media_video_only(&e->info);
+    printf("[fel-shvc] seek target=%.3f %s\n",seconds,
+           keep ? "flushing primed converter for fresh SHVC preroll" : "resetting converter and SHVC preroll");
+    reset_fel_shvc(e,keep);
     fflush(stdout);
   }
 #endif
