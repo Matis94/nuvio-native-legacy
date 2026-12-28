@@ -1,11 +1,11 @@
-#ifndef NV_TORBOXCARD_H
-#define NV_TORBOXCARD_H
+#ifndef NV_PERSONAL_FILE_CARD_H
+#define NV_PERSONAL_FILE_CARD_H
 
 #include <math.h>
 #include "catalogo.h"
 #include "gfx.h"
 #include "text.h"
-#include "torboxfiles.h"
+#include "personal_catalog_files.h"
 
 static inline const char *torbox_card_filename(const CatItem *item) {
   return item->arquivoTorBox.nome[0] ? item->arquivoTorBox.nome : item->titulo;

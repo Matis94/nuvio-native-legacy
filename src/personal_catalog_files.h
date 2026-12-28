@@ -1,5 +1,5 @@
-#ifndef NV_TORBOXFILES_H
-#define NV_TORBOXFILES_H
+#ifndef NV_PERSONAL_CATALOG_FILES_H
+#define NV_PERSONAL_CATALOG_FILES_H
 
 #include <string.h>
 #include <strings.h>

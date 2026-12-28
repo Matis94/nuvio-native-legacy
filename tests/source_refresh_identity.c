@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include "../src/torboxfiles.h"
+#include "../src/personal_catalog_files.h"
 #include "../src/fonteescolha.h"
 typedef unsigned Uint32;
 typedef struct {char imdb[64],tipo[12],origem[96];int nElenco;} CatItem;
