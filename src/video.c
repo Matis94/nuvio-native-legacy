@@ -5188,6 +5188,7 @@ static int iniciarDts(int stream) {
 #endif
 #ifdef NV_DV_FEL
   dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && dvFelSelecionado());
+  dts_playback_next_fel_diagnostics(ajustes_fel_diagnostics());
 #endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_playback_next_p7_mapping(ajustes_dv7_mapping());
@@ -5555,6 +5556,12 @@ static int logDtsStage(const char *event) {
   js_texto(event, NULL, "detail", detail, sizeof detail);
   for (char *p = name; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
   for (char *p = detail; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
+#ifdef NV_DV_FEL
+  if (!strcmp(name, "fel-renderer-hud")) {
+    if (felHud[0][0]) snprintf(felHud[7], sizeof felHud[7], "%.127s", detail);
+    return 1;
+  }
+#endif
   printf("[dts] stage=%s %s\n", name, detail);
   fflush(stdout);
   if (!strcmp(name, "source-opened")) dvFonteAberta = 1;
@@ -5632,6 +5639,7 @@ static void bombearDts(void) {
   felHudMedia.video_mbps = st.video_mbps;
   felHudMedia.fel_el_mbps = st.fel_el_mbps;
   felHudMedia.video_rate_valid = st.video_rate_valid;
+  felHudMedia.fel_diagnostics = st.fel_diagnostics;
 #endif
   // Following another cut: its events (own audio / resumed / lost).
   { static int events;

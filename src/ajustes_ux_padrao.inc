@@ -397,3 +397,4 @@
   1, // Anime season and episode correction: Off (V_LIGA)
   1, // Experimental Dolby Vision FEL: Off (V_LIGA)
   1, // Experimental lossless eARC passthrough: Off (V_LIGA)
+  1, // Detailed FEL diagnostics: Off (V_LIGA)

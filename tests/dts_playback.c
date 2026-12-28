@@ -80,6 +80,13 @@ int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,DtsVideo
  bytes->el = e->info.dovi_shvc ? bytes->video / 2 : 0;
  return 1;
 }
+static int fel_diagnostic_loads;
+void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p) {
+ assert(p && !p->loaded);
+ pthread_mutex_lock(&fixture);
+ ++fel_diagnostic_loads;
+ pthread_mutex_unlock(&fixture);
+}
 int dts_pipeline_trace_scene(DtsPipeline *p,double seconds) { (void)p; (void)seconds; return 0; }
 #endif
 #ifdef NV_EARC_TEST
@@ -843,9 +850,13 @@ int main(int argc,char **argv) {
 #ifdef NV_EARC_TEST
  if(!strcmp(argv[1],"fel-el-rate") || !strcmp(argv[1],"video-rate")) {
   int fel = !strcmp(argv[1],"fel-el-rate");
+  int diagnostics = getenv("FEL_DIAGNOSTICS") != NULL;
   scenario=SEEK_PREROLL;truehd_fixture=fel;test_dts_off=fel;
   dts_playback_next_dv(1);dts_playback_next_fel(fel);
+  if (diagnostics) dts_playback_next_fel_diagnostics(1);
   p=start(0,4,NULL,0,0);s=wait_status(p,0,0);
+  assert(s.fel_diagnostics == diagnostics);
+  assert(count(&fel_diagnostic_loads) == (fel && diagnostics ? 1 : 0));
   wait_count(&accepted,1);
   emit("{\"currentTime\":{\"currentTime\":2999}}");
   wait_settled();
@@ -864,6 +875,7 @@ int main(int argc,char **argv) {
    nap();dts_playback_status(p,&s);
   }
   assert(s.native_loaded && s.start_position == 100);
+  assert(count(&fel_diagnostic_loads) == (fel && diagnostics ? 2 : 0));
   emit("{\"currentTime\":{\"currentTime\":102999}}");
   wait_settled();
   dts_playback_status(p,&s);

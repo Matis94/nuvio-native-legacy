@@ -14,7 +14,7 @@ typedef struct {
   double buffered_until;
 #ifdef NV_DV_FEL
   double video_mbps, fel_el_mbps;
-  int video_rate_valid;
+  int video_rate_valid, fel_diagnostics;
 #endif
   double start_position; /* Position applied by the latest successful Load. */
   unsigned buffering_ms; /* Worker-managed refill; user pause remains separate. */
@@ -43,6 +43,8 @@ void dts_playback_next_earc(unsigned (*formats)(void));
 void dts_playback_next_p7(int enabled);
 #ifdef NV_DV_FEL
 void dts_playback_next_fel(int enabled);
+/* Snapshot the diagnostic setting for the next playback session. */
+void dts_playback_next_fel_diagnostics(int enabled);
 void dts_playback_trace_scene(DtsPlayback *p);
 #endif
 #ifdef NV_DV7_MAPPING_TEST

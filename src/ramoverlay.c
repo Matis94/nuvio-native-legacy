@@ -56,6 +56,7 @@ enum {
   HUD_INNER = HUD_WIDTH - 2 * HUD_INSET,
   HUD_CARD_GAP = 10, HUD_CARD_PAD = 18, HUD_CARD_LABEL = 150,
   HUD_CARD_HEADER = 35, HUD_CARD_BOTTOM = 10, HUD_DETAIL_ROW = 22,
+  HUD_DIAGNOSTICS_OFF_HEIGHT = 68,
   HUD_DETAIL_WIDTH = HUD_INNER - 2 * HUD_CARD_PAD - HUD_CARD_LABEL
 };
 
@@ -74,7 +75,7 @@ typedef struct {
   char video_rate[48];
   char audio[80], buffered[24], queued[72];
   HudDetail details[FEL_DETAIL_COUNT];
-  int fel, dolby;
+  int fel, dolby, fel_diagnostics;
 } PlaybackHud;
 
 static void title(const char *text, float x, float y, TxtEstilo style) {
@@ -157,6 +158,7 @@ static const char *codec_name(const char *codec) {
 static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   memset(hud, 0, sizeof *hud);
   hud->fel = info->fel_active;
+  hud->fel_diagnostics = info->fel_diagnostics;
   if (info->width > 0 && info->height > 0)
     snprintf(hud->picture, sizeof hud->picture, "%d × %d", info->width, info->height);
   if (info->fps > 0) {
@@ -236,10 +238,13 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   detail_wrap(&hud->details[FEL_STATE], info->lines[2], 1);
   detail_wrap(&hud->details[FEL_FEED], info->lines[1], 2);
   detail_wrap(&hud->details[FEL_DECODER], info->lines[3], 2);
-  detail_wrap(&hud->details[FEL_TRACE], info->lines[5], 2);
-  detail_wrap(&hud->details[FEL_OUTPUT], info->lines[6], 2);
-  detail_wrap(&hud->details[FEL_RENDERER], info->lines[7], 2);
-  detail_wrap(&hud->details[FEL_YUV], info->lines[8], 2);
+  if (hud->fel_diagnostics) {
+    detail_wrap(&hud->details[FEL_TRACE], info->lines[5], 2);
+    detail_wrap(&hud->details[FEL_OUTPUT], info->lines[6], 2);
+    detail_wrap(&hud->details[FEL_YUV], info->lines[8], 2);
+  }
+  detail_wrap(&hud->details[FEL_RENDERER], info->lines[7][0] ? info->lines[7] :
+              "Dropped frames N/A | Native drop events N/A", 2);
 }
 
 static float fel_card_height(const PlaybackHud *hud, size_t first, size_t end) {
@@ -279,7 +284,10 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
     (HUD_SECTION + HUD_ROW) * !!hud->audio[0] +
     (buffer_rows ? HUD_SECTION + HUD_ROW * buffer_rows : 0) +
     HUD_SECTION + HUD_ROW * (!!*cpu + !!*ram + !!*avail);
-  if (hud->fel) height += HUD_SECTION + stream_height + HUD_CARD_GAP + output_height;
+  if (hud->fel) {
+    height += HUD_SECTION + stream_height + HUD_CARD_GAP + output_height;
+    if (!hud->fel_diagnostics) height += HUD_DIAGNOSTICS_OFF_HEIGHT;
+  }
   float bottom = HUD_BOTTOM;
   if (bar_top > HUD_MIN_TOP + HUD_BAR_GAP)
     bottom = fminf(bottom, bar_top - HUD_BAR_GAP);
@@ -316,6 +324,12 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
   row("Available RAM", avail, x, &y);
   if (hud->fel) {
     section("FEL diagnostics", x, HUD_INNER, &y);
+    if (!hud->fel_diagnostics) {
+      value("Detailed FEL logging and measurements are off.", x, y, TXT_G19M);
+      title("If playback has issues, enable Detailed FEL diagnostics in", x, y + 24, TXT_G18R);
+      title("Settings → About and help → Log, then reopen the video.", x, y + 44, TXT_G18R);
+      y += HUD_DIAGNOSTICS_OFF_HEIGHT;
+    }
     fel_card_draw(hud, "Stream & decoder", FEL_LAYERS, FEL_OUTPUT,
                   (GfxRect){x, y, HUD_INNER, stream_height});
     y += stream_height + HUD_CARD_GAP;

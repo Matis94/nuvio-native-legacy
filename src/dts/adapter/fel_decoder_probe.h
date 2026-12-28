@@ -172,7 +172,7 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
-  void start(unsigned trace_id) {
+  void start(unsigned trace_id, bool diagnostics) {
     if (hook || unavailable) return;
     if (!gst) {
       const int flags = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
@@ -201,12 +201,10 @@ public:
     status = "GStreamer probe APIs unavailable";
     auto *observation = new (std::nothrow) Observation;
     if (!observation) return;
-    {
-      try { output = std::make_shared<FelOutputProbe>(); }
-      catch (const std::bad_alloc &) { /* The output measurement is optional. */ }
-      if (output && !output->init(gst)) output.reset();
-      observation->output = output;
-    }
+    try { output = std::make_shared<FelOutputProbe>(diagnostics); }
+    catch (const std::bad_alloc &) { /* The output measurement is optional. */ }
+    if (output && !output->init(gst)) output.reset();
+    observation->output = output;
     {
       GType (*type_from_name)(const char *);
       if (!(lookup(type_from_name, "g_type_from_name") &&
@@ -222,7 +220,7 @@ public:
       {
         try { whole_au = std::make_shared<FelAuBridge>(); }
         catch (const std::bad_alloc &) { /* Report the unavailable experiment below. */ }
-        if (!whole_au || !whole_au->init(gst, "C")) {
+        if (!whole_au || !whole_au->init(gst, "C", diagnostics)) {
           whole_au.reset();
           status = "whole-AU GStreamer APIs unavailable";
           delete observation;
@@ -232,7 +230,7 @@ public:
       {
         try { relay = std::make_shared<FelParserRelay>(); }
         catch (const std::bad_alloc &) { /* The load reports the unavailable relay. */ }
-        if (!relay || !relay->init(gst)) {
+        if (!relay || !relay->init(gst, diagnostics)) {
           relay.reset();
           status = "parser-relay GStreamer APIs unavailable";
           delete observation;

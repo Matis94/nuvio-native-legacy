@@ -151,6 +151,13 @@ int dts_pipeline_earc_step(DtsPipeline *p) {
 }
 #endif
 #ifdef NV_DV_FEL
+void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p) {
+  if (!p) return;
+  void (*enable)(void *);
+  *(void **)(&enable) = dlsym(p->library, "nuvio_dts_adapter_enable_fel_diagnostics");
+  if (enable) enable(p->native);
+}
+
 int dts_pipeline_trace_scene(DtsPipeline *p, double position) {
   if (!p) return 0;
   int (*trace_scene)(void *, double);

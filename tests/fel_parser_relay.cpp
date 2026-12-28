@@ -1,4 +1,5 @@
 #include "fel_parser_relay.h"
+#include "fel_output_probe.h"
 #include <gst/gst.h>
 #include <cassert>
 #include <vector>
@@ -61,7 +62,7 @@ static void parser_handoff(GstElement *, GstBuffer *, void *data) {
   ++static_cast<RelayFixture *>(data)->parser_calls;
 }
 
-static void check_parser_relay() {
+static void check_parser_relay(bool diagnostics) {
   void *gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_NOLOAD);
   assert(gst);
   RelayFixture f;
@@ -90,7 +91,10 @@ static void check_parser_relay() {
   {
     FelAuBridge bridge;
     FelParserRelay relay;
-    assert(bridge.init(gst, "C") && relay.init(gst));
+    auto output = std::make_shared<FelOutputProbe>(diagnostics);
+    assert(output->init(gst));
+    output->watch_decoder(parser);
+    assert(bridge.init(gst, "C", diagnostics) && relay.init(gst, diagnostics));
     assert(!relay.arm(parser, wrong, bridge) && !relay.error());
     // An event may have reached the original chain before we arm.
     assert(gst_pad_push_event(src, gst_event_new_stream_start("fel-relay")));
@@ -120,6 +124,20 @@ static void check_parser_relay() {
     gst_buffer_list_add(list, make_buffer(f.expected));
     assert(gst_pad_push_list(src, list) == GST_FLOW_OK && f.received == 3);
     assert(f.parser_calls == 0 && !relay.error() && !bridge.error());
+    const auto metrics = bridge.take_metrics();
+    assert(metrics.queued == 0);
+    assert(metrics.wrapped == (diagnostics ? f.received : 0));
+    assert(metrics.bytes == (diagnostics ? f.received * f.expected.size() : 0));
+    assert(diagnostics ? metrics.callbacks > 0 : metrics.callbacks == 0);
+    const auto stats = output->samples();
+    GstStructure *sink_stats = nullptr;
+    g_object_get(sink, "stats", &sink_stats, nullptr);
+    guint64 rendered = 0, dropped = 0;
+    assert(sink_stats && gst_structure_get_uint64(sink_stats, "rendered", &rendered));
+    assert(gst_structure_get_uint64(sink_stats, "dropped", &dropped));
+    gst_structure_free(sink_stats);
+    assert(stats.sink_stats && rendered > 0 && stats.rendered == rendered && stats.dropped == dropped);
+    assert(bool(stats.decoder.pads) == diagnostics && bool(stats.renderer.pads) == diagnostics);
     assert(gst_pad_push_event(src, gst_event_new_eos()));
   }
 
@@ -135,6 +153,7 @@ static void check_parser_relay() {
 
 int main(int argc, char **argv) {
   gst_init(&argc, &argv);
-  check_parser_relay();
+  check_parser_relay(false);
+  check_parser_relay(true);
   return 0;
 }

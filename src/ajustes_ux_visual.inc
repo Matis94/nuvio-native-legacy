@@ -323,7 +323,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_UPDATE_NOTIFICATIONS: return "aj_bell";
     case AJ_VER_REGISTRO: return "aj_scroll-text";
     case AJ_ENVIAR_LOG: return "aj_send";
-    case AJ_ENVIO_AUTO: case AJ_LOG_REDE: return "aj_scroll-text";
+    case AJ_ENVIO_AUTO: case AJ_LOG_REDE: case AJ_FEL_DIAGNOSTICS: return "aj_scroll-text";
     case AJ_GPU_EFEITOS: return "aj_zap";
     default: return "aj_settings-2";
   }

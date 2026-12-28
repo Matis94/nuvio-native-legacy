@@ -59,7 +59,7 @@ private:
     uint64_t next_id = 1, delivered = 0;
     unsigned fragments = 0, marker = 0;
     const char *failure = nullptr;
-    bool closed = false;
+    bool closed = false, diagnostics = false;
     const char *mode = "B";
     Metrics metrics;
 
@@ -131,15 +131,18 @@ private:
     write_clock(full, offsetof(fel_gst::BufferHead, duration), unit.duration);
     // GstPad's default list chain can run buffer probes again for each member.
     s.api.set_qdata(full, s.marker, &s, nullptr);
-    if (++s.delivered <= 8 || s.delivered % 240 == 0) {
+    ++s.delivered;
+    if (s.diagnostics && (s.delivered <= 8 || s.delivered % 240 == 0)) {
       std::printf("[fel-au] %s output=%llu fragments=%u bytes=%zu pts_ns=%llu duration_ns=%llu key=%d flags=0x%x\n",
                   s.mode, (unsigned long long)s.delivered, s.fragments, bytes.size(),
                   (unsigned long long)unit.pts, (unsigned long long)unit.duration,
                   int(unit.key), s.api.get_flags(full));
       std::fflush(stdout);
     }
-    ++s.metrics.wrapped;
-    s.metrics.bytes += bytes.size();
+    if (s.diagnostics) {
+      ++s.metrics.wrapped;
+      s.metrics.bytes += bytes.size();
+    }
     s.queued -= bytes.size();
     s.expected.pop_front();
     s.matched = s.fragments = 0;
@@ -152,23 +155,24 @@ private:
   }
 
   struct CallbackTime {
-    Metrics &metrics;
+    Metrics *metrics;
     Clock::time_point start;
     ~CallbackTime() {
+      if (!metrics) return;
       const auto elapsed = Clock::now() - start;
       const auto us = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
-      ++metrics.callbacks;
-      metrics.work_us += us;
-      if (us > metrics.peak_us) metrics.peak_us = us;
+      ++metrics->callbacks;
+      metrics->work_us += us;
+      if (us > metrics->peak_us) metrics->peak_us = us;
     }
   };
 
   static int rewrite(void *, void *info, void *data) {
-    const auto start = Clock::now();
     auto &s = **static_cast<std::shared_ptr<State> *>(data);
+    const auto start = s.diagnostics ? Clock::now() : Clock::time_point{};
     std::lock_guard<std::mutex> lock(s.lock);
     if (s.closed || s.failure) return fel_gst::probe_drop;
-    CallbackTime time{s.metrics, start};
+    CallbackTime time{s.diagnostics ? &s.metrics : nullptr, start};
 
     fel_gst::ProbeInfo head;
     std::memcpy(&head, info, sizeof head);
@@ -210,16 +214,19 @@ public:
     {
       std::lock_guard<std::mutex> lock(state->lock);
       state->closed = true;
-      std::printf("[fel-au] %s end whole=%llu pending=%zu matched=%zu status=%s\n",
-                  state->mode, (unsigned long long)state->delivered, state->expected.size(), state->matched,
-                  state->failure ? state->failure : "ok");
-      std::fflush(stdout);
+      if (state->diagnostics) {
+        std::printf("[fel-au] %s end whole=%llu pending=%zu matched=%zu status=%s\n",
+                    state->mode, (unsigned long long)state->delivered, state->expected.size(), state->matched,
+                    state->failure ? state->failure : "ok");
+        std::fflush(stdout);
+      }
     }
     if (hook) state->api.remove_probe(pad, hook);
     state->api.unref_pad(pad);
   }
 
-  bool init(void *gst, const char *mode = "B") {
+  bool init(void *gst, const char *mode, bool diagnostics) {
+    state->diagnostics = diagnostics;
     state->mode = mode;
     auto &a = state->api;
     if (!(lookup(gst, a.get_pad, "gst_element_get_static_pad") &&

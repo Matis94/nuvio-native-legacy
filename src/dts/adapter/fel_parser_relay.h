@@ -48,7 +48,8 @@ class FelParserRelay {
     void *src = nullptr, *destination = nullptr;
     std::atomic<const char *> error{nullptr};
     std::atomic<bool> primed{false}, normalized{false};
-    uint64_t buffers = 0; // Only the serialized parser input data probe updates this.
+    bool diagnostics = false;
+    uint64_t buffers = 0; // Diagnostic count, updated only by the serialized input probe.
 
     ~State() {
       if (destination) api.unref(destination);
@@ -161,10 +162,12 @@ class FelParserRelay {
     int flow = fel_gst::flow_not_negotiated;
     if (prime(s, pad)) {
       const bool list = head.type & fel_gst::buffer_list;
-      s.buffers += list ? s.api.list_length(head.data) : 1;
-      if (s.buffers <= 8 || s.buffers % 240 == 0) {
-        std::printf("[fel-relay] C whole=%llu from GstH265Parse:src\n", (unsigned long long)s.buffers);
-        std::fflush(stdout);
+      if (s.diagnostics) {
+        s.buffers += list ? s.api.list_length(head.data) : 1;
+        if (s.buffers <= 8 || s.buffers % 240 == 0) {
+          std::printf("[fel-relay] C whole=%llu from GstH265Parse:src\n", (unsigned long long)s.buffers);
+          std::fflush(stdout);
+        }
       }
       // The push takes ownership of the original data. HANDLED tells the
       // parser's sink pad that no chain call or additional unref is needed.
@@ -192,7 +195,8 @@ public:
     if (sink) state->api.unref(sink);
   }
 
-  bool init(void *gst) {
+  bool init(void *gst, bool diagnostics) {
+    state->diagnostics = diagnostics;
     auto &a = state->api;
     size_t (*type_from_name)(const char *) = nullptr;
     if (!(load(gst, a.get_pad, "gst_element_get_static_pad") && load(gst, a.peer, "gst_pad_get_peer") &&

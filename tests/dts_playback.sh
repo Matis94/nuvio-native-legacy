@@ -21,7 +21,8 @@ fi
 if [[ ${NV_TEST_EARC:-0} == 1 ]];then
  "$tmp/test" fel-truehd-earc
  "$tmp/test" fel-el-rate
- "$tmp/test" video-rate
+ FEL_DIAGNOSTICS=1 "$tmp/test" fel-el-rate
+ FEL_DIAGNOSTICS=1 "$tmp/test" video-rate
  exit
 fi
 for scenario in external-audio external-seamless late-dv hidden-dts-first hidden-dts-second hidden-dts-dv url-limit url-limit-dv;do "$tmp/test" "$scenario";done

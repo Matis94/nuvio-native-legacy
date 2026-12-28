@@ -792,6 +792,7 @@ typedef enum {
   AJ_EP_CORRECTION_ANIME, // independent, local, opt-in; append-only
   AJ_DV_FEL, // device-local, off by default
   AJ_LOSSLESS_EARC, // device-local, off by default
+  AJ_FEL_DIAGNOSTICS, // device-local, off by default
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2006,6 +2007,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Correção de temporadas e episódios (anime)", V_LIGA, 2),
   ESC("Dolby Vision FEL (experimental)", V_LIGA, 2),
   ESC("Lossless eARC passthrough (experimental)", V_LIGA, 2),
+  ESC("Detailed FEL diagnostics", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2383,6 +2385,7 @@ static const char *CHAVE[] = {
   "episodeCorrectionAnimeLocal",
   "dolbyVisionFelLocal",
   "losslessEarcLocal",
+  "felDiagnosticsLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4183,6 +4186,13 @@ int ajustes_dts_tpk_modo(void) {
 }
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
+int ajustes_fel_diagnostics(void) {
+#if defined(NV_DV_FEL) && defined(NV_WEBOS) && defined(NV_DV7_CONVERSION)
+  return lig(AJ_FEL_DIAGNOSTICS);
+#else
+  return 0;
+#endif
+}
 int ajustes_dv_fel(void) {
 #if defined(NV_DV_FEL) && defined(NV_WEBOS) && defined(NV_DV7_CONVERSION)
   return lig(AJ_DV_FEL);
@@ -6669,7 +6679,7 @@ static int soNaTv(int op) {
     case AJ_ICONE_APP: case AJ_LOGO_APP: case AJ_ABERTURA:
     case AJ_IDIOMA: case AJ_FONTE_UI: case AJ_ANIM:
     case AJ_RESOLUCAO: case AJ_TEX_MB: case AJ_QUALIDADE_IMG: case AJ_GPU_EFEITOS:
-    case AJ_MEDIDOR: case AJ_ENVIO_AUTO: case AJ_AVANCADAS: case AJ_ITENS_FILEIRA:
+    case AJ_MEDIDOR: case AJ_ENVIO_AUTO: case AJ_FEL_DIAGNOSTICS: case AJ_AVANCADAS: case AJ_ITENS_FILEIRA:
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
@@ -7290,7 +7300,7 @@ static int foraDestaPlataforma(int op) {
   if(op==AJ_DV7_MAPPING)return 1;
 #endif
 #if !defined(NV_DV_FEL) || !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION)
-  if (op == AJ_DV_FEL) return 1;
+  if (op == AJ_DV_FEL || op == AJ_FEL_DIAGNOSTICS) return 1;
 #endif
 #if !defined(NV_WEBOS) || !defined(NV_EARC_TEST)
   if (op == AJ_LOSSLESS_EARC) return 1;
@@ -7503,6 +7513,7 @@ static const char *rotuloNovo(int op) {
   }
 }
 static const char *rotuloOpcao(int op) {
+  if (op == AJ_FEL_DIAGNOSTICS && ajustes_idioma() == IDIOMA_PL) return "Szczegółowa diagnostyka FEL";
   if (op == AJ_WEBOS_HLS_MODE) {
     static char hls[96];
     snprintf(hls, sizeof hls, "HLS (%s)", i18n("experimental"));
@@ -8720,6 +8731,10 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
     case AJ_APOIAR: return "Se o Nuvio te ajuda e você quiser apoiar quem faz o app, aponte a câmera do celular para um dos códigos. É opcional: nada muda no app.";
     case AJ_UPDATE_NOTIFICATIONS: return "Show automatic notifications and the update panel when a new version is available. Turn off to hide them. You can still check for updates manually here.";
+    case AJ_FEL_DIAGNOSTICS:
+      return ajustes_idioma() == IDIOMA_PL
+        ? "Włącza szczegółowe logi i pomiary Dolby Vision FEL. Otwórz film ponownie, aby zastosować."
+        : "Enables detailed Dolby Vision FEL logs and measurements. Reopen the video to apply.";
     case AJ_LOG_REDE: return "Mostra o registro desta TV numa página da sua rede: abra o endereço abaixo no celular ou no computador, na mesma rede. Sem senhas nem chaves; endereços vão cortados no host. Desligue quando terminar.";
     case AJ_ENVIAR_LOG: return "Manda os últimos 200 KB do registro desta sessão (sem senhas nem chaves) para quem faz o app. Use quando algo estiver errado agora.";
     case AJ_ENVIO_AUTO: return "Ligado, o app manda o registro sozinho: o da sessão anterior ao abrir e o desta a cada minuto. Sem senhas nem chaves; serve para achar o que trava a Samsung. Desligue quando quiser.";
@@ -11542,7 +11557,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL:
       return AJPV_RASTREIO;
     case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_UPDATE_NOTIFICATIONS: case AJ_ENVIAR_LOG: case AJ_GUIA: case AJ_NOVIDADES20: case AJ_DICASCONTROLE: case AJ_APOIAR:
-    case AJ_ENVIO_AUTO: case AJ_VER_REGISTRO: case AJ_LOG_REDE:
+    case AJ_ENVIO_AUTO: case AJ_VER_REGISTRO: case AJ_LOG_REDE: case AJ_FEL_DIAGNOSTICS:
 #ifdef NV_ANDROID
     case AJ_BAIXAR_REGISTRO:
 #endif

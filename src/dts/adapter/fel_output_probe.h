@@ -101,11 +101,18 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
     unsigned long hook = 0;
     std::shared_ptr<Tap> tap;
   };
+  struct SinkStats {
+    FelOutputStats &out;
+    std::array<void *, 12> counted{};
+    unsigned count = 0;
+    explicit SinkStats(FelOutputStats &value) : out(value) {}
+  };
   struct Route {
     FelOutputProbe *probe;
+    SinkStats *stats;
     std::array<void *, 64> visited{};
     unsigned count = 0;
-    explicit Route(FelOutputProbe *value) : probe(value) {}
+    explicit Route(FelOutputProbe *value, SinkStats *samples = nullptr) : probe(value), stats(samples) {}
     ~Route() { for (unsigned i = 0; i < count; ++i) probe->api.unref(visited[i]); }
   };
   struct NextPads {
@@ -114,6 +121,7 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
   };
 
   Api api{};
+  const bool detailed;
   std::mutex lock;
   void *decoder = nullptr;
   std::array<Watch, 12> watches;
@@ -351,7 +359,7 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
 
   static int decoder_src(void *, void *pad, void *data) {
     auto &route = *static_cast<Route *>(data);
-    route.probe->attach(pad, nullptr);
+    if (!route.stats) route.probe->attach(pad, nullptr);
     route.probe->follow(route, pad, false);
     return 1;
   }
@@ -373,8 +381,10 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
       api.foreach_src(element, next_src, &next);
       const char *klass = api.metadata(element, "klass");
       if (!next.count && ((api.base_sink_type && api.is_a(element, api.base_sink_type())) ||
-                          (klass && std::strstr(klass, "Sink"))))
-        attach(pad, element);
+                          (klass && std::strstr(klass, "Sink")))) {
+        if (route.stats) sample_sink(*route.stats, element);
+        else attach(pad, element);
+      }
       api.unref(element);
     }
   }
@@ -388,6 +398,23 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
     if (!guard.owns_lock() || renderer_attached) return;
     Route route(this);
     follow(route, src, false);
+  }
+
+  void sample_sink(SinkStats &stats, void *sink) {
+    if (!sink || !api.sink_stats || !api.base_sink_type || !api.is_a(sink, api.base_sink_type()) ||
+        stats.count == stats.counted.size() ||
+        std::find(stats.counted.begin(), stats.counted.begin() + stats.count, sink) !=
+          stats.counted.begin() + stats.count) return;
+    stats.counted[stats.count++] = sink;
+    if (void *s = api.sink_stats(sink)) {
+      uint64_t rendered, dropped;
+      if (api.get_u64(s, "rendered", &rendered) && api.get_u64(s, "dropped", &dropped)) {
+        stats.out.sink_stats = true;
+        stats.out.rendered += rendered;
+        stats.out.dropped += dropped;
+      }
+      api.free_structure(s);
+    }
   }
 
   static void accumulate(FelOutputSample &dst, FelOutputSample &s) {
@@ -410,6 +437,8 @@ class FelOutputProbe : public std::enable_shared_from_this<FelOutputProbe> {
   }
 
 public:
+  explicit FelOutputProbe(bool diagnostics) : detailed(diagnostics) {}
+
   ~FelOutputProbe() {
     for (const auto &w : watches) {
       if (!w.pad) continue;
@@ -423,15 +452,17 @@ public:
   bool init(void *gst) {
     auto &a = api;
     if (!(load(gst, a.ref, "gst_object_ref") && load(gst, a.unref, "gst_object_unref") &&
-          load(gst, a.add, "gst_pad_add_probe") && load(gst, a.remove, "gst_pad_remove_probe") &&
           load(gst, a.foreach_src, "gst_element_foreach_src_pad") && load(gst, a.peer, "gst_pad_get_peer") &&
           load(gst, a.parent_element, "gst_pad_get_parent_element") &&
           load(gst, a.ghost_type, "gst_ghost_pad_get_type") && load(gst, a.ghost_target, "gst_ghost_pad_get_target") &&
           load(gst, a.proxy_type, "gst_proxy_pad_get_type") && load(gst, a.proxy_internal, "gst_proxy_pad_get_internal") &&
           load(gst, a.is_a, "g_type_check_instance_is_a") && load(gst, a.type_name, "g_type_name_from_instance") &&
           load(gst, a.metadata, "gst_element_get_metadata") &&
+          load(gst, a.get_u64, "gst_structure_get_uint64") &&
+          load(gst, a.free_structure, "gst_structure_free"))) return false;
+    if (detailed && !(load(gst, a.add, "gst_pad_add_probe") && load(gst, a.remove, "gst_pad_remove_probe") &&
           load(gst, a.str, "gst_structure_get_string") && load(gst, a.structure_name, "gst_structure_get_name") &&
-          load(gst, a.get_int, "gst_structure_get_int") && load(gst, a.get_u64, "gst_structure_get_uint64") &&
+          load(gst, a.get_int, "gst_structure_get_int") &&
           load(gst, a.event_structure, "gst_event_get_structure") && load(gst, a.parse_caps, "gst_event_parse_caps") &&
           load(gst, a.caps_structure, "gst_caps_get_structure") && load(gst, a.caps_size, "gst_caps_get_size") &&
           load(gst, a.current_caps, "gst_pad_get_current_caps") && load(gst, a.mini_unref, "gst_mini_object_unref") &&
@@ -441,8 +472,7 @@ public:
           load(gst, a.peek_memory, "gst_buffer_peek_memory") && load(gst, a.memory_is, "gst_memory_is_type") &&
           load(gst, a.buffer_size, "gst_buffer_get_size") && load(gst, a.buffer_flags, "gst_buffer_get_flags") &&
           load(gst, a.map_buffer, "gst_buffer_map") &&
-          load(gst, a.unmap_buffer, "gst_buffer_unmap") &&
-          load(gst, a.free_structure, "gst_structure_free"))) return false;
+          load(gst, a.unmap_buffer, "gst_buffer_unmap"))) return false;
     // The callbacks may still be unwinding when the probes are removed.
     const int flags = RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE;
     if (void *base = dlopen("libgstbase-1.0.so.0", flags)) {
@@ -450,6 +480,7 @@ public:
       load(base, a.sink_stats, "gst_base_sink_get_stats");
       dlclose(base);
     }
+    if (!detailed) return a.base_sink_type && a.sink_stats;
     if (void *video = dlopen("libgstvideo-1.0.so.0", flags)) {
       if (!(load(video, a.video_meta, "gst_buffer_get_video_meta") &&
             load(video, a.map_plane, "gst_video_meta_map") &&
@@ -463,6 +494,7 @@ public:
     std::lock_guard<std::mutex> guard(lock);
     if (decoder) return;
     decoder = api.ref(element);
+    if (!detailed) return;
     Route route(this);
     api.foreach_src(decoder, decoder_src, &route);
   }
@@ -500,28 +532,18 @@ public:
     FelOutputStats out;
     out.status = "waiting for GstLXVideoDec";
     if (!decoder) return out;
-    Route route(this);
+    SinkStats stats(out);
+    // In the lightweight mode, read sink counters without installing pad probes.
+    Route route(this, detailed ? nullptr : &stats);
     api.foreach_src(decoder, decoder_src, &route);
-    std::array<void *, 12> counted{};
-    unsigned count = 0;
+    if (!detailed) return out;
     for (const auto &w : watches) {
       if (!w.pad) continue;
       {
         std::lock_guard<std::mutex> buffer_lock(w.tap->lock);
         accumulate(w.sink ? out.renderer : out.decoder, w.tap->sample);
       }
-      if (!w.sink || !api.sink_stats || !api.base_sink_type || !api.is_a(w.sink, api.base_sink_type()) ||
-          std::find(counted.begin(), counted.begin() + count, w.sink) != counted.begin() + count) continue;
-      counted[count++] = w.sink;
-      if (void *s = api.sink_stats(w.sink)) {
-        uint64_t rendered, dropped;
-        if (api.get_u64(s, "rendered", &rendered) && api.get_u64(s, "dropped", &dropped)) {
-          out.sink_stats = true;
-          out.rendered += rendered;
-          out.dropped += dropped;
-        }
-        api.free_structure(s);
-      }
+      sample_sink(stats, w.sink);
     }
     out.status = !out.decoder.pads ? "no GstLXVideoDec source pads" :
                  !out.renderer.pads ? "no linked video renderer exposed" : "decoder and renderer probes attached";

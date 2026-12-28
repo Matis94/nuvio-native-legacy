@@ -79,6 +79,7 @@ struct DtsPlayback {
   int event_read, event_write, event_count;
   int stop, pause, pause_dirty, seek_dirty, audio_dirty, volume, volume_dirty;
 #ifdef NV_DV_FEL
+  int fel_diagnostics;
   int trace_scene_requested;
   double trace_scene_position;
   double video_rate_measured_at;
@@ -526,6 +527,9 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
   p->pipeline = dts_pipeline_create(NV_APP_ID, p->window,
                                     p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
+#ifdef NV_DV_FEL
+  if (info && info->dovi_shvc && p->fel_diagnostics) dts_pipeline_enable_fel_diagnostics(p->pipeline);
+#endif
   if (!info || !dts_pipeline_load(p->pipeline, info, target)) {
 #ifdef NV_EARC_TEST
     if (info && info->earc_codec && !p->earc_blocked) {
@@ -1632,8 +1636,9 @@ void dts_playback_next_seamless(int enabled) { seamlessNext=!!enabled; }
 void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mode : 0; }
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
 #ifdef NV_DV_FEL
-static int felNext;
+static int felNext, felDiagnosticsNext;
 void dts_playback_next_fel(int enabled) { felNext = !!enabled; }
+void dts_playback_next_fel_diagnostics(int enabled) { felDiagnosticsNext = !!enabled; }
 #endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
@@ -1658,7 +1663,8 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   int mp4_test=mp4Next;mp4Next=0;
 #ifdef NV_DV_FEL
   const int fel_enabled = felNext;
-  felNext = 0;
+  const int fel_diagnostics = felDiagnosticsNext;
+  felNext = felDiagnosticsNext = 0;
 #endif
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset=extOffsetNext, ext_only=extOnlyNext, ext_track=extTrackNext, ext_speed=extSpeedNext;
@@ -1700,6 +1706,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   dts_engine_allow_p7(p->engine, p->allow_p7);
 #ifdef NV_DV_FEL
   p->fel_enabled = p->dv && fel_enabled;
+  p->fel_diagnostics = fel_diagnostics;
   dts_engine_enable_fel(p->engine, p->fel_enabled);
 #endif
 #ifdef NV_DV7_MAPPING_TEST
@@ -1747,6 +1754,7 @@ void dts_playback_status(DtsPlayback *p, DtsPlaybackStatus *out) {
   *out = p->status;
   out->native_loaded = p->load_complete;
 #ifdef NV_DV_FEL
+  out->fel_diagnostics = p->fel_diagnostics;
   if (p->seek_dirty || p->audio_dirty || p->stop || p->status.failed)
     out->video_rate_valid = 0;
 #endif
@@ -1766,7 +1774,7 @@ int dts_playback_event(DtsPlayback *p, char *json, size_t n) {
 }
 #ifdef NV_DV_FEL
 void dts_playback_trace_scene(DtsPlayback *p) {
-  if (!p) return;
+  if (!p || !p->fel_diagnostics) return;
   pthread_mutex_lock(&p->lock);
   if (p->status.info.dovi_shvc && p->clock_seen) {
     p->trace_scene_requested = 1;
