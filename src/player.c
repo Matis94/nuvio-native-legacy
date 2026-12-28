@@ -3950,6 +3950,16 @@ static float transporteBarraY(void) {
   int linhas = transporteDuasLinhas() ? 2 : 1;
   return NV_VTELA_H - (64.0f + PLR_TOQUE_CELULA * linhas + 12.0f * (linhas - 1)) / gfx_escala_ui() - PLR_GAP_ROW;
 }
+static float transporteBarraSoY(void) {
+  return ajustes_seekr_ligado() ? PLR_BARRA_Y_SEEKR : PLR_BARRA_Y_SO;
+}
+#ifdef NV_HTTP_BUFFER_DIAG
+static void desenharHudDiagnostico(Uint32 agora) {
+  /* Reserve the same space before, during and after the controls animate. */
+  float bar_top = fminf(transporteBarraY(), transporteBarraSoY()) * gfx_escala_ui();
+  ramoverlay_desenhar(agora, ajustes_ram_overlay(), bar_top);
+}
+#endif
 static int transporteCompacto(void) {
   return transporteToque() || (!ehCanal() && NV_VTELA_W - PLR_MARGEM * 2.0f < 1280.0f);
 }
@@ -7540,7 +7550,7 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);
 }
 
-static float desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
+static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c);
 // O QUE FICA FORA DO FURO. Video em tela cheia com barras (Original, 2.39:1,
 // 4:3...): PRETO de verdade, (0,0,0,1). O Glass UI (5a058b6c) trocou o chapado
 // por #0B0C0E para todo caso, e na TCL (Android TV) as barras viraram cinza.
@@ -8364,7 +8374,7 @@ void player_desenhar(Uint32 agora) {
     desenharLegendaExterna();
     desenharAcoesEpisodio();
 #ifdef NV_HTTP_BUFFER_DIAG
-    ramoverlay_desenhar(agora, ajustes_ram_overlay(), 0.0f);
+    desenharHudDiagnostico(agora);
 #endif
     return;
   }   // tocando limpo
@@ -8392,22 +8402,19 @@ void player_desenhar(Uint32 agora) {
    * quando o chrome some, o retorno acima ja desenhou a legenda sozinha.
    */
   desenharLegendaExterna();
-#ifdef NV_HTTP_BUFFER_DIAG
-  float bar_top = desenharOsd(agora, a, ac, c);
-  ramoverlay_desenhar(agora, ajustes_ram_overlay(), bar_top);
-#else
   desenharOsd(agora, a, ac, c);
+#ifdef NV_HTTP_BUFFER_DIAG
+  desenharHudDiagnostico(agora);
 #endif
 }
 
 // O CORPO DO OSD (barra, titulo, Seekr, botoes, tempo, selos e o botao de
 // pular), na camada ampliada: tudo aqui mede pela tela virtual.
-static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c);
-static float desenharOsd(Uint32 agora, float a, float ac, const CatItem *c) {
+static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c);
+static void desenharOsd(Uint32 agora, float a, float ac, const CatItem *c) {
   ESCALA_INI();
-  float bar_top = desenharOsdCorpo(agora, a, ac, c) * gfx_escala();
+  desenharOsdCorpo(agora, a, ac, c);
   ESCALA_FIM();
-  return bar_top;
 }
 // FILEIRA DE FORMATO ("4K · Dolby Vision · Atmos · Inglês 5.1", como no pedido
 // #4141 do NuvioTV). Vem do FLUXO, nao de constante: selo que mente e pior que
@@ -8699,7 +8706,7 @@ static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, fl
   }
 }
 
-static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
+static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).
@@ -8710,7 +8717,7 @@ static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c)
   // GEOMETRIA DO MOCKUP: a barra no y 902 (960 na busca so com a barra), os
   // botoes 38 abaixo dela, o tempo na linha dos botoes, o titulo 36 acima.
   // Tudo entre as margens da ilha (PLR_MARGEM): a barra nao vai de ponta a ponta.
-  float ySo = ajustes_seekr_ligado() ? PLR_BARRA_Y_SEEKR : PLR_BARRA_Y_SO;
+  float ySo = transporteBarraSoY();
   float yCheio = transporteBarraY();
   float yBarra   = (yCheio + (ySo - yCheio) * (1.0f - cheio)) + desce;
   float yRowTopo = yBarra + PLR_GAP_ROW;
@@ -8964,7 +8971,6 @@ static float desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c)
   // que devia pausar deu "seek para 149s", o fim da abertura). A posicao ja
   // acompanha `anim` (sobe acima dos controles), era so a chamada que faltava.
   desenharAcoesEpisodio();
-  return yBarra;
 }
 
 #ifdef NV_SHOT_HOOKS
