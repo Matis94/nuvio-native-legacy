@@ -131,7 +131,14 @@ typedef struct {
   char imdb[64];
   char tipo[8];
   // Autoria do feed social, separada dos metadados do filme.
-  char socialNome[96], socialSlug[128], socialAvatar[768], socialAcao[64];
+  char socialNome[96], socialSlug[128];
+  union {
+    char socialAvatar[768];
+    // Personal files and social feed items cannot overlap. Reuse this space so
+    // ordinary catalog items and on-disk catalogs keep the same record size.
+    struct { char nome[767]; unsigned char midia; } arquivoTorBox;
+  };
+  char socialAcao[64];
   // Id do titulo no TMDB, quando a busca por imdb_id ja o resolveu (ver
   // fotosDoElenco em descoberta.c). Era descartado; e por ele que se chega a
   // COLECAO do filme, que o TMDB so expoe por id proprio.

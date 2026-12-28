@@ -19,6 +19,8 @@
 #include "diretor.h"
 #include "addons.h"
 #include "torboxfiles.h"
+#include "torboxcard.h"
+#include "arquivo_wrap.h"
 #include "nuvem.h"
 #include "fundo.h"
 #include "focoprof.h"
@@ -968,12 +970,15 @@ static void montar(int n) {
     default: {  // GRADE: preserva o recuo da rail fixa (#359).
       int cols = VT_COLS;
       CatItem first;
-      int channel = n > 0 && viewItem(0, &first) &&
+      int temPrimeiro = n > 0 && viewItem(0, &first);
+      int channel = temPrimeiro &&
         (!strcmp(first.tipo, "tv") || !strcmp(first.tipo, "channel") ||
          !strcmp(first.tipo, "channels") || !strcmp(first.tipo, "live") || !strcmp(first.tipo, "iptv"));
       float h = channel ? VT_CARD_W * 9.0f / 16.0f : VT_CARD_H;
+      float gap = VT_GRADE_GAP_Y;
+      if (temPrimeiro && torbox_file_kind(first.tipo, first.imdb)) gap = fmaxf(gap, 76.0f);
       for (i = 0; i < n; i++)
-        cel(i, (i % cols) * (VT_CARD_W + VT_GAP_X), (i / cols) * (h + VT_GRADE_GAP_Y),
+        cel(i, (i % cols) * (VT_CARD_W + VT_GAP_X), (i / cols) * (h + gap),
             VT_CARD_W, h, i / cols, i % cols);
       break; }
   }
@@ -2477,6 +2482,34 @@ static void painel(float a) {
   char elenco[200] = "";
   if (!viewItem(foco, &it)) return;
 
+  if (torbox_file_kind(it.tipo, it.imdb)) {
+    const char *nome = torbox_card_filename(&it);
+    const int midia = it.arquivoTorBox.midia != TORBOX_MEDIA_FILE;
+    TxtEstilo estilo = TXT_CAPTION2;
+    float passo = 26.0f;
+    float texto = arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, VT_PAN_W, passo, 0);
+    if (texto + 115.0f > base - y) { estilo = TXT_MINI; passo = 19.0f; }
+    if (cartaz && texto + 115.0f + VT_PAN_ART_H < base - y) {
+      GfxRect r = {VT_PAN_X, y, VT_PAN_ART_W, VT_PAN_ART_H};
+      float raio = ajustes_raio_poster_px() / r.h;
+      GLuint t = it.poster[0] ? tex_obter_larg(it.poster, r.w) : 0;
+      if (t) {
+        gfx_tex_aspect_atual = tex_aspecto(it.poster);
+        gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+        gfx_tex_aspect_atual = 0;
+      } else torbox_card_cover(r, raio, &it, a);
+      y += r.h + 20.0f;
+    }
+    if (midia) y += txt_bloco_corta(TXT_CALLOUT, it.titulo, 245, 246, 250,
+                                    VT_PAN_X, y, VT_PAN_W, 34.0f, a, 2) + 10.0f;
+    y += txt_bloco(TXT_MINI, it.genero, 196, 205, 219, VT_PAN_X, y, VT_PAN_W, 22.0f, a, 2) + 8.0f;
+    y += arquivo_bloco(estilo, nome, 234, 237, 244, VT_PAN_X, y, VT_PAN_W, passo, a);
+    int linhas = (int)((base - y - 14.0f) / 28.0f);
+    if (midia && linhas > 0) txt_bloco_corta(TXT_CAPTION2, it.sinopse, 206, 214, 225,
+        VT_PAN_X, y + 14.0f, VT_PAN_W, 28.0f, a, linhas);
+    return;
+  }
+
   if (cartaz) {
     // Mantém a geometria 2:3 mesmo sem arte para não deslocar os metadados.
     GfxRect r = { VT_PAN_X, y, VT_PAN_ART_W, VT_PAN_ART_H };
@@ -3326,13 +3359,17 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
       gfx_rect(r, t, GFX_CARD, sel ? 1.0f : 0.0f, 0, 0, raio, 0, 0, 0, ac * aArte);
       gfx_tex_aspect_atual = 0.0f;
     } else if (torbox_file_kind(it->tipo, it->imdb)) {
-      txt_bloco_corta(TXT_DET_META2, it->titulo, c, c, c, r.x + 12.0f,
-                      r.y + r.h * 0.40f, r.w - 24.0f, 28.0f, ac, 5);
+      torbox_card_cover(r, raio, it, ac);
     }
   } else cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);
-  if (lay != VT_LAY_GRADE || vtTelefone()) { TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
-    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f)); }
+  const int tb = torbox_file_kind(it->tipo, it->imdb);
+  if (lay != VT_LAY_GRADE || vtTelefone() || tb) {
+    TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
+    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f));
+    if (tb) txt_desenhar_alpha(txt_linha_corta(TXT_MINI, it->genero, 193, 202, 217, 255, w),
+                               cx, cy + h + l.h + 13.0f, ac);
+  }
   if (ranked && lay == VT_LAY_GRADE) {
     char rank[8];snprintf(rank,sizeof rank,"%d",it->ranking > 0 ? it->ranking : i+1);
     TxtLinha edge=txt_linha(TXT_RANK,rank,234,236,241,255),ink=txt_linha(TXT_RANK,rank,17,18,22,255);

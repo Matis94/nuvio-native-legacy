@@ -25,6 +25,8 @@
 #include "rede.h"
 #include "gfx.h"
 #include "text.h"
+#include "arquivo_wrap.h"
+#include "torboxfiles.h"
 #include "anim.h"
 #include "layout.h"
 #include "ilha.h"
@@ -4737,6 +4739,11 @@ static int temMarca(int i, int automatica) {
 }
 // Altura de uma linha: base, marca, e o nome do arquivo que abre por mola na
 // linha em foco. Usa nOrdem como o indice que a linha vai receber.
+static const char *nomeArquivoTorBoxFonte(const Stream *s) {
+  if (!torbox_file_kind("other", alvoPedido) || !s->arquivo[0]) return "";
+  return strstr(s->descricao, s->arquivo) ? "" : s->arquivo;
+}
+
 static float alturaLinha(int i, int automatica, float abertura) {
   float h = FOLHA_LINHA_H + (temMarca(i, automatica) ? FOLHA_MARCA_H : 0);
   if (ajustes_fonte_texto_addon()) {
@@ -4746,6 +4753,7 @@ static float alturaLinha(int i, int automatica, float abertura) {
     // Badges off (selospacote_desligado): no badge row in the card.
     h=FOLHA_ADDON_TOPO+(selospacote_desligado()?0:FOLHA_ADDON_SELOS)+FOLHA_ADDON_TITULO+vis*FOLHA_ADDON_LD+FOLHA_ADDON_BASE+
       (temMarca(i,automatica)?FOLHA_ADDON_MARCA:0);
+    h += arquivoAltura(nomeArquivoTorBoxFonte(&lista[i]));
     // No app "Audio:" / "Subtitles:" rows here: the addon's formatter writes
     // the languages itself (as in Namer03's NuvioLN-prebuilds 7a689ad).
     return h;
@@ -6553,7 +6561,7 @@ static void desenhaDetalhe(float x, float w, int ptr) {
   }
   if(detArq[0]) {
     plrui_kicker("Arquivo",ix,by,243,242,239,a*.45f); by+=30.0f;
-    by+=txt_bloco(TXT_PG_FIM,detArq,150,150,148,ix,by,iw,DET_LD,a,0)+22.0f;
+    by+=arquivo_bloco(TXT_PG_FIM,detArq,150,150,148,ix,by,iw,DET_LD,a)+22.0f;
   }
   if(detDesc[0]) {
     plrui_kicker("Descrição",ix,by,243,242,239,a*.45f); by+=30.0f;

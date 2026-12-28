@@ -825,6 +825,37 @@ int main(void) {
                     + (ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f))) < 0.01f);
   }
 
+  // The personal-file preview uses the same horizontal limits as the remote.
+  // Every slot remains reachable in both directions, including See all.
+  {
+    const Fileira anterior = fileiras[0];
+    fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 12, .verTudo = 1,
+                            .catTipo = "other", .catId = "torrentio-torbox-webdl", .escala = 1};
+    const float area = homeLarguraUtil() - painelTorBoxLargura(0) - 22.0f;
+    assert(painelTorBoxLargura(0) > 0);
+    float anteriorX = 0;
+    for (int c = 0; c <= fileiras[0].n; ++c) {
+      anteriorX = alvoScrollFil(0, c, anteriorX, 0);
+      float right = c * passoFil(0) + larguraFil(0) + sobraDireitaFoco(0, 0) - anteriorX;
+      assert(right <= area + 0.5f);
+    }
+    for (int c = fileiras[0].n; c >= 0; --c) anteriorX = alvoScrollFil(0, c, anteriorX, 0);
+    assert(anteriorX == 0);
+    const int heroAnterior = focoHero, rAnterior = foco.fileira, cAnterior = foco.coluna;
+    CatItem file = {.imdb = "torbox:webdl-4321", .tipo = "other", .titulo = "video.mp4"};
+    int idx = cat_acrescentar(&file);
+    assert(idx >= 0);
+    fileiras[0].ini = idx;
+    fileiras[0].n = 1;
+    focoHero = 0; foco.fileira = foco.coluna = 0;
+    HomeItem abrir;
+    assert(home_item_focado_(&abrir) && abrir.indice == idx && !abrir.arte);
+    foco.coluna = 1;
+    assert(!home_item_focado_(&abrir));
+    focoHero = heroAnterior; foco.fileira = rAnterior; foco.coluna = cAnterior;
+    fileiras[0] = anterior;
+  }
+
   // "Mostrar genero no destaque": o card editorial sem logo desenha nome +
   // genero; desligado, so o nome (a arte e o logo ficam, o genero sai).
   { CatItem it = {0}; int ligado, desligado;

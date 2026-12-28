@@ -133,4 +133,9 @@ static void desenharCartaoAddon(int i,int row,GfxRect r,float tx,float tr,
   y=r.y+addonPixel(bodyY,pixels);
   addonDesenharPecas(t->linhas,t->desenhos,t->nd,bodyX,y,bodyW,
                      t->nv*FOLHA_ADDON_LD,TXT_PG_FIM,sel,anim,clipTop,clipBottom);
+  const char *arquivo = nomeArquivoTorBoxFonte(s);
+  if (arquivo[0]) {
+    float fy = r.y + r.h - FOLHA_ADDON_BASE - arquivoAltura(arquivo);
+    arquivoDesenhar(arquivo, bodyX, fy, anim);
+  }
 }

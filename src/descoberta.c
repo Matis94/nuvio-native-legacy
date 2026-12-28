@@ -1340,6 +1340,11 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   if (!js_texto_raiz_em(ini, fim, "id", d->imdb, sizeof d->imdb) || !d->imdb[0])
     js_texto_raiz_em(ini, fim, "imdb_id", d->imdb, sizeof d->imdb);
   const int arquivoTorBox = torbox_file_kind(tipo, d->imdb);
+  if (arquivoTorBox) {
+    js_texto_raiz_em(ini, fim, "name", d->arquivoTorBox.nome, sizeof d->arquivoTorBox.nome);
+    if (!d->arquivoTorBox.nome[0])
+      snprintf(d->arquivoTorBox.nome, sizeof d->arquivoTorBox.nome, "%s", d->titulo);
+  }
   // ARTE DA RAIZ DO ITEM (#200). O AIOMetadata manda, no meta que sai do cache
   // dele, `_providerArt: {poster, background, logo}` (a arte do TMDB no idioma
   // configurado) ANTES do `poster` da raiz — que e o ja trocado pela URL de
@@ -1491,6 +1496,192 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   return 1;
 }
 
+// Small, account-independent cache of public TMDB matches. The personal item
+// ID, original filename, and its publishing add-on stay on the original card.
+typedef struct {
+  char nome[160], poster[192], fundo[192], sinopse[900], ano[8];
+  unsigned char midia;
+} TbMeta;
+
+static int tbMetaCache(const char *key, TbMeta *meta, int gravar) {
+  enum { CAP = 128 };
+  static struct { char key[208]; TbMeta meta; time_t ate; } cache[CAP];
+  static unsigned proximo;
+  static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+  time_t agora = time(NULL);
+  int i;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < CAP; ++i)
+    if (cache[i].ate > agora && !strcmp(cache[i].key, key)) break;
+  if (gravar) {
+    if (i == CAP) i = (int)(proximo++ % CAP);
+    snprintf(cache[i].key, sizeof cache[i].key, "%s", key);
+    cache[i].meta = *meta;
+    cache[i].ate = agora + (meta->midia ? 3600 : 300);
+  } else if (i < CAP) *meta = cache[i].meta;
+  pthread_mutex_unlock(&trava);
+  return i < CAP;
+}
+
+static int tbTmdbMeta(const char *result, const char *fim, const TorBoxRelease *release,
+                      unsigned char midia, TbMeta *meta) {
+  const int serie = midia == TORBOX_MEDIA_SERIES;
+  char original[160] = "", nome[160] = "", key[160], data[16] = "";
+  if (!js_texto_raiz_em(result, fim, serie ? "name" : "title", nome, sizeof nome)) return 0;
+  js_texto_raiz_em(result, fim, serie ? "first_air_date" : "release_date", data, sizeof data);
+  if (release) {
+    if (release->year && atoi(data) != release->year) return 0;
+    torbox_title_key(nome, key, sizeof key);
+    if (strcmp(key, release->title)) {
+      js_texto_raiz_em(result, fim, serie ? "original_name" : "original_title", original, sizeof original);
+      torbox_title_key(original, key, sizeof key);
+      if (strcmp(key, release->title)) return 0;
+    }
+  }
+  snprintf(meta->nome, sizeof meta->nome, "%s", nome);
+  snprintf(meta->ano, sizeof meta->ano, "%.4s", data);
+  char path[144];
+  if (js_texto_raiz_em(result, fim, "poster_path", path, sizeof path) && path[0] == '/')
+    snprintf(meta->poster, sizeof meta->poster, "https://image.tmdb.org/t/p/w342%s", path);
+  if (js_texto_raiz_em(result, fim, "backdrop_path", path, sizeof path) && path[0] == '/')
+    snprintf(meta->fundo, sizeof meta->fundo, "https://image.tmdb.org/t/p/w780%s", path);
+  js_texto_raiz_em(result, fim, "overview", meta->sinopse, sizeof meta->sinopse);
+  meta->midia = midia;
+  return 1;
+}
+
+static int tbNuvioMeta(const TorBoxRelease *release, const char *imdb, const char *idioma,
+                        int prov, unsigned char midia, TbMeta *meta, int prazo) {
+  if (prazo <= 0) return 0;
+  char url[900];
+  const char *tipo = midia == TORBOX_MEDIA_SERIES ? "series" : "movie";
+  if (imdb[0]) metaprov_url_meta(url, sizeof url, prov, tipo, imdb, idioma);
+  else metaprov_url_busca(url, sizeof url, prov, tipo, release->title, idioma);
+  char *json = rede_baixar(url, prazo);
+  if (!json) return 0;
+  const char *ini = imdb[0] ? js_valor_raiz_em(json, NULL, "meta") : js_array(json, NULL, "metas");
+  int valido = imdb[0] ? metaprov_meta_valido(json) : metaprov_busca_valida(json);
+  for (const char *p = ini; valido && p && *p == '{'; p = imdb[0] ? NULL : js_prox(js_fim(p))) {
+    const char *fim = js_fim(p);
+    char name[160], normal[160], year[24] = "", id[64] = "", type[16] = "";
+    if (!js_texto_raiz_em(p, fim, "name", name, sizeof name)) continue;
+    if (!js_texto_raiz_em(p, fim, "releaseInfo", year, sizeof year))
+      js_texto_raiz_em(p, fim, "released", year, sizeof year);
+    js_texto_raiz_em(p, fim, "type", type, sizeof type);
+    if (type[0] && strcmp(type, tipo)) continue;
+    js_texto_raiz_em(p, fim, "id", id, sizeof id);
+    if (imdb[0]) {
+      if (strcmp(imdb, id)) continue;
+    } else {
+      torbox_title_key(name, normal, sizeof normal);
+      if (strcmp(release->title, normal) || (release->year && atoi(year) != release->year)) continue;
+    }
+    if (meta->midia) { *meta = (TbMeta){0}; break; }
+    snprintf(meta->nome, sizeof meta->nome, "%s", name);
+    snprintf(meta->ano, sizeof meta->ano, "%.4s", year);
+    urlArteInteira(p, fim, "poster", 0, meta->poster, sizeof meta->poster, name);
+    urlArteInteira(p, fim, "background", 0, meta->fundo, sizeof meta->fundo, name);
+    js_texto_raiz_em(p, fim, "description", meta->sinopse, sizeof meta->sinopse);
+    meta->midia = midia;
+  }
+  free(json);
+  return valido;
+}
+
+static int tbSegundosRestantes(Uint32 ate) {
+  Sint32 ms = (Sint32)(ate - SDL_GetTicks());
+  return ms >= 2000 ? 2 : ms >= 1000 ? 1 : 0;
+}
+
+static TbMeta tbBuscarMeta(const char *imdb, const TorBoxRelease *release, Uint32 ate) {
+  TbMeta meta = {0};
+  char chave[40], idioma[24], key[208], url[900], q[480], ano[32] = "";
+  if (!descSessaoAtual() || !nv_perfil_sessao_travar(descSessao())) return meta;
+  snprintf(chave, sizeof chave, "%s", desc_chave_tmdb());
+  snprintf(idioma, sizeof idioma, "%s", desc_tmdb_idioma());
+  int cine = ajustes_busca_cinemeta();
+  nv_perfil_sessao_destravar();
+  const int identificada = imdb[0] != 0, serie = release->media == TORBOX_MEDIA_SERIES;
+  snprintf(key, sizeof key, "%s|%d%d|%d|%d|%s", idioma, !!chave[0], cine, identificada ? 0 : release->media,
+           identificada ? 0 : release->year, identificada ? imdb : release->title);
+  if (tbMetaCache(key, &meta, 0)) return meta;
+  int prazo = tbSegundosRestantes(ate);
+  if (!prazo) return meta;
+  if (!chave[0]) {
+    unsigned char tipo = serie ? TORBOX_MEDIA_SERIES : TORBOX_MEDIA_MOVIE;
+    int ok = tbNuvioMeta(release, imdb, idioma, METAPROV_NUVIO, tipo, &meta, prazo);
+    if (!meta.midia && identificada && !release->media)
+      ok |= tbNuvioMeta(release, imdb, idioma, METAPROV_NUVIO, TORBOX_MEDIA_SERIES, &meta, tbSegundosRestantes(ate));
+    if (!meta.midia && cine && !identificada)
+      ok |= tbNuvioMeta(release, imdb, idioma, METAPROV_CINEMETA, tipo, &meta, tbSegundosRestantes(ate));
+    if (ok) tbMetaCache(key, &meta, 1);
+    return meta;
+  }
+  if (identificada) {
+    snprintf(url, sizeof url, TMDB "/find/%s?external_source=imdb_id&language=%s&api_key=%s",
+             imdb, idioma, chave);
+  } else {
+    if (!nv_addon_id(q, sizeof q, release->title)) return meta;
+    if (release->year) snprintf(ano, sizeof ano, "&%s=%d", serie ? "first_air_date_year" : "year", release->year);
+    snprintf(url, sizeof url, TMDB "/search/%s?query=%s&language=%s&api_key=%s%s",
+             serie ? "tv" : "movie", q, idioma, chave, ano);
+  }
+  char *json = rede_baixar(url, prazo);
+  if (!json) return meta;
+  if (identificada) {
+    const char *movie = js_array(json, NULL, "movie_results");
+    const char *tv = js_array(json, NULL, "tv_results");
+    if (movie && !tv) tbTmdbMeta(movie, js_fim(movie), NULL, TORBOX_MEDIA_MOVIE, &meta);
+    if (tv && !movie) tbTmdbMeta(tv, js_fim(tv), NULL, TORBOX_MEDIA_SERIES, &meta);
+  } else {
+    unsigned char tipo = serie ? TORBOX_MEDIA_SERIES : TORBOX_MEDIA_MOVIE;
+    for (const char *p = js_array(json, NULL, "results"); p && *p == '{'; p = js_prox(js_fim(p))) {
+      TbMeta cand = {0};
+      if (!tbTmdbMeta(p, js_fim(p), release, tipo, &cand)) continue;
+      if (meta.midia) { meta = (TbMeta){0}; break; }
+      meta = cand;
+    }
+  }
+  if (strstr(json, identificada ? "\"movie_results\"" : "\"results\"")) tbMetaCache(key, &meta, 1);
+  free(json);
+  return meta;
+}
+
+static int tbItemCatalogo(const char *p, const char *fim, const char *catalogo,
+                          CatItem *item, Uint32 ate) {
+  if (!torbox_file_kind(item->tipo, item->imdb)) return 1;
+  if (!torbox_file_catalog(item->tipo, catalogo)) return 1;
+  TorBoxRelease release = torbox_release(item->arquivoTorBox.nome);
+  char imdb[64] = "", tipo[12] = "";
+  if (!js_texto_raiz_em(p, fim, "imdbId", imdb, sizeof imdb))
+    js_texto_raiz_em(p, fim, "imdb_id", imdb, sizeof imdb);
+  if (strncmp(imdb, "tt", 2) || !imdb[2] || imdb[2 + strspn(imdb + 2, "0123456789")]) imdb[0] = 0;
+  js_texto_raiz_em(p, fim, "type", tipo, sizeof tipo);
+  if (imdb[0] && item->poster[0]) {
+    if (!strcmp(tipo, "movie")) item->arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
+    if (!strcmp(tipo, "series")) item->arquivoTorBox.midia = TORBOX_MEDIA_SERIES;
+  }
+  if (!item->arquivoTorBox.midia && (imdb[0] || release.media != TORBOX_MEDIA_FILE)) {
+    TbMeta meta = tbBuscarMeta(imdb, &release, ate);
+    if (meta.midia) {
+      item->arquivoTorBox.midia = meta.midia;
+      snprintf(item->titulo, sizeof item->titulo, "%s", meta.nome);
+      snprintf(item->meta, sizeof item->meta, "%s", meta.ano);
+      snprintf(item->sinopse, sizeof item->sinopse, "%s", meta.sinopse);
+      if (meta.poster[0]) snprintf(item->poster, sizeof item->poster, "%s", meta.poster);
+      if (meta.fundo[0]) snprintf(item->backdrop, sizeof item->backdrop, "%s", meta.fundo);
+      if (!item->backdrop[0]) snprintf(item->backdrop, sizeof item->backdrop, "%.511s", item->poster);
+      snprintf(item->backdropCatalogo, sizeof item->backdropCatalogo, "%s", item->backdrop);
+    }
+  }
+  const char *rotulo = item->arquivoTorBox.midia == TORBOX_MEDIA_SERIES ? "Programa de TV" :
+                       item->arquivoTorBox.midia == TORBOX_MEDIA_MOVIE ? "Filme" : "Arquivo";
+  const char *format = torbox_file_format(item->arquivoTorBox.nome);
+  snprintf(item->genero, sizeof item->genero, "%s · %s%s%s", i18n(rotulo), torbox_file_transport(item->imdb),
+           format[0] ? " · " : "", format);
+  return !torbox_torrents_catalog(item->tipo, catalogo) || item->arquivoTorBox.midia != TORBOX_MEDIA_FILE;
+}
+
 // Le um catalogo (movie|series) de um addon e acrescenta ao vetor.
 //
 // `respondeu` (pode ser NULL) separa os dois zeros que sairiam iguais: 0 com
@@ -1507,6 +1698,9 @@ static int lerCatalogo(const char *base, const char *tipo, const char *id,
   if (addons_base_desligada(base)) return 0;   // desligado na conta: nenhuma rede
   if (!descPedidoCoube(base, catalogoUrl(url, sizeof url, base, tipo, id, ""),
                        sizeof url)) return 0;
+  // Home may stop waiting at four seconds. Share that time between the
+  // add-on and metadata so a slow lookup cannot drop a playable WebDL row.
+  Uint32 tbBudget = SDL_GetTicks() + 3700u;
   // 8 s e nao 25: um addon fora do ar segurava um dos tres fios por 25 s, e a
   // fileira dele atrasa TODAS as seguintes porque a montagem caminha em ordem.
   // E a mesma licao ja registrada no cache de texturas — la o timeout caiu de
@@ -1520,7 +1714,8 @@ static int lerCatalogo(const char *base, const char *tipo, const char *id,
     origemDaBase(base, orig, sizeof orig);      // ver CatItem.origem
     while (p && n < max && n < quantos) {
       const char *f = js_fim(p);
-      if (deMeta(p, f, tipo, &saida[n]) && !descOcultaNaoLancado(&saida[n])) {
+      if (deMeta(p, f, tipo, &saida[n]) && !descOcultaNaoLancado(&saida[n]) &&
+          tbItemCatalogo(p, f, id, &saida[n], tbBudget)) {
         snprintf(saida[n].origem, sizeof saida[n].origem, "%s", orig);
         n++;
       }
@@ -5172,7 +5367,7 @@ static void *montar(void *u) {
             }
             if (respondeu) responderam++;
             else { pthread_mutex_lock(&cargaTrava); carga.falhas++; pthread_mutex_unlock(&cargaTrava); }
-            if (respondeu && !got) {
+            if (respondeu && !got && !torbox_torrents_catalog(d->tipo, d->id)) {
               // Respondeu SEM `metas`: o catalogo existe e esta vazio hoje. Nao e
               // erro e nao pode virar titulo pendurado na home — a rodada seguinte
               // pede outro no lugar dele.
@@ -10012,6 +10207,7 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
   f = *fonte;
   prov = !f.prov[0] ? 0 : !strcmp(f.prov, "tmdb") ? 1 :
          !strcmp(f.prov, "trakt") ? 2 : -1;
+  int somenteTitulos = !prov && torbox_torrents_catalog(f.type, f.catId);
   r.pagina = prov ? 1 : 0;
   snprintf(origem, sizeof origem, "%s", base ? base : f.base);
   if (prov < 0 || (!prov && (!origem[0] || !f.type[0] || !f.catId[0] ||
@@ -10084,6 +10280,8 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
         fim = !tp || pg >= tp;
       }
     }
+    Uint32 tbBudget = SDL_GetTicks() + 4500u;
+    int filtradosTB = 0;
     for (; p && (!prov || aceitos < 48); p = js_prox(js_fim(p))) {
       const char *fimItem = js_fim(p);
       int ok, visto, repetido = 0;
@@ -10103,6 +10301,7 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
       if (!prov) origemDaBase(origem, item.origem, sizeof item.origem);
       visto = desc_filme_visto(&item);
       nv_perfil_sessao_destravar();
+      if (!prov && !tbItemCatalogo(p, fimItem, f.catId, &item, tbBudget)) { filtradosTB++; continue; }
       aceitos++;
       for (int j = 0; item.imdb[0] && j < nIds; j++)
         if (!strcmp(ids[j].imdb, item.imdb) && !strcmp(ids[j].tipo, item.tipo)) { repetido = 1; break; }
@@ -10122,9 +10321,9 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
                            !raw ? "empty_page" : !novos ? "no_new_items" : "ok");
     free(corpo);
     if (prov == 2 && raw < 40) fim = 1;
-    r.mais = raw > 0 && novos > 0 && total < teto && !fim;
+    r.mais = raw > 0 && (novos > 0 || filtradosTB == raw) && total < teto && !fim;
     r.pagina = prov ? pagina + (r.mais ? 1 : 0) : skip + raw;
-    if (!raw || !novos || total >= teto || fim || !ocultar || visiveis) break;
+    if (!r.mais || visiveis || (!ocultar && !somenteTitulos)) break;
     skip += raw;
   }
   free(ids);
@@ -10273,6 +10472,8 @@ static void *fioVerTudo(void *u) {
   const char *first=corpo?js_array(corpo,NULL,"metas"):NULL;
   int valid=corpo&&strstr(corpo,"\"metas\"");
   int added=0;
+  int filtradosTB = 0;
+  Uint32 tbBudget = SDL_GetTicks() + 8000u;
   snprintf(fonte.type, sizeof fonte.type, "%s", type);
   fonte.prov[0] = 0;
   for(const char *p=first;p;p=js_prox(js_fim(p))) {
@@ -10282,6 +10483,7 @@ static void *fioVerTudo(void *u) {
       // Escondido ainda conta como "pagina com novidade": senao uma pagina so de
       // futuros encerraria a paginacao do catalogo.
       if (descOcultaNaoLancado(&it)) { added++; continue; }
+      if (!tbItemCatalogo(p, f, id, &it, tbBudget)) { filtradosTB++; continue; }
       origemDaBase(base, it.origem, sizeof it.origem);
       it.ranking = skip + raw;
       pthread_mutex_lock(&vtTrava);
@@ -10300,8 +10502,9 @@ static void *fioVerTudo(void *u) {
   vtErro=!valid;
   // Skip usa quantidade recebida, não 100 presumidos. Muitos addons entregam
   // 20/50 por página. Repetição sem novos ids também termina a paginação.
-  if(valid){vtPagina+=raw;if(!raw||!added||vtN>=cap)vtFim=1;}
+  if(valid){vtPagina+=raw;if(!raw||(!added && filtradosTB != raw)||vtN>=cap)vtFim=1;}
   int seguir = vtPaginaSoDeVistos(antes, added, paginas);
+  if (valid && filtradosTB && !added && !vtFim && paginas < VT_VISTOS_PAGINAS_MAX) seguir = 1;
   if (!seguir) vtFioVivo=0;
   pthread_mutex_unlock(&vtTrava);
   if (seguir) continue;

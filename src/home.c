@@ -32,6 +32,8 @@
 #include "proximo.h"
 #include "vertudo.h"
 #include "torboxfiles.h"
+#include "torboxcard.h"
+#include "arquivo_wrap.h"
 #include "ctxmenu.h"
 #include "marco.h"
 #include "titulotempo.h"
@@ -192,6 +194,10 @@ typedef struct {
   // que a conta deu a pasta (`forma`).
   TipoFileira estiloCol;
 } Fileira;
+
+static int fileiraTorBox(const Fileira *f) {
+  return torbox_file_catalog(f->catTipo, f->catId);
+}
 
 static int fileiraItemIndice(const Fileira *f, int coluna) {
   if (!f || coluna < 0 || coluna >= (f->stackN ? f->stackN : f->n)) return -1;
@@ -538,6 +544,7 @@ static float  expAbre = 0.0f;   // 0 fechado, 1 aberto
 // a de posteres deitados ja mostram a arte larga — nao ha para o que abrir.
 static int podeExpandir(int r) {
   if (r < 0 || r >= nFileiras) return 0;
+  if (fileiraTorBox(&fileiras[r])) return 0;
   if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
   if (fileiras[r].tipo != FILEIRA_NORMAL) return 0;
   return !ajustes_posteres_deitados();
@@ -813,6 +820,12 @@ static float homeMargemDireita(void) {
 static float homeConteudoDireita(void) { return NV_TELA_W - homeMargemDireita(); }
 static float homeLarguraUtil(void) {
   return fmaxf(120.0f, homeConteudoDireita() - homeConteudoX());
+}
+static float painelTorBoxLargura(int r) {
+  const Fileira *f = &fileiras[r];
+  if (!fileiraTorBox(f) || (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_NORMAL) ||
+      homeRetratoTelefone() || homeLarguraUtil() < 1000.0f) return 0;
+  return fminf(490.0f, homeLarguraUtil() * .28f);
 }
 static float homeTextoLargura(float largura) {
   return homeRetratoTelefone()
@@ -1297,13 +1310,12 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
 
 static void desenhaArteAusente(GfxRect r, float raio, const CatItem *item,
                                float alpha) {
-  gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
-          NV_COR_ESQUELETO_B, alpha);
   if (item && torbox_file_kind(item->tipo, item->imdb)) {
-    txt_bloco_corta(TXT_CAPTION, item->titulo, 220, 224, 232, r.x + 14.0f,
-                    r.y + r.h * 0.30f, r.w - 28.0f, 27.0f, alpha, r.h >= 220.0f ? 5 : 3);
+    torbox_card_cover(r, raio, item, alpha);
     return;
   }
+  gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
+          NV_COR_ESQUELETO_B, alpha);
   TxtLinha estado = txt_linha_corta(TXT_CAPTION, "Arte indisponível",
                                     184, 188, 198, 255, r.w - 32.0f);
   float centro = r.y + r.h * 0.5f;
@@ -1866,7 +1878,7 @@ static float extraTipo(TipoFileira t) {
        : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H : 0.0f;
 }
 static float alturaTotalFil(int r) {
-  return alturaFil(r) + (temRotulo(fileiras[r].tipo) && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
+  return alturaFil(r) + ((fileiraTorBox(&fileiras[r]) || temRotulo(fileiras[r].tipo)) && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
@@ -1974,7 +1986,8 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
   float passo = passoFil(r);
   float esq   = (float)col * passo;
   float dir   = esq + larguraFil(r) + xOffTipo(fileiras[r].tipo);
-  float util  = homeLarguraUtil();
+  float painel = painelTorBoxLargura(r);
+  float util  = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
   // PALCO: a ficha a direita do foco entra na tela junto com ele.
   if (fileiras[r].tipo == FILEIRA_PALCO) {
     dir += NV_PALCO_INFO_VAO + NV_PALCO_INFO_W;
@@ -2013,7 +2026,8 @@ static float toqueHomeMaxY(void) {
 static float toqueHomeMaxX(int r) {
   int n = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
   float extra = r == expFileira ? fmaxf(0.0f, alturaFil(r) * NV_EXP_ASPECTO - larguraFil(r)) * expAbre : 0.0f;
-  float util = homeLarguraUtil();
+  float painel = painelTorBoxLargura(r);
+  float util = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
   // PALCO: os cards se apinham ao redor do foco (palcoGeo) — o alcance segue
   // a extensao comprimida, senao sobra um vao morto no fim da rolagem.
   if (fileiras[r].tipo == FILEIRA_PALCO)
@@ -3107,6 +3121,8 @@ static void sincronizarFileiras(void) {
                            ? FILEIRA_CONTINUE : perfilCatalogo(cf->titulo);
     if (!strcmp(cf->chave, "continue_watching")) {
       if (ajustes_cw_estilo() == 2) fileiras[destino].tipo = FILEIRA_NORMAL;
+    } else if (torbox_file_catalog(cf->tipo, cf->catId)) {
+      fileiras[destino].tipo = FILEIRA_POSTER;
     } else if (!temDestaque && vitrineNaPrimeira() && cf->n > 0 && cf->base[0]
                && cf->catId[0]) {
       fileiras[destino].tipo = FILEIRA_DESTAQUE;
@@ -3131,12 +3147,13 @@ static void sincronizarFileiras(void) {
     // Um catalogo pode responder vazio validamente. Mantemos o titulo da
     // fileira como estado visivel, mas nao inventamos um card "Ver tudo" sem
     // nenhum item para representar a consulta.
-    fileiras[destino].verTudo = (cf->n > 0 && cf->base[0] && cf->catId[0]) ? 1 : 0;
+    fileiras[destino].verTudo = (cf->n > 0 || torbox_torrents_catalog(cf->tipo, cf->catId)) &&
+                                cf->base[0] && cf->catId[0];
     snprintf(fileiras[destino].base,  sizeof fileiras[destino].base,  "%s", cf->base);
     snprintf(fileiras[destino].catId, sizeof fileiras[destino].catId, "%s", cf->catId);
     snprintf(fileiras[destino].catTipo, sizeof fileiras[destino].catTipo, "%s", cf->tipo);
     fileiras[destino].ini = cf->ini;
-    filtrarFilmesVistos(&fileiras[destino], cf);
+    if (!fileiraTorBox(&fileiras[destino])) filtrarFilmesVistos(&fileiras[destino], cf);
     if(!strcmp(cf->chave,"social_activity"))fileiras[destino].tipo=FILEIRA_SOCIAL;
     // UM TITULO, UM LUGAR (cwretido.h): o que o cartao da ilha ou a faixa
     // "Retomar agora" segura nao entra aqui. So a lista desenhada muda; o
@@ -5804,13 +5821,16 @@ static void alvoCard(float x, float y, float w, float h, int r, int c) {
     temAncoraFoco = 1;
   }
   if (!ponteiro_ativo()) return;
+  if (fileiraTorBox(&fileiras[r]) && c < fileiras[r].n) h += NV_POSTER_COPY_H;
   if (y < topo) { h -= topo - y; y = topo; }
+  float painel = painelTorBoxLargura(r);
+  if (painel > 0.0f) w = fminf(w, homeConteudoDireita() - painel - 22.0f - x);
   if (homeRetratoTelefone()) {
     float dir = fminf(x + w, homeConteudoDireita());
     x = fmaxf(x, homeConteudoX()); w = dir - x;
     if (w <= 0.0f || h <= 0.0f) return;
   }
-  ponteiro_alvo(x, y, w, h, ponteiroCard, NULL, r, c);
+  if (w > 0 && h > 0) ponteiro_alvo(x, y, w, h, ponteiroCard, NULL, r, c);
 }
 
 static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
@@ -6903,6 +6923,26 @@ static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, flo
 // 1 enquanto o pintarCartao desenha a arte POR CIMA do trailer (No card): o
 // esqueleto opaco de baixo taparia o furo.
 static int arteSobreTrailer;
+static void desenhaPainelTorBox(int r, float y, float w, float alpha) {
+  if (focoHero || foco.fileira != r || foco.coluna >= fileiras[r].n) return;
+  const CatItem *item = cat_item_exato(fileiraItemIndice(&fileiras[r], foco.coluna));
+  if (!item || !torbox_file_kind(item->tipo, item->imdb)) return;
+  const float pad = 20.0f, inner = w - 2.0f * pad, x = homeConteudoDireita() - w;
+  const int reconhecido = item->arquivoTorBox.midia != TORBOX_MEDIA_FILE;
+  const char *nome = torbox_card_filename(item);
+  float height = arquivo_bloco(TXT_CAPTION2, nome, 0, 0, 0, 0, 0, inner, 28.0f, 0);
+  float box = height + 2.0f * pad + (reconhecido ? 74.0f : 30.0f);
+  gfx_cor((GfxRect){x, y, w, box}, 12.0f / box, .105f, .12f, .16f, alpha);
+  y += pad;
+  if (reconhecido) {
+    TxtLinha titulo = txt_linha_corta(TXT_CALLOUT, item->titulo, 245, 246, 250, 255, inner);
+    txt_desenhar_alpha(titulo, x + pad, y, alpha);
+    y += 44.0f;
+  }
+  txt_desenhar_alpha(txt_linha_corta(TXT_MINI, item->genero, 185, 198, 219, 255, inner), x + pad, y, alpha);
+  arquivo_bloco(TXT_CAPTION2, nome, 232, 236, 245, x + pad, y + 30.0f, inner, 28.0f, alpha);
+}
+
 static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho, GLuint t,
                             const CatItem *cItem, float f, float raio, float aArte,
                             float varre) {
@@ -6963,7 +7003,8 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
     // CARREGANDO NAO E INDISPONIVEL. Enquanto o cache nao disse que a
     // arte falhou, o card mostra o esqueleto com a luz passando e o
     // nome; "Arte indisponivel" fica para quando ela nao vem mesmo.
-    if (caminho && !tex_falhou(caminho)) desenhaCarregando(card, raio, cItem);
+    if (cItem && torbox_file_kind(cItem->tipo, cItem->imdb)) desenhaArteAusente(card, raio, cItem, 1.0f);
+    else if (caminho && !tex_falhou(caminho)) desenhaCarregando(card, raio, cItem);
     else desenhaArteAusente(card, raio, cItem, 1.0f);
   }
 }
@@ -6972,6 +7013,7 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
 // (as mesmas condicoes de desenhaRotuloCard, que o desenha). Separado para o
 // laco da fileira saber o veu ANTES da arte (veusDoCard).
 static int veuRotulo(const CatItem *cItem, TipoFileira tipo, int deitado, float *fVeu) {
+  if (cItem && torbox_file_kind(cItem->tipo, cItem->imdb)) return 0;
   if (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO || editorial(tipo) ||
       !(ajustes_rotulos_poster() || tipo == FILEIRA_LARGA) || !cItem ||
       !deitado || !cItem->titulo[0]) return 0;
@@ -7004,6 +7046,14 @@ static void veusDoCard(const CatItem *cItem, TipoFileira tipo, int deitado, floa
 static void desenhaRotuloCard(const CatItem *cItem, TipoFileira tipo, int deitado,
                               int rotuloFora, float px, float py, float w, float h,
                               float raio) {
+  if (cItem && torbox_file_kind(cItem->tipo, cItem->imdb)) {
+    float bx = px + NV_POSTER_COPY_PADX, by = py + h + NV_POSTER_COPY_PADT;
+    float maxW = w - NV_POSTER_COPY_PADX * 2.0f;
+    TxtLinha nome = txt_linha_corta(TXT_CAPTION2, cItem->titulo, 245, 246, 250, 255, maxW);
+    txt_desenhar(nome, bx, by);
+    txt_desenhar(txt_linha_corta(TXT_MINI, cItem->genero, 206, 211, 222, 255, maxW), bx, by + nome.h + 2.0f);
+    return;
+  }
   if (tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO && !editorial(tipo) &&
       (ajustes_rotulos_poster() || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI_DIVIDIDO) && cItem) {
     const char *nome = cItem->titulo[0] ? cItem->titulo : NULL;
@@ -8068,6 +8118,9 @@ static void home_desenhar_(Uint32 agora) {
       }
 
       if (tipo == FILEIRA_PALCO) palcoPasso(r, agora);
+      const float painelTB = painelTorBoxLargura(r);
+      const float fimTB = painelTB > 0 ? homeConteudoDireita() - painelTB - 22.0f : NV_TELA_W;
+      if (painelTB > 0) gfx_recorte(0.0f, corte, fimTB, NV_TELA_H - corte);
       // CARD "VER TUDO" no fim da fileira. Desenhado antes do laco dos cartazes
       // para nao herdar as variaveis dele; ele nao e um titulo e nao usa arte.
       //
@@ -8357,6 +8410,7 @@ static void home_desenhar_(Uint32 agora) {
           // (ver cartaoTrailerPode/Serve) e, com ele tocando, abre o furo.
           float trailerCard = 0.0f;
           if (!focoHero && focus_indice(&foco, r, c) && cItem &&
+              !torbox_file_kind(cItem->tipo, cItem->imdb) &&
               tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO &&
               tipo != FILEIRA_SOCIAL && tipo != FILEIRA_CATALOGOS &&
               tipo != FILEIRA_HEROI) {
@@ -8422,6 +8476,10 @@ static void home_desenhar_(Uint32 agora) {
       }
       if (tipo == FILEIRA_HEROI_DIVIDIDO)
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
+      if (painelTB > 0) {
+        gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
+        desenhaPainelTorBox(r, cardY, painelTB, grupoFil);
+      }
       tex_pedido_fora(0);
       // EM MOVIMENTO: pede a arte do proximo card que vai entrar na borda,
       // antes de a rolagem chegar nele. Parado, o lookahead de repouso cobre.
@@ -8640,6 +8698,20 @@ static int home_ancora_foco_(GfxRect *out) {
 }
 
 static int home_item_focado_(HomeItem *out) {
+  if (out && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
+      fileiraTorBox(&fileiras[foco.fileira])) {
+    int idx = fileiraItemIndice(&fileiras[foco.fileira], foco.coluna);
+    const CatItem *item = cat_item_exato(idx);
+    if (!item) return 0;
+    if (torbox_file_kind(item->tipo, item->imdb)) {
+      const int desenhado = temItemFoco && itemFoco.indice == idx &&
+          perfis_sessao_atual(itemFocoSessao) && itemFocoCatalogo == cat_revisao();
+      GfxRect rect = desenhado ? itemFoco.rect : (GfxRect){0, 0, NV_TELA_W, NV_TELA_H};
+      *out = (HomeItem){.indice = idx, .rect = rect, .arte = arteDoItem(item, NULL),
+                        .titulo = item->titulo, .genero = item->genero, .meta = item->meta};
+      return 1;
+    }
+  }
   if (!out || !temItemFoco || !perfis_sessao_atual(itemFocoSessao) ||
       itemFocoCatalogo != cat_revisao()) return 0;
   *out = itemFoco;

@@ -67,6 +67,7 @@ int main(void) {
     assert(deMeta(js, NULL, "other", &d));
     assert(!strcmp(d.imdb, "st:store:tb-webdl:12345678"));
     assert(!strcmp(d.titulo, "FEL sample.mkv"));
+    assert(!strcmp(d.arquivoTorBox.nome, "FEL sample.mkv"));
     assert(!strcmp(d.tipo, "other") && !d.poster[0]);
     assert(!deMeta(js, NULL, "movie", &d)); }
   { const char *js = "{\"id\":\"unrelated:123\",\"name\":\"Item without a poster\"}";
@@ -90,6 +91,38 @@ int main(void) {
     assert(torbox_file_catalog("other", "681791b.st:store:tb-webdl"));
     assert(torbox_file_catalog("other", "torrentio-torbox-torrents"));
     assert(!torbox_file_catalog("movie", "torrentio-torbox-torrents")); }
+
+  { TorBoxRelease movie = torbox_release("Blade.Runner.2049.2017.2160p.REMUX.mkv");
+    assert(movie.media == TORBOX_MEDIA_MOVIE && movie.year == 2017);
+    assert(!strcmp(movie.title, "blade runner 2049"));
+    TorBoxRelease show = torbox_release("Dark.2017.S01E02.1080p.mp4");
+    assert(show.media == TORBOX_MEDIA_SERIES && show.year == 2017 && !strcmp(show.title, "dark"));
+    assert(!torbox_release("Dark.2017.S01E02.Sample.mkv").media);
+    assert(!torbox_release("colour-calibration.2160p.mkv").media);
+    assert(!strcmp(torbox_file_format("Long.Name.MKV"), "MKV"));
+    assert(!strcmp(torbox_file_format("Long.Name.MP4"), "MP4"));
+    assert(torbox_torrents_catalog("other", "addon.torrentio-torbox-torrents"));
+    assert(!torbox_torrents_catalog("other", "torrentio-torbox-webdl"));
+    const char *entry = "{\"id\":\"torbox:torrents-123\",\"type\":\"movie\",\"imdbId\":\"tt1856101\","
+                        "\"name\":\"Blade Runner 2049\",\"poster\":\"https://image.test/movie.jpg\"}";
+    assert(deMeta(entry, NULL, "other", &d));
+    strcpy(d.origem, "#publisher");
+    assert(tbItemCatalogo(entry, NULL, "torrentio-torbox-torrents", &d, 0));
+    assert(d.arquivoTorBox.midia == TORBOX_MEDIA_MOVIE && strstr(d.genero, "Torrent"));
+    assert(!strcmp(d.tipo, "other") && !strcmp(d.imdb, "torbox:torrents-123") && !strcmp(d.origem, "#publisher"));
+    entry = "{\"id\":\"torbox:webdl-124\",\"type\":\"other\",\"name\":\"colour-calibration.2160p.mkv\"}";
+    assert(deMeta(entry, NULL, "other", &d));
+    assert(tbItemCatalogo(entry, NULL, "torrentio-torbox-webdl", &d, 0));
+    assert(!d.arquivoTorBox.midia && strstr(d.genero, "WebDL") && strstr(d.genero, "MKV"));
+    assert(!tbItemCatalogo(entry, NULL, "torrentio-torbox-torrents", &d, 0));
+    TbMeta match = {0};
+    const char *meta = "{\"title\":\"Łowca androidów 2049\",\"original_title\":\"Blade Runner 2049\","
+                      "\"release_date\":\"2017-10-06\",\"poster_path\":\"/poster.jpg\"}";
+    assert(tbTmdbMeta(meta, NULL, &movie, TORBOX_MEDIA_MOVIE, &match));
+    assert(!strcmp(match.poster, "https://image.tmdb.org/t/p/w342/poster.jpg"));
+    movie.year = 1982;
+    assert(!tbTmdbMeta(meta, NULL, &movie, TORBOX_MEDIA_MOVIE, &match)); }
+  puts("ok  TorBox media matching, catalog filtering and original source identity");
 
   // 4) A ficha (/meta) passa pelo mesmo deMeta com o ponteiro em "meta":{...}.
   { const char *js =

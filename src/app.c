@@ -1015,7 +1015,11 @@ static Uint32 trocaPerfilDesde;
 // `exigeArte` = 0 para o pos-play e a grade (abriam mesmo sem arte);
 // `descartarRetido` = 0 so no pos-play (nunca descartou a sessao retida).
 static void abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
-  if (!it || (exigeArte && !it->arte)) return;
+  if (!it) return;
+  if (exigeArte && !it->arte) {
+    CatItem item;
+    if (!cat_copiar_item(it->indice, &item) || !torbox_file_kind(item.tipo, item.imdb)) return;
+  }
   // Uma pagina nova pode abrir trailer no mesmo plano. Retomar na ilha ja
   // foi tratado antes deste caminho, sem passar pela pagina nem por fontes.
   if (descartarRetido) player_descartar_retido();
