@@ -6930,8 +6930,18 @@ static void desenhaPainelTorBox(int r, float y, float w, float alpha) {
   const float pad = 20.0f, inner = w - 2.0f * pad, x = homeConteudoDireita() - w;
   const int reconhecido = item->arquivoTorBox.midia != TORBOX_MEDIA_FILE;
   const char *nome = torbox_card_filename(item);
-  float height = arquivo_bloco(TXT_CAPTION2, nome, 0, 0, 0, 0, 0, inner, 28.0f, 0);
-  float box = height + 2.0f * pad + (reconhecido ? 74.0f : 30.0f);
+  const float top = corteFileiras(), bottom = NV_TELA_H - 18.0f;
+  if (y >= bottom || y + alturaFil(r) <= top) return;
+  const float chrome = 2.0f * pad + (reconhecido ? 74.0f : 30.0f);
+  TxtEstilo estilo = TXT_CAPTION2;
+  float leading = 28.0f;
+  float box = chrome + arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, inner, leading, 0);
+  if (box > bottom - top) {
+    estilo = TXT_MINI;
+    leading = 20.0f;
+    box = chrome + arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, inner, leading, 0);
+  }
+  y = fmaxf(top, fminf(y, bottom - box));
   gfx_cor((GfxRect){x, y, w, box}, 12.0f / box, .105f, .12f, .16f, alpha);
   y += pad;
   if (reconhecido) {
@@ -6940,7 +6950,7 @@ static void desenhaPainelTorBox(int r, float y, float w, float alpha) {
     y += 44.0f;
   }
   txt_desenhar_alpha(txt_linha_corta(TXT_MINI, item->genero, 185, 198, 219, 255, inner), x + pad, y, alpha);
-  arquivo_bloco(TXT_CAPTION2, nome, 232, 236, 245, x + pad, y + 30.0f, inner, 28.0f, alpha);
+  arquivo_bloco(estilo, nome, 232, 236, 245, x + pad, y + 30.0f, inner, leading, alpha);
 }
 
 static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho, GLuint t,
