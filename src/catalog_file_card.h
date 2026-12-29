@@ -24,7 +24,8 @@ static inline int torbox_card_sem_arte(const CatItem *item) {
 static inline void torbox_card_cover(GfxRect rect, float raio, const CatItem *item, float alpha) {
   const char *format = torbox_file_format(torbox_card_filename(item));
   int mp4 = !strcmp(format, "MP4");
-  gfx_cor(rect, raio, 0, 0, 0, alpha);
+  if (!torbox_card_arquivo_simples(item))
+    gfx_cor(rect, raio, 0, 0, 0, alpha);
   float h = fminf(rect.h * .34f, rect.w * .58f), w = h * .88f;
   GfxRect file = {rect.x + (rect.w - w) * .5f, rect.y + (rect.h - h) * .5f, w, h};
   gfx_cor(file, .15f, mp4 ? .20f : .13f, mp4 ? .25f : .31f, mp4 ? .41f : .35f, alpha);

@@ -821,12 +821,6 @@ static float homeConteudoDireita(void) { return NV_TELA_W - homeMargemDireita();
 static float homeLarguraUtil(void) {
   return fmaxf(120.0f, homeConteudoDireita() - homeConteudoX());
 }
-static float reservaDireitaCatalogo(int r) {
-  const Fileira *f = &fileiras[r];
-  if (!fileiraTorBox(f) || (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_NORMAL) ||
-      homeRetratoTelefone() || homeLarguraUtil() < 1000.0f) return 0;
-  return fminf(490.0f, homeLarguraUtil() * .28f);
-}
 static float homeTextoLargura(float largura) {
   return homeRetratoTelefone()
        ? fmaxf(1.0f, fminf(largura, homeLarguraUtil()))
@@ -1294,7 +1288,7 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
   // "Arte indisponível" (titulo sem arte nenhuma) continua sendo desenhado.
   if (esperando) return;
   if (torbox_card_sem_arte(item)) {
-    gfx_cor(r, 0, 0, 0, 0, alpha);
+    if (!torbox_card_arquivo_simples(item)) gfx_cor(r, 0, 0, 0, 0, alpha);
     return;
   }
   gfx_cor(bloco, 0.035f, 0.075f, 0.082f, 0.098f, alpha * 0.92f);
@@ -1990,8 +1984,7 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
   float passo = passoFil(r);
   float esq   = (float)col * passo;
   float dir   = esq + larguraFil(r) + xOffTipo(fileiras[r].tipo);
-  float painel = reservaDireitaCatalogo(r);
-  float util  = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
+  float util  = homeLarguraUtil();
   // PALCO: a ficha a direita do foco entra na tela junto com ele.
   if (fileiras[r].tipo == FILEIRA_PALCO) {
     dir += NV_PALCO_INFO_VAO + NV_PALCO_INFO_W;
@@ -2030,8 +2023,7 @@ static float toqueHomeMaxY(void) {
 static float toqueHomeMaxX(int r) {
   int n = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
   float extra = r == expFileira ? fmaxf(0.0f, alturaFil(r) * NV_EXP_ASPECTO - larguraFil(r)) * expAbre : 0.0f;
-  float painel = reservaDireitaCatalogo(r);
-  float util = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
+  float util = homeLarguraUtil();
   // PALCO: os cards se apinham ao redor do foco (palcoGeo) — o alcance segue
   // a extensao comprimida, senao sobra um vao morto no fim da rolagem.
   if (fileiras[r].tipo == FILEIRA_PALCO)
@@ -5849,8 +5841,6 @@ static void alvoCard(float x, float y, float w, float h, int r, int c) {
   if (!ponteiro_ativo()) return;
   if (fileiraTorBox(&fileiras[r]) && c < fileiras[r].n) h += NV_POSTER_COPY_H;
   if (y < topo) { h -= topo - y; y = topo; }
-  float painel = reservaDireitaCatalogo(r);
-  if (painel > 0.0f) w = fminf(w, homeConteudoDireita() - painel - 22.0f - x);
   if (homeRetratoTelefone()) {
     float dir = fminf(x + w, homeConteudoDireita());
     x = fmaxf(x, homeConteudoX()); w = dir - x;
@@ -7579,11 +7569,14 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
             // direto dava um canto de fora mais fechado que o de dentro — as
             // "pontas feias" da foto do dono (21/09/2026); e a conta que a
             // fileira de colecoes ja fazia.
-            { float menor = w < h ? w : h;
-              if (ajustes_vidro()) gfx_vidro_cartao((GfxRect){px, py, w, h}, raio, f, 1.0f);
-              else
-              gfx_cor(borda, (raio * menor + NV_ANEL_FOCO) / (menor + 2 * NV_ANEL_FOCO),
-                      ar, ag, ab, f); }
+            float menor = w < h ? w : h;
+            float canto = raio * menor + NV_ANEL_FOCO;
+            if (!t && torbox_card_arquivo_simples(cItem))
+              gfx_anel(borda, canto / borda.h, NV_ANEL_FOCO, ar, ag, ab, f);
+            else if (ajustes_vidro())
+              gfx_vidro_cartao((GfxRect){px, py, w, h}, raio, f, 1.0f);
+            else
+              gfx_cor(borda, canto / (menor + 2 * NV_ANEL_FOCO), ar, ag, ab, f);
           }
           GfxRect card = { px, py, w, h };
           // TRAILER NO CARTAZ (modo No card): o furo arredondado DEPOIS do anel
@@ -8125,9 +8118,6 @@ static void home_desenhar_(Uint32 agora) {
       }
 
       if (tipo == FILEIRA_PALCO) palcoPasso(r, agora);
-      const float painelTB = reservaDireitaCatalogo(r);
-      const float fimTB = painelTB > 0 ? homeConteudoDireita() - painelTB - 22.0f : NV_TELA_W;
-      if (painelTB > 0) gfx_recorte(0.0f, corte, fimTB, NV_TELA_H - corte);
       // CARD "VER TUDO" no fim da fileira. Desenhado antes do laco dos cartazes
       // para nao herdar as variaveis dele; ele nao e um titulo e nao usa arte.
       //
@@ -8481,7 +8471,7 @@ static void home_desenhar_(Uint32 agora) {
           }
         }
       }
-      if (tipo == FILEIRA_HEROI_DIVIDIDO || painelTB > 0)
+      if (tipo == FILEIRA_HEROI_DIVIDIDO)
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
       tex_pedido_fora(0);
       // EM MOVIMENTO: pede a arte do proximo card que vai entrar na borda,

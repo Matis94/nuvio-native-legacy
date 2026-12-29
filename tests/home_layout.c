@@ -834,22 +834,34 @@ int main(void) {
                     + (ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f))) < 0.01f);
   }
 
-  // The catalog's right reserve is included in the remote scroll limits.
+  // File catalogs scroll across the same width as a standard poster row.
   // Every slot remains reachable in both directions, including See all.
   {
+    const char *catalogs[] = {
+      "st:store:tb", "st:store:st-tb", "st:store:st:tb", "st:store:tb-webdl",
+      "st:store:st-tb-webdl", "torrentio-torbox-torrents",
+      "torrentio-torbox-usenet", "aio.torrentio-torbox-webdl"
+    };
     const Fileira anterior = fileiras[0];
-    fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 12, .verTudo = 1,
-                            .catTipo = "other", .catId = "torrentio-torbox-webdl", .escala = 1};
-    const float area = homeLarguraUtil() - reservaDireitaCatalogo(0) - 22.0f;
-    assert(reservaDireitaCatalogo(0) > 0);
-    float anteriorX = 0;
+    fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 12, .verTudo = 1, .escala = 1};
+    float normal[13], anteriorX = 0;
     for (int c = 0; c <= fileiras[0].n; ++c) {
-      anteriorX = alvoScrollFil(0, c, anteriorX, 0);
-      float right = c * passoFil(0) + larguraFil(0) + sobraDireitaFoco(0, 0) - anteriorX;
-      assert(right <= area + 0.5f);
+      normal[c] = anteriorX = alvoScrollFil(0, c, anteriorX, 0);
     }
-    for (int c = fileiras[0].n; c >= 0; --c) anteriorX = alvoScrollFil(0, c, anteriorX, 0);
-    assert(anteriorX == 0);
+    strcpy(fileiras[0].catTipo, "other");
+    for (size_t i = 0; i < sizeof catalogs / sizeof catalogs[0]; ++i) {
+      strcpy(fileiras[0].catId, catalogs[i]);
+      assert(fileiraTorBox(&fileiras[0]));
+      anteriorX = 0;
+      for (int c = 0; c <= fileiras[0].n; ++c) {
+        anteriorX = alvoScrollFil(0, c, anteriorX, 0);
+        assert(anteriorX == normal[c]);
+        float right = c * passoFil(0) + larguraFil(0) + sobraDireitaFoco(0, 0) - anteriorX;
+        assert(right <= homeLarguraUtil() + 0.5f);
+      }
+      for (int c = fileiras[0].n; c >= 0; --c) anteriorX = alvoScrollFil(0, c, anteriorX, 0);
+      assert(anteriorX == 0);
+    }
     const int heroAnterior = focoHero, rAnterior = foco.fileira, cAnterior = foco.coluna;
     CatItem file = {.imdb = "torbox:webdl-4321", .tipo = "other", .titulo = "video.mp4"};
     snprintf(file.arquivoTorBox.nome, sizeof file.arquivoTorBox.nome,
@@ -858,7 +870,7 @@ int main(void) {
              "PlikWersjaFinalnaDługiNieprzerwanyFragmentNazwy.2025.10bit.mkv");
     capturaArquivoHero = 1;
     desenhaPlaceholderHero((GfxRect){0, 0, 1280, 540}, &file, 1, 0);
-    assert(fundosPretosArquivo == 1 && !nomeArquivoHero[0]);
+    assert(fundosPretosArquivo == 0 && !nomeArquivoHero[0]);
     int desenhos = stageTextDraws;
     desenhaNomeArquivoHero(&file, 100, 54, 350, 1);
     assert(stageTextDraws > desenhos + 1 && !strcmp(nomeArquivoHero, file.arquivoTorBox.nome));

@@ -142,7 +142,7 @@ int main(void) {
   item.arquivoTorBox.midia = TORBOX_MEDIA_FILE;
   titleY = metaY = filenameY = 0;
   painel(1.0f);
-  assert(titleY == 0 && metaY == 0 && filenameY > 0 && fileCover == 1 && black == 1);
+  assert(titleY == 0 && metaY == 0 && filenameY > 0 && fileCover == 1 && black == 0);
   return 0;
 }
 '''

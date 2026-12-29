@@ -5358,9 +5358,9 @@ static void heroWeb(float a, float desloc) {
         algo = 1;
       }
     }
-    { char mine[96], value[24];
-      const CatItem *ciNota = cat_item(idx);   // NULL durante a troca do catalogo
-      int n = ciNota ? reacao_nota(ciNota->imdb) : 0;
+    if (!arquivoSimples) {
+      char mine[96], value[24];
+      int n = ci ? reacao_nota(ci->imdb) : 0;
       if (n) { snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value); }
       else snprintf(value, sizeof value, "—");
       snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
@@ -8088,7 +8088,9 @@ static int epFuros(GfxRect *holes) {
 static void detalheFundo(float s) {
   if (torbox_card_arquivo_simples(cat_item(idx))) {
     gfx_sem_recorte();
-    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f, 0, 0, 0, s);
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f,
+            NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, s);
+    gfx_ambiente(s);
     return;
   }
   if (!detail_cobre_tela() && !carDesenhaFundo()) {

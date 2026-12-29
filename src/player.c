@@ -7342,18 +7342,33 @@ static void motivoDesenhar(GfxRect r, float a) {
   }
   plrui_dicas_video(k, rt, nk, x + w - 6.0f, yc + 4.0f, 1, a * 0.85f);
 }
-static void desenharStatusAbertura(GfxRect r, int centro, Uint32 agora, float a) {
+static void desenharStatusAbertura(GfxRect r, Uint32 agora, float a) {
   TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
-  float x = r.x + (centro ? (r.w - 26.0f - l.w) * 0.5f : 6.0f);
+  float x = r.x + 6.0f;
   float cy = r.y + r.h * 0.5f;
   plrui_respira(x + 5.0f, cy, 10.0f, agora, a);
   txt_desenhar_alpha(l, x + 26.0f, cy - (float)l.h * 0.5f, a);
 }
 
+static void desenharAnelAbertura(GfxRect anel, float t, int pct, float trilho, float arco) {
+  float r, g, b;
+  gfx_anel(anel, 0.5f, 3.0f, 1, 1, 1, 0.16f * trilho);
+  if (arco <= 0.0f) return;
+  if (!corviva_logo_acento(&r, &g, &b)) corFocoPlayer(&r, &g, &b);
+  if (pct > 0) gfx_arco(anel, 3.0f, 0.0f, pct / 100.0f, r, g, b, 0.9f * arco);
+  else if (pct < 0 && !ajustes_animacoes_reduzidas())
+    gfx_arco(anel, 3.0f, fmodf(t / 1.2f, 1.0f), 0.25f, r, g, b, 0.9f * arco);
+}
+
 static void corpoCarregandoArquivo(GfxRect r, float a, void *u) {
   (void)u;
-  GfxRect status = {r.x, r.y + ABR_STATUS_PAD, r.w, ABR_STATUS_H};
-  desenharStatusAbertura(status, 1, SDL_GetTicks(), a);
+  TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
+  float d = 26.0f, vao = 12.0f;
+  float x = r.x + (r.w - d - vao - l.w) * 0.5f;
+  float cy = r.y + ABR_STATUS_PAD + ABR_STATUS_H * 0.5f;
+  desenharAnelAbertura((GfxRect){x, cy - d * 0.5f, d, d},
+                      (SDL_GetTicks() % 1200u) / 1000.0f, -1, a, a);
+  txt_desenhar_alpha(l, x + d + vao, cy - l.h * 0.5f, a);
   if (motivoInicio[0]) motivoDesenhar(r, a);
 }
 
@@ -7372,7 +7387,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   arteCarregando(x, y, w, a);
   y += CAR_LOGO_H + 16.0f;
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
-  desenharStatusAbertura((GfxRect){x, y, w, ABR_STATUS_H}, 0, agora, a);
+  desenharStatusAbertura((GfxRect){x, y, w, ABR_STATUS_H}, agora, a);
   if (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA) {
     dvtela_abertura_marca(1, x + w - 260.0f, r.y + 62.0f, a);
   }
@@ -7620,10 +7635,11 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
   GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
   if (torbox_card_arquivo_simples(c)) {
+    TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
     if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
-    GfxRect status = {canto ? lx - 6.0f : 0.0f,
-                      anel.y + (anel.h - ABR_STATUS_H) * 0.5f, tela.w, ABR_STATUS_H};
-    desenharStatusAbertura(status, !canto, agora, v);
+    desenharAnelAbertura(anel, t, -1, v, v);
+    txt_desenhar_alpha(l, canto ? anel.x + anel.w + 20.0f : cx - l.w * 0.5f,
+                      canto ? anel.y + (anel.h - l.h) * 0.5f : anel.y + anel.h + 30.0f, v);
     return;
   }
   int reduz = ajustes_animacoes_reduzidas();
@@ -7705,20 +7721,15 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     ra.w = p0.w + (anel.w - p0.w) * k; ra.h = p0.h + (anel.h - p0.h) * k;
     if (aw > 0.0f) gfx_cor(ra, 0.5f, 1, 1, 1, aw * v);
   }
-  gfx_anel(ra, 0.5f, 3.0f, 1, 1, 1, 0.16f * v * entra);
   // Como na carga da Home: o arco so enche com progresso medido.
   // Samsung informa porcentagem; segundos de buffer dos demais nao sao %.
   { VideoStats stats;
     int pct;
-    float r, g, b, aa = v * entra * (morph ? (tm - 0.6f) / 0.4f : 1.0f);
+    float aa = v * entra * (morph ? (tm - 0.6f) / 0.4f : 1.0f);
     video_estatisticas(&stats);
     pct = !esperandoFonte && stats.bufferPct >= 0 && stats.bufferPct <= 100 ? stats.bufferPct : -1;
-    // O arco leva a cor do logo, como a Imersiva (dono, 14/10); sem paleta, o realce.
-    if (!corviva_logo_acento(&r, &g, &b)) corFocoPlayer(&r, &g, &b);
-    if (aa > 0.0f) {
-      if (pct > 0) gfx_arco(ra, 3.0f, 0.0f, pct / 100.0f, r, g, b, 0.9f * aa);
-      else if (pct < 0 && !reduz) gfx_arco(ra, 3.0f, fmodf(t / 1.2f, 1.0f), 0.25f, r, g, b, 0.9f * aa);
-    } }
+    desenharAnelAbertura(ra, t, pct, v * entra, aa);
+  }
 
   // UMA LINHA QUIETA sob o anel: o episodio (so serie). O add-on so com o
   // ajuste ligado; a de demora so depois de 8 s.

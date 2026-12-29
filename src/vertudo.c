@@ -2513,10 +2513,6 @@ static void painel(float a) {
     float texto = arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, VT_PAN_W, passo, 0);
     float genero = it.genero[0] ? 52.0f : 0.0f;
     float meta = midia && (it.meta[0] || it.classificacao[0]) ? BADGE_H + 12.0f : 0.0f;
-    if (!midia) {
-      GfxRect fundo = {VT_PAN_X - 12.0f, y - 12.0f, VT_PAN_W + 24.0f, base - y + 24.0f};
-      gfx_cor(fundo, 0.0f, 0, 0, 0, a);
-    }
     if (cartaz) {
       float titulo = midia ? painelTituloTexto(it.titulo, 0, 1, 0) : 0.0f;
       cartaz = VT_PAN_ART_H + 20.0f + titulo + meta + genero + texto <= base - y;
@@ -3232,6 +3228,19 @@ static float raioCard(float w, float h) {
   float r = ajustes_raio_poster_px() / h, teto = 0.5f * w / h;
   return r > teto ? teto : r;
 }
+static void cartazArquivo(GfxRect r, const CatItem *it, float a, int sel) {
+  if (sel && ajustes_borda_foco()) {
+    float ar, ag, ab;
+    GfxRect borda = {r.x - NV_ANEL_FOCO, r.y - NV_ANEL_FOCO,
+                     r.w + 2.0f * NV_ANEL_FOCO, r.h + 2.0f * NV_ANEL_FOCO};
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_anel(borda, (raioCard(r.w, r.h) * r.h + NV_ANEL_FOCO) / borda.h,
+             NV_ANEL_FOCO, ar, ag, ab, a);
+  } else if (sel) {
+    r = foco_zoom(r, 1.0f);
+  }
+  torbox_card_cover(r, raioCard(r.w, r.h), it, a);
+}
 // A ARTE DE UM CARTAO, com o foco do app (anel ou crescimento, focoprof.h), o
 // esqueleto enquanto a arte nao chega e a chegada esvanecendo (revela.h).
 // Devolve a caixa desenhada (maior que r0 quando o foco cresce).
@@ -3270,6 +3279,10 @@ static void fluxoCartaz(int i, float x0, float a, Uint32 agora) {
       r.y + r.h <= VT_TOPO - 12.0f || r.y >= NV_TELA_H) return;
   if (!viewItem(i, &it)) return;
   ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, VT_TOPO - 12.0f, NV_TELA_H, ponteiroCartaz, NULL, i, 0);
+  if (torbox_card_arquivo_simples(&it)) {
+    cartazArquivo(r, &it, a * (1.0f - sombra), i == foco && !tabFocus);
+    return;
+  }
   c = cartaoArte(i, r, artePoster(&it), a, agora, i == foco && !tabFocus);   // o foco da Home
   if (sombra > 0.01f) gfx_cor(c, raioCard(c.w, c.h), 0.0f, 0.0f, 0.0f, a * sombra);
 }
@@ -3356,7 +3369,9 @@ static const char *arteDeitada(const CatItem *it) {
 static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, float h,
                         float ac, Uint32 agora, int sel) {
   int c = sel ? 255 : 214;
-  if (lay == VT_LAY_GRADE) {
+  if (torbox_card_arquivo_simples(it)) {
+    cartazArquivo((GfxRect){cx, cy, w, h}, it, ac, sel);
+  } else if (lay == VT_LAY_GRADE) {
     // A GRADE DE SEMPRE, pixel por pixel: o mesmo raio e o mesmo foco de antes.
     GfxRect r0 = { cx, cy, w, h }, r = r0;
     float raio = ajustes_raio_poster_px() / VT_CARD_W, aArte;

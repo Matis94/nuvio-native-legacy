@@ -23,7 +23,6 @@ static VideoStats stats;
 static char linhas[16][300];
 static int n, blur, logo, fills, arte, logoFills, veus, aneis, brancos;
 static int pulses, motivos;
-static float pulseX, pulseY;
 static float fill;
 static GfxModo arteModo;
 static GfxRect rLogo, rVeu, rAnel, rArco, rBranco;
@@ -119,8 +118,8 @@ void plrilha_pedir(const PlrIlhaPedido *pd) {
 }
 void gfx_veu_css(GfxRect r, int topo, float potencia, float ganho, float alpha) {}
 void plrui_respira(float x, float y, float d, Uint32 agora, float a) {
-  (void)d; (void)agora; (void)a;
-  pulses++; pulseX = x; pulseY = y;
+  (void)x; (void)y; (void)d; (void)agora; (void)a;
+  pulses++;
 }
 static char motivoInicio[160];
 static int abrindoExp;
@@ -317,9 +316,10 @@ int main(void) {
   assert(alturaCarregando(1) == 76.0f && alturaCarregando(0) == 218.0f);
   abrindoExp = 1;
   assert(alturaCarregando(1) == 76.0f && alturaCarregando(0) == 350.0f);
-  n = pulses = 0;
+  n = pulses = aneis = fills = logoFills = 0;
   corpoCarregandoArquivo((GfxRect){620.0f, 502.0f, 680.0f, alturaCarregando(1)}, 1.0f, NULL);
-  assert(n == 1 && tem("Abrindo fonte") && pulses == 1 && pulseY == 540.0f && motivos == 0);
+  assert(n == 1 && tem("Abrindo fonte") && !pulses && aneis == 1 && motivos == 0);
+  assert(rAnel.y + rAnel.h / 2.0f == 540.0f && fills + logoFills == 1 && fill == .25f);
   strcpy(motivoInicio, "Opening is taking longer.");
   assert(alturaCarregando(1) == 116.0f);
   n = 0;
@@ -327,12 +327,15 @@ int main(void) {
   assert(n == 1 && tem("Abrindo fonte") && motivos == 1);
   motivoInicio[0] = 0;
   for (estiloOp = 0; estiloOp <= 1; estiloOp++) {
-    n = pulses = logo = aneis = 0;
-    desenharCinema(72000, &arquivo, 0);
-    assert(n == 1 && tem("Abrindo fonte") && pulses == 1 && logo == 0 && aneis == 0);
-    assert(estiloOp ? (pulseX == 101.0f && pulseY == 962.0f) : pulseY == 784.0f);
+    for (reduz = 0; reduz <= 1; reduz++) {
+      n = pulses = logo = aneis = fills = logoFills = 0;
+      desenharCinema(72000, &arquivo, 0);
+      assert(n == 1 && tem("Abrindo fonte") && !pulses && !logo && aneis == 1);
+      assert(estiloOp ? (rAnel.x == 96.0f && rAnel.y == 940.0f) : rAnel.y == 756.0f);
+      assert(fills + logoFills == !reduz);
+    }
   }
-  estiloOp = 0;
+  estiloOp = reduz = 0;
   arquivo.arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
   n = pulses = 0;
   desenharCinema(72000, &arquivo, 0);
