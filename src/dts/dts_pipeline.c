@@ -10,34 +10,19 @@
 #include <limits.h>
 #include <pthread.h>
 struct DtsPipeline { void *library, *native; const DtsAdapter *api; const char *error; };
-static void *open_adapter(int major, const DtsAdapter **api) {
-  char path[PATH_MAX], executable[PATH_MAX];
-  const char *override = getenv("NUVIO_DTS_ADAPTER_DIR");
+static void *load_adapter(const char *dir, const char *suffix, const char *name,
+                          const DtsAdapter **api, int *needs_compat) {
+  char path[PATH_MAX];
   void *library;
   const DtsAdapter *(*entry)(void);
-  ssize_t n;
   *api = NULL;
-  if (major == 0) {
-    void *auto_lib = open_adapter(4, api);
-    return auto_lib ? auto_lib : open_adapter(3, api);
-  }
-  if (major < 3) return NULL;
-  if (override && *override) {
-    if (snprintf(path, sizeof path, "%s/dts-starfish-webos%d.so", override,
-                 major == 3 ? 3 : 4) >= (int)sizeof path) return NULL;
-  } else {
-    n = readlink("/proc/self/exe", executable, sizeof executable - 1);
-    if (n <= 0) return NULL;
-    executable[n] = 0;
-    char *slash = strrchr(executable, '/');
-    if (!slash) return NULL;
-    *slash = 0;
-    if (snprintf(path, sizeof path, "%s/lib/dts-starfish-webos%d.so", executable,
-                 major == 3 ? 3 : 4) >= (int)sizeof path) return NULL;
-  }
+  if (snprintf(path, sizeof path, "%s%s/%s", dir, suffix, name) >= (int)sizeof path) return NULL;
   library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!library) {
-    fprintf(stderr, "[dts] adapter load failed: %s: %s\n", path, dlerror());
+    const char *error = dlerror();
+    if (needs_compat && error && strstr(error, "GLIBCXX_3.4.29") &&
+        strstr(error, "not found")) *needs_compat = 1;
+    fprintf(stderr, "[dts] adapter load failed: %s: %s\n", path, error ? error : "unknown error");
     return NULL;
   }
   *(void **)(&entry) = dlsym(library, "nuvio_dts_adapter_v2");
@@ -51,6 +36,39 @@ static void *open_adapter(int major, const DtsAdapter **api) {
 fail:
   fprintf(stderr, "[dts] adapter unavailable: %s (ABI or firmware probe failed)\n", path);
   *api = NULL; dlclose(library); return NULL;
+}
+static void *open_adapter(int major, const DtsAdapter **api) {
+  char executable[PATH_MAX];
+  const char *dir = getenv("NUVIO_DTS_ADAPTER_DIR");
+  const char *suffix = "";
+  int needs_compat = 0;
+  void *library;
+  *api = NULL;
+  if (major == 0) {
+    library = open_adapter(4, api);
+    return library ? library : open_adapter(3, api);
+  }
+  if (major < 3) return NULL;
+  if (!dir || !*dir) {
+    ssize_t n = readlink("/proc/self/exe", executable, sizeof executable - 1);
+    if (n <= 0) return NULL;
+    executable[n] = 0;
+    char *slash = strrchr(executable, '/');
+    if (!slash) return NULL;
+    *slash = 0;
+    dir = executable;
+    suffix = "/lib";
+  }
+  if (major == 3) return load_adapter(dir, suffix, "dts-starfish-webos3.so", api, NULL);
+  library = load_adapter(dir, suffix, "dts-starfish-webos4.so", api, &needs_compat);
+  if (!library && needs_compat && nv_webos_major() == 5) {
+    library = load_adapter(dir, suffix, "dts-starfish-webos5-compat.so", api, NULL);
+    if (library) {
+      printf("[dts] using dts-starfish-webos5-compat.so\n");
+      fflush(stdout);
+    }
+  }
+  return library;
 }
 /* O SIM vale para o processo inteiro: o firmware nao muda com o app aberto e
  * nenhum ajuste muda o que a TV carrega. Antes cada video sondava de novo, e

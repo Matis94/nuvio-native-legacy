@@ -8,7 +8,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ('lib/dts-starfish-webos3.so', 'lib/dts-starfish-webos4.so',
-           'licenses/dts/COPYING.LGPLv2.1', 'licenses/dts/SOURCE.txt')
+           'lib/dts-starfish-webos5-compat.so', 'licenses/dts/COPYING.LGPLv2.1',
+           'licenses/dts/SOURCE.txt')
 
 
 def executable(path, text):
@@ -54,7 +55,7 @@ work=pathlib.Path(args[args.index('-v')+1].split(':/work')[0])
 env=pathlib.Path(args[args.index('--env-file')+1]).read_text()
 (work/'nuvio-proto.arm').write_text(env+'\\nfixture ARM binary\\n')
 if enabled:
-    for relative in ('lib/dts-starfish-webos3.so','lib/dts-starfish-webos4.so',
+    for relative in ('lib/dts-starfish-webos3.so','lib/dts-starfish-webos4.so','lib/dts-starfish-webos5-compat.so',
                      'licenses/dts/COPYING.LGPLv2.1','licenses/dts/SOURCE.txt'):
         target=work/'deploy/app'/relative
         target.parent.mkdir(parents=True,exist_ok=True)

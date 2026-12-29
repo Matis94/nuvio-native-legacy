@@ -38,3 +38,9 @@ for generation in 3 4; do
   ln -sf "libplayerAPIs.so.$generation.none" "$tmp/native/libplayerAPIs.so"
   DTS_EXPECT_NO_VOLUME=1 LD_LIBRARY_PATH="$tmp/native" "$tmp/test" "$tmp/good" "$tmp/bad"
 done
+
+ln -sf libplayerAPIs.so.4 "$tmp/native/libplayerAPIs.so"
+ln -s dts-starfish-webos4.so "$tmp/good/dts-starfish-webos5-compat.so"
+cc -std=c11 -Wall -Wextra -Werror -Isrc tests/dts_pipeline_webos5.c src/dts/dts_pipeline.c \
+  -Wl,--wrap=dlopen,--wrap=dlerror -ldl -pthread -o "$tmp/webos5-test"
+LD_LIBRARY_PATH="$tmp/native" "$tmp/webos5-test" "$tmp/good"

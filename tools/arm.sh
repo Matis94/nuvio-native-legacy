@@ -445,10 +445,11 @@ if [ "$1" = "--ipk" ]; then
     rm -f "$IPK"
     exit 1
   fi
-  # DTS: com a conversao, os dois adaptadores e o aviso LGPL do FFmpeg TEM de
+  # DTS: com a conversao, os adaptadores e o aviso LGPL do FFmpeg TEM de
   # estar no pacote; sem ela, nenhum (um adaptador sem o FFmpeg no binario e
   # lixo, e o aviso sem o FFmpeg e mentira).
-  for f in lib/dts-starfish-webos3.so lib/dts-starfish-webos4.so licenses/dts/COPYING.LGPLv2.1 licenses/dts/SOURCE.txt; do
+  for f in lib/dts-starfish-webos3.so lib/dts-starfish-webos4.so lib/dts-starfish-webos5-compat.so \
+           licenses/dts/COPYING.LGPLv2.1 licenses/dts/SOURCE.txt; do
     if printf '%s\n' "$LISTA" | grep -qE "(^|/)$f$"; then tem=1; else tem=0; fi
     if [ "$tem" != "$DTS_ENABLED" ]; then
       echo "    ABORTADO: DTS=$DTS_ENABLED e o pacote $([ $tem = 1 ] && echo leva || echo nao leva) $f"; rm -f "$IPK"; exit 1
@@ -504,7 +505,7 @@ $SSH "root@$TV_IP" "mkdir -p $APPDIR"
 
 DTS_PAYLOAD=()
 if [ "$DTS_ENABLED" = 1 ]; then
-  DTS_PAYLOAD=(lib/dts-starfish-webos3.so lib/dts-starfish-webos4.so
+  DTS_PAYLOAD=(lib/dts-starfish-webos3.so lib/dts-starfish-webos4.so lib/dts-starfish-webos5-compat.so
                licenses/dts/COPYING.LGPLv2.1 licenses/dts/SOURCE.txt)
   echo "==> enviando adaptadores DTS e avisos de licenca"
   $SSH "root@$TV_IP" "mkdir -p $APPDIR/lib $APPDIR/licenses/dts"

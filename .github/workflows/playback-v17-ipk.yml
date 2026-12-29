@@ -1,7 +1,7 @@
 name: Build webOS 2.0.9.5
 on:
   push:
-    branches: [Nuvio_webOS_2.0.9.5]
+    branches: [Nuvio_webOS_2.0.9.5, Nuvio_webOS_2.0.9.5_webos5_dv7_test]
   workflow_dispatch:
     inputs:
       full_regression:
@@ -34,8 +34,8 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.5
-      NUVIO_BUILD_LABEL: "stable build5"
-      NUVIO_BUILD_SLUG: stable-build5
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webOS 5 DV7 test' || 'stable build5' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webos5-dv7-test' || 'stable-build5' }}
       NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -136,6 +136,11 @@ jobs:
           bash tests/episodiosdup.sh
       - name: Check Trailerio native playback lifecycle
         run: bash tests/trailerio.sh --native
+      - name: Verify Starfish fallback selection and package staging
+        if: github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test'
+        run: |
+          bash tests/dts_pipeline.sh
+          python3 tests/dts_build_default.py
       - name: Verify the FEL parser relay with GStreamer
         timeout-minutes: 5
         run: |
@@ -494,23 +499,28 @@ jobs:
           assert "libcurl" not in dependencies
           print("ARM ABI and glibc requirements verified.")
           PY
-      - name: Check packaged Starfish C++ ABI against build 1
+      - name: Check packaged Starfish C++ ABI
         run: |
           ipk="output/space.nuvio.native.legacy_${NUVIO_VERSION}_arm-${NUVIO_BUILD_SLUG}.ipk"
           adapters=$(mktemp -d)
           trap 'rm -rf "$adapters"' EXIT
-          ar p "$ipk" data.tar.gz | tar -xz -C "$adapters" --wildcards '*/dts-starfish-webos?.so'
+          ar p "$ipk" data.tar.gz | tar -xz -C "$adapters" --wildcards '*/dts-starfish-webos*.so'
           python3 - "$adapters" <<'PY'
           from pathlib import Path
           import re
           import subprocess
           import sys
 
-          # Runtime symbol versions used by the build1 adapters on webOS.
+          # Keep the existing build1 limits for the standard adapters.
           common = {"CXXABI_1.3", "GLIBCXX_3.4", "GLIBCXX_3.4.9", "GLIBCXX_3.4.11",
-                    "GLIBCXX_3.4.15", "GLIBCXX_3.4.19", "GLIBCXX_3.4.29"}
-          for generation, allowed in ((3, common), (4, common | {"GLIBCXX_3.4.21"})):
-              name = f"dts-starfish-webos{generation}.so"
+                    "GLIBCXX_3.4.15", "GLIBCXX_3.4.19"}
+          modern = common | {"GLIBCXX_3.4.21"}
+          limits = {
+              "dts-starfish-webos3.so": common | {"GLIBCXX_3.4.29"},
+              "dts-starfish-webos4.so": modern | {"GLIBCXX_3.4.29"},
+              "dts-starfish-webos5-compat.so": modern,
+          }
+          for name, allowed in limits.items():
               adapters = list(Path(sys.argv[1]).rglob(name))
               assert len(adapters) == 1, f"Expected one packaged {name}"
               versions = subprocess.check_output(["readelf", "--version-info", adapters[0]], text=True)
@@ -519,7 +529,7 @@ jobs:
               assert required, f"No C++ runtime versions in {name}"
               extra = required - allowed
               assert not extra, f"{name} requires newer C++ runtime versions: {', '.join(sorted(extra))}"
-              print(f"{name}: build1-compatible C++ runtime dependencies")
+              print(f"{name}: allowed C++ runtime dependencies")
           PY
       - name: Upload IPK
         uses: actions/upload-artifact@v4
