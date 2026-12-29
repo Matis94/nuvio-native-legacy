@@ -49,6 +49,9 @@ class FelParserRelay {
     std::atomic<const char *> error{nullptr};
     std::atomic<bool> primed{false}, normalized{false};
     bool diagnostics = false;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    bool bx_omx = false;
+#endif
     uint64_t buffers = 0; // Diagnostic count, updated only by the serialized input probe.
 
     ~State() {
@@ -143,6 +146,10 @@ class FelParserRelay {
     std::memcpy(&head, info, sizeof head);
     if (!head.data) return fel_gst::probe_ok;
     if (s.error || !s.linked()) {
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      if (s.bx_omx) s.fail("parser source no longer leads to the selected omxh265dec");
+      else
+#endif
       s.fail("parser source no longer leads to the selected GstDVBin");
       return fel_gst::probe_drop;
     }
@@ -154,8 +161,13 @@ class FelParserRelay {
       }
       if (type & fel_gst::event_sticky) s.api.store_sticky(pad, head.data);
       if (!forward_event(s, s.api.mini_ref(head.data), type) &&
-          (type == fel_gst::caps || type == fel_gst::stream_start || type == fel_gst::segment))
+          (type == fel_gst::caps || type == fel_gst::stream_start || type == fel_gst::segment)) {
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+        if (s.bx_omx) s.fail("omxh265dec rejected a required parser relay event");
+        else
+#endif
         s.fail("GstDVBin rejected a required parser relay event");
+      }
       return fel_gst::probe_drop;
     }
 
@@ -178,6 +190,10 @@ class FelParserRelay {
     }
     if (flow != fel_gst::flow_ok && flow != fel_gst::flow_flushing) {
       std::printf("[fel-relay] C downstream flow=%d\n", flow);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      if (s.bx_omx) s.fail("omxh265dec refused a relayed AU");
+      else
+#endif
       s.fail("GstDVBin refused a relayed AU");
     }
     void *none = nullptr;
@@ -219,7 +235,11 @@ public:
   }
 
   // Called on the Feed worker before submitting the first video AU.
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  bool arm(void *parser, void *dv_bin, FelAuBridge &bridge, bool bx_omx = false) {
+#else
   bool arm(void *parser, void *dv_bin, FelAuBridge &bridge) {
+#endif
     auto &s = *state;
     if (s.error) return false;
     if (hook) return true;
@@ -239,6 +259,9 @@ public:
     sink = incoming;
     s.src = outgoing;
     s.destination = peer;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    s.bx_omx = bx_omx;
+#endif
     auto *context = new (std::nothrow) std::shared_ptr<State>(state);
     if (!context) { s.fail("parser relay allocation failed"); return false; }
     // Register the whole-AU check first so the relay receives the same
@@ -252,6 +275,10 @@ public:
     hook = a.add(sink, fel_gst::buffer | fel_gst::buffer_list | fel_gst::event_downstream | fel_gst::event_flush,
                  relay, context, release);
     if (!hook) { s.fail("failed to attach the parser relay probe"); return false; }
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    if (s.bx_omx) std::printf("[fel-bx-omx] armed GstH265Parse:src -> omxh265dec:sink before video Feed\n");
+    else
+#endif
     std::printf("[fel-relay] C armed GstH265Parse:src -> GstDVBin before video Feed\n");
     std::fflush(stdout);
     return true;

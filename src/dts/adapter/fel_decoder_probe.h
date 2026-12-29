@@ -130,6 +130,10 @@ class FelDecoderProbe {
     std::shared_ptr<FelOutputProbe> output;
     std::shared_ptr<FelParserRelay> relay;
     void *parser = nullptr, *dv_bin = nullptr;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    void *omx_decoder = nullptr;
+    bool bx_trial = false;
+#endif
 #ifdef NV_WEBOS5_FEL_GRAPH
     GraphLog graph;
     std::atomic<unsigned> graph_elements{0};
@@ -150,6 +154,9 @@ class FelDecoderProbe {
   mutable std::mutex lifetime;
   const char *status = "GStreamer not initialized in app";
   bool unavailable = false;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  bool bx_trial = false;
+#endif
 
   template<typename T>
   bool lookup(T &out, const char *name) {
@@ -227,6 +234,11 @@ class FelDecoderProbe {
         observation->parser = observation->ref(element);
       if (dolby_bin && configured && !observation->dv_bin)
         observation->dv_bin = observation->ref(element);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      if (observation->bx_trial && !observation->omx_decoder && name &&
+          !std::strcmp(name, "GstOMXH265Dec-omxh265dec"))
+        observation->omx_decoder = observation->ref(element);
+#endif
     }
     if (decoder && configured && !observation->video_decoder) {
       observation->video_decoder = observation->ref(element);
@@ -241,6 +253,9 @@ class FelDecoderProbe {
     if (o->video_decoder) o->unref(o->video_decoder);
     if (o->parser) o->unref(o->parser);
     if (o->dv_bin) o->unref(o->dv_bin);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    if (o->omx_decoder) o->unref(o->omx_decoder);
+#endif
     delete o;
   }
 
@@ -260,6 +275,9 @@ public:
   FelDecoderProbe &operator=(const FelDecoderProbe &) = delete;
   ~FelDecoderProbe() { stop(); }
 
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  void enable_bx_trial() { bx_trial = true; }
+#endif
   void start(unsigned trace_id, bool diagnostics) {
     if (hook || unavailable) return;
     if (!gst) {
@@ -289,6 +307,9 @@ public:
     status = "GStreamer probe APIs unavailable";
     auto *observation = new (std::nothrow) Observation;
     if (!observation) return;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    observation->bx_trial = bx_trial;
+#endif
     try { output = std::make_shared<FelOutputProbe>(diagnostics); }
     catch (const std::bad_alloc &) { /* The output measurement is optional. */ }
     if (output && !output->init(gst)) output.reset();
@@ -424,6 +445,16 @@ public:
     if (!result || !relay) return "parser relay unavailable";
     std::lock_guard<std::mutex> lock(result->lock);
     if (!result->parser) return "GstH265Parse was not found";
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    if (result->bx_trial) {
+      if (!result->omx_decoder) return "BX omxh265dec was not found";
+      if (!relay->arm(result->parser, result->omx_decoder, *whole_au, true))
+        return "GstH265Parse:sink is not linked or its src does not lead directly to BX omxh265dec";
+      if (result->sink) result->sink->attach(result->omx_decoder);
+      if (result->output) result->output->watch_decoder(result->omx_decoder);
+      return nullptr;
+    }
+#endif
     if (!result->dv_bin) return "configured GstDVBin was not found";
     return relay->arm(result->parser, result->dv_bin, *whole_au) ? nullptr :
            "GstH265Parse:sink is not linked or its src does not lead directly to GstDVBin";

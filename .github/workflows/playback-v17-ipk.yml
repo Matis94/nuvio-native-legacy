@@ -34,8 +34,8 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.5
-      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webOS 5 FEL diagnostics' || 'stable build5' }}
-      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webos5-fel-diag-test' || 'stable-build5' }}
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webOS 5 BX FEL OMX test' || 'stable build5' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_webos5_dv7_test' && 'webos5-bx-fel-omx-test' || 'stable-build5' }}
       NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -529,8 +529,9 @@ jobs:
               assert required, f"No C++ runtime versions in {name}"
               extra = required - allowed
               assert not extra, f"{name} requires newer C++ runtime versions: {', '.join(sorted(extra))}"
-              graph_trace = b"[fel-webos5-graph]" in adapters[0].read_bytes()
-              assert graph_trace == (name == "dts-starfish-webos5-compat.so"), f"Unexpected FEL graph diagnostics in {name}"
+              binary = adapters[0].read_bytes()
+              for marker in (b"[fel-webos5-graph]", b"[fel-bx-omx]"):
+                  assert (marker in binary) == (name == "dts-starfish-webos5-compat.so"), f"Unexpected FEL test code in {name}"
               print(f"{name}: allowed C++ runtime dependencies")
           PY
       - name: Upload IPK

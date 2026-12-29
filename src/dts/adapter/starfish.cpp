@@ -28,6 +28,9 @@ extern "C" {
 #include <vector>
 #ifdef NV_DV_FEL
 #include "fel_decoder_probe.h"
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+#include "fel_bx_trial.h"
+#endif
 #endif
 #ifdef NV_EARC_TEST
 #include "earc_audio.h"
@@ -132,6 +135,9 @@ struct Pipeline {
   bool fel_trace_ready = false, fel_trace_done = false, fel_trace_needs_anchor = false;
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  bool bx_fel_trial = false;
+#endif
   bool shvc_relay_armed = false, shvc_relay_full_logged = false;
   std::chrono::steady_clock::time_point shvc_relay_deadline;
   bool shvc_wait_logged = false, shvc_preroll_full = false;
@@ -204,6 +210,11 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
     p->fel_probe.describe(detail, sizeof detail);
     stage(p, "fel-probe", detail);
     if (first_frame) {
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      if (p->bx_fel_trial && p->shvc_relay_armed) {
+        stage(p, "fel-bx-omx", "Starfish reported a frame after the OMX relay was armed. EL use unverified.");
+      } else
+#endif
       if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
         stage(p, "fel-probe", "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl");
       } else {
@@ -439,7 +450,11 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
     return;
   }
   if (type == PF_EVENT_TYPE_FRAMEREADY && p->shvc_enabled && !p->fel_frame_reported) {
-    if (p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
+    if (
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+        !p->bx_fel_trial &&
+#endif
+        p->shvc_enabled && !p->fel_probe.decoder_configured()) p->fel_frame_unconfigured = true;
     if (!p->fel_frame_reported.exchange(true))
       stage(p,"fel-state",p->fel_frame_unconfigured ?
             "Starfish FrameReady before SHVC configuration" : "Starfish FrameReady");
@@ -609,6 +624,13 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #endif
 #ifdef NV_DV_FEL
   if (p->shvc_enabled) {
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    p->bx_fel_trial = p->fel_diagnostics && fel_bx_trial::on_target();
+    if (p->bx_fel_trial) {
+      p->fel_probe.enable_bx_trial();
+      stage(p, "fel-bx-omx", "Experimental OMX input on OLED55BX6LB webOS 5.6.2 firmware 04.64.00");
+    }
+#endif
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
     snprintf(detail, sizeof detail, "BUFFERSTREAM SHVC/FEL C P%d%s/single | BL=%d EL=%d RPU=%d",
@@ -684,7 +706,11 @@ static int play(void *ctx) {
     p->shvc_play_logged = true;
     stage(p,"fel-state",p->shvc_display_aus ?
           "SHVC Play: first display AU queued" : "SHVC Play: draining full reference preroll");
-    if (p->fel_probe_active && !p->fel_probe.decoder_values_match("before-Play"))
+    if (
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+        !p->bx_fel_trial &&
+#endif
+        p->fel_probe_active && !p->fel_probe.decoder_values_match("before-Play"))
       stage(p,"fel-probe","SHVC: decoder configuration pending at Play");
   }
 #endif
