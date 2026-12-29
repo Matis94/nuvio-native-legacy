@@ -75,6 +75,11 @@ void dts_engine_earc(DtsEngine *e, unsigned formats) { (void)e; (void)formats; }
 #endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+#ifdef NV_MP4_BD_TEST
+int dts_engine_probe_mp4_fel(const char *url, const char *headers, volatile int *cancel) {
+  (void)url; (void)headers; (void)cancel; return 0;
+}
+#endif
 int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVideoBytes *bytes) {
   (void)e; (void)start_ns; (void)end_ns; (void)bytes;
   return 0;
@@ -315,7 +320,7 @@ struct DtsEngine {
   DtsEarcPack *earc_pack;
 #endif
   AVPacket *in, *out;
-  int allow_p7, dv7, preserve_p7_mapping, mapping_reported;
+  int allow_p7, dv7, preserve_p7_mapping, mapping_reported, fel_mp4;
 #ifdef NV_DV_FEL
   int fel_enabled;
   FelShvc *fel_shvc;
@@ -3070,6 +3075,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if (!e || !url || !*url) return -1;
   __atomic_store_n(&e->range_live,0,__ATOMIC_RELAXED);
   close_media(e); memset(&e->info,0,sizeof(e->info)); e->error[0]=0;
+  e->fel_mp4=0;
   if(e->plain_mp4) {
     e->mp4_seek_logs=e->mp4_packet_logs=0;
     e->mp4_audio_samples=e->mp4_video_samples=0;
@@ -3211,7 +3217,10 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(e->info.video_stream<0 || (!external && e->info.audio_stream<0 && !video_only))
     return fail(e,"Selected DTS track or video absent",0);
 #ifdef NV_MP4_BD_TEST
-  if(mp4_configure(e)<0)return -1;
+#ifdef NV_DV_FEL
+  e->fel_mp4=e->fel_enabled && mp4_fel_track(e->fmt)==e->info.video_stream;
+#endif
+  if(!e->fel_mp4 && mp4_configure(e)<0)return -1;
 #endif
   AVStream *v=e->fmt->streams[e->info.video_stream]; AVCodecParameters *vp=v->codecpar;
   if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
@@ -3250,9 +3259,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     shvc = e->fel_enabled && conf->dv_profile == 7 && conf->el_present_flag &&
            conf->bl_present_flag && conf->rpu_present_flag && vp->codec_id == AV_CODEC_ID_HEVC &&
            vp->width == FELSHVC_WIDTH && vp->height == FELSHVC_HEIGHT &&
-           e->fmt->iformat && strstr(e->fmt->iformat->name, "matroska");
+           (e->fel_mp4 || (e->fmt->iformat && strstr(e->fmt->iformat->name,"matroska")));
     if (e->fel_enabled && conf->dv_profile == 7 && !shvc)
-      return fail(e,"Experimental FEL requires a 3840x2160 P7 MKV with BL, EL and RPU",0);
+      return fail(e,"Experimental FEL requires 3840x2160 P7 MKV or single-track MP4 with BL, EL and RPU",0);
 #endif
     int unsupported=(conf->dv_profile == 7 && !e->allow_p7 && !shvc) ||
         !nv_dv7_profile(conf->dv_profile,conf->el_present_flag,
@@ -3281,6 +3290,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       e->info.dovi_bl_compatibility_id=1;
       if (shvc) {
         e->info.dovi_shvc=1;
+        if (e->fel_mp4) puts("[fel-shvc] single-track MP4 P7 confirmed");
         printf("[fel-shvc] input=P7 BL+EL+RPU output=SHVC with P8.1 RPU; demux retains EL\n");
       } else {
         e->dv7=1;
@@ -3293,8 +3303,8 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     }
     /* mp4toannexb preserves HEVC RPU NAL units; no video re-encode occurs. */
   }
-  if(video_only && ((!e->info.dovi_shvc && !e->dv7) || !e->fmt->iformat ||
-                    !strstr(e->fmt->iformat->name,"matroska")))
+  if(video_only && ((!e->info.dovi_shvc && !e->dv7) ||
+       (!e->fel_mp4 && !(e->fmt->iformat && strstr(e->fmt->iformat->name,"matroska")))))
     return fail(e,"Selected DTS track or video absent",0);
   e->info.width=vp->width; e->info.height=vp->height;
   snprintf(e->info.video_codec,sizeof(e->info.video_codec),"%s",avcodec_get_name(vp->codec_id));
@@ -5805,13 +5815,14 @@ int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVi
 }
 
 static int fel_shvc_retry_seek(DtsEngine *e) {
-  if (!dts_media_video_only(&e->info) || e->fel_outputs || e->fel_seek_retried)
+  if ((!dts_media_video_only(&e->info) && !e->fel_mp4) || e->fel_outputs || e->fel_seek_retried)
     return 0;
+  const char *route=e->fel_mp4?"MP4":"video-only";
   if (e->fel_prime_target_ns > INT64_C(10000000000)) {
     /* Retain the earlier-cue retry for files that cannot prime at the start. */
     const int64_t target = e->fel_prime_target_ns;
     const double anchor = target / 1e9 - 10.0;
-    printf("[fel-shvc] video-only seek retry target=%.3f anchor=%.3f\n",target/1e9,anchor);
+    printf("[fel-shvc] %s seek retry target=%.3f anchor=%.3f\n",route,target/1e9,anchor);
     fflush(stdout);
     if (dts_engine_seek(e,anchor)<0) return -1;
     e->target_ns = target;
@@ -5819,10 +5830,10 @@ static int fel_shvc_retry_seek(DtsEngine *e) {
     return 1;
   }
   if (e->target_ns <= 0) return 0;
-  /* A Matroska cue can name just a BL keyframe. Prime the converter at
+  /* The container's seek point can name just a BL keyframe. Prime at
    * the start, then use its normal flush path at the requested position. */
   const int64_t target = e->target_ns;
-  printf("[fel-shvc] video-only seek retry target=%.3f priming at start\n",target/1e9);
+  printf("[fel-shvc] %s seek retry target=%.3f priming at start\n",route,target/1e9);
   fflush(stdout);
   if (dts_engine_seek(e,0)<0) return -1;
   e->fel_prime_target_ns = target;
@@ -5902,10 +5913,10 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
 
 static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   if (!e->fel_shvc || !felshvc_pull(e->fel_shvc,&e->fel_unit)) {
-    const int video_only = dts_media_video_only(&e->info);
+    const int prime_retry = dts_media_video_only(&e->info) || e->fel_mp4;
     /* Allow a wider keyframe search from the beginning or on the single
      * video-only retry. Keep the existing startup limit for A/V sources. */
-    const unsigned limit = video_only && (e->fel_seek_retried || e->target_ns == 0) ? 240 : 120;
+    const unsigned limit = prime_retry && (e->fel_seek_retried || e->target_ns == 0) ? 240 : 120;
     if (!e->fel_outputs && (e->fel_eof || e->fel_inputs >= limit)) {
       printf("[fel-shvc] no paired keyframe input=%u withEL=%u eof=%d reason=%s\n",
              e->fel_inputs,e->fel_inputs_with_el,e->fel_eof,felshvc_reason(e->fel_shvc));
@@ -5960,6 +5971,10 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     }
 #endif
     result=next_frame(e,f);
+#ifdef NV_DV_FEL
+    if (e->fel_mp4 && e->fel_prime_target_ns>0 && result==1 && f->kind!=DTS_VIDEO)
+      continue; /* Do not feed audio/subtitles read only to prime from the start. */
+#endif
     /* The AC-3 encoder primes 256 samples, so audio converted from 0:00
      * starts at -5.3 ms, and the TV pipeline refuses any packet before 0
      * ("invalid packet": Dolby Vision P8 with DTS only, a new episode from
@@ -6078,6 +6093,13 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
   if(e->mp4)r=mp4_seek_anchor(e,timestamp);
   else
 #endif
+#ifdef NV_DV_FEL
+  if(e->fel_mp4) {
+    const int stream=e->info.video_stream;
+    const int64_t pts=av_rescale_q(timestamp,AV_TIME_BASE_Q,e->fmt->streams[stream]->time_base);
+    r=avformat_seek_file(e->fmt,stream,INT64_MIN,pts,pts,AVSEEK_FLAG_BACKWARD);
+  } else
+#endif
   { uint64_t t0=clock_ns(CLOCK_MONOTONIC);
     r=avformat_seek_file(e->fmt,-1,INT64_MIN,timestamp,timestamp,AVSEEK_FLAG_BACKWARD);
     if(e->ext) {
@@ -6089,7 +6111,7 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
 #ifdef NV_DV_FEL
   reset_video_rate(e);
   if (e->info.dovi_shvc) {
-    const int keep = seconds > 0 && e->fel_ready && dts_media_video_only(&e->info);
+    const int keep = seconds > 0 && e->fel_ready && (dts_media_video_only(&e->info) || e->fel_mp4);
     printf("[fel-shvc] seek target=%.3f %s\n",seconds,
            keep ? "flushing primed converter for fresh SHVC preroll" : "resetting converter and SHVC preroll");
     reset_fel_shvc(e,keep);

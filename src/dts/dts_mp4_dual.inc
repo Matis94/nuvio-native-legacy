@@ -380,3 +380,110 @@ static int mp4_read_packet(DtsEngine *e) {
     } else return 0;
   }
 }
+#ifdef NV_DV_FEL
+/* The experimental MP4 route accepts one HEVC video track with in-band EL.
+ * The existing dual-track MP4 recovery is independent of this route. */
+static int mp4_fel_track(const AVFormatContext *fmt) {
+  if (!fmt->iformat || !strstr(fmt->iformat->name,"mov")) return -1;
+  int video=-1;
+  for (unsigned i=0; i<fmt->nb_streams; i++) {
+    const AVStream *s=fmt->streams[i];
+    if (s->codecpar->codec_type!=AVMEDIA_TYPE_VIDEO || (s->disposition&AV_DISPOSITION_ATTACHED_PIC))
+      continue;
+    if (video>=0) return -1;
+    video=(int)i;
+  }
+  if (video<0) return -1;
+  const AVCodecParameters *p=fmt->streams[video]->codecpar;
+  if (p->codec_id!=AV_CODEC_ID_HEVC || p->width!=FELSHVC_WIDTH || p->height!=FELSHVC_HEIGHT ||
+      p->codec_tag==MKTAG('e','n','c','v') ||
+      av_packet_side_data_get(p->coded_side_data,p->nb_coded_side_data,AV_PKT_DATA_ENCRYPTION_INIT_INFO))
+    return -1;
+  const AVPacketSideData *side=av_packet_side_data_get(p->coded_side_data,p->nb_coded_side_data,AV_PKT_DATA_DOVI_CONF);
+  if (!side || side->size<sizeof(AVDOVIDecoderConfigurationRecord)) return -1;
+  const AVDOVIDecoderConfigurationRecord *dv=(const AVDOVIDecoderConfigurationRecord *)side->data;
+  return dv->dv_profile==7 && dv->bl_present_flag && dv->el_present_flag && dv->rpu_present_flag ? video : -1;
+}
+
+/* The native player keeps running while this separate MOV demuxer reads its
+ * index and configuration. It can seek past mdat to a moov at the end. */
+#define MP4_FEL_PROBE_CHUNK (512*1024)
+#define MP4_FEL_PROBE_BUDGET (16*1024*1024)
+typedef struct {
+  const char *url, *headers;
+  volatile int *cancel;
+  uint64_t deadline;
+  int64_t position, total, cached_at;
+  long cached;
+  int remaining;
+  char *data;
+} Mp4FelProbe;
+
+static int mp4_fel_probe_stopped(void *opaque) {
+  const Mp4FelProbe *p=opaque;
+  return __atomic_load_n(p->cancel,__ATOMIC_RELAXED) || clock_ns(CLOCK_MONOTONIC)>=p->deadline;
+}
+
+static int mp4_fel_probe_read(void *opaque,uint8_t *dst,int size) {
+  Mp4FelProbe *p=opaque;
+  if (mp4_fel_probe_stopped(p)) return AVERROR_EXIT;
+  if (p->total>=0 && p->position>=p->total) return AVERROR_EOF;
+  if (!p->data || p->position<p->cached_at || p->position-p->cached_at>=p->cached) {
+    if (p->remaining<=0 || p->position>INT64_MAX-MP4_FEL_PROBE_CHUNK) return AVERROR(EIO);
+    int amount=p->remaining<MP4_FEL_PROBE_CHUNK?p->remaining:MP4_FEL_PROBE_CHUNK;
+    int64_t end=p->position+amount-1, total=-1;
+    if (p->total>=0 && end>=p->total) end=p->total-1;
+    int status=0;
+    volatile int urgent=2;
+    free(p->data);
+    p->data=rede_baixar_trecho64_vigiado(p->url,p->headers,p->position,end,&p->cached,&total,
+        &status,p->cancel,NULL,NULL,&urgent,1500,NULL);
+    if (!p->data || status!=206 || p->cached<=0 || p->cached>end-p->position+1 ||
+        (p->total>=0 && total!=p->total)) return AVERROR(EIO);
+    p->total=total;
+    p->remaining-=(int)p->cached;
+    p->cached_at=p->position;
+  }
+  const long offset=(long)(p->position-p->cached_at);
+  if (size>p->cached-offset) size=(int)(p->cached-offset);
+  memcpy(dst,p->data+offset,(size_t)size);
+  p->position+=size;
+  return size;
+}
+
+static int64_t mp4_fel_probe_seek(void *opaque,int64_t offset,int whence) {
+  Mp4FelProbe *p=opaque;
+  if (whence==AVSEEK_SIZE) return p->total>=0?p->total:AVERROR(ENOSYS);
+  whence&=~AVSEEK_FORCE;
+  int64_t base=0;
+  if (whence==SEEK_CUR) base=p->position;
+  else if (whence==SEEK_END && p->total>=0) base=p->total;
+  else if (whence!=SEEK_SET) return AVERROR(EINVAL);
+  if (offset>INT64_MAX-base || offset< -base) return AVERROR(EINVAL);
+  p->position=base+offset;
+  return p->position;
+}
+
+int dts_engine_probe_mp4_fel(const char *url,const char *headers,volatile int *cancel) {
+  if (!url || !url[0] || !cancel) return 0;
+  Mp4FelProbe probe={.url=url,.headers=headers,.cancel=cancel,.total=-1,
+    .deadline=clock_ns(CLOCK_MONOTONIC)+UINT64_C(8000000000),.remaining=MP4_FEL_PROBE_BUDGET};
+  const AVInputFormat *mov=av_find_input_format("mov");
+  if (!mov) return 0;
+  AVFormatContext *fmt=avformat_alloc_context();
+  uint8_t *buffer=av_malloc(32768);
+  if (!fmt || !buffer) { avformat_free_context(fmt); av_free(buffer); return 0; }
+  AVIOContext *io=avio_alloc_context(buffer,32768,0,&probe,mp4_fel_probe_read,NULL,mp4_fel_probe_seek);
+  if (!io) { avformat_free_context(fmt); av_free(buffer); return 0; }
+  fmt->pb=io;
+  fmt->flags|=AVFMT_FLAG_CUSTOM_IO;
+  fmt->interrupt_callback=(AVIOInterruptCB){mp4_fel_probe_stopped,&probe};
+  const int result=avformat_open_input(&fmt,NULL,mov,NULL)>=0 &&
+      !mp4_fel_probe_stopped(&probe) && mp4_fel_track(fmt)>=0;
+  avformat_close_input(&fmt);
+  av_freep(&io->buffer);
+  avio_context_free(&io);
+  free(probe.data);
+  return result;
+}
+#endif
