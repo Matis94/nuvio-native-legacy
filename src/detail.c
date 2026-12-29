@@ -75,7 +75,8 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
-#include "catalog_files.h"
+#include "catalog_file_card.h"
+#include "arquivo_wrap.h"
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"
@@ -1028,7 +1029,8 @@ static int detail_ep_borda(int dir) {
 // vazia ocupa altura (ver recalcularLayout) e recebe esqueleto.
 static int elencoCarregando(void) {
   const CatItem *ci = cat_item(idx);
-  return !ehSerie() && ci && ci->nElenco == 0 && desc_episodios_carregando(idx);
+  return !ehSerie() && ci && !torbox_card_arquivo_simples(ci) &&
+         ci->nElenco == 0 && desc_episodios_carregando(idx);
 }
 
 // Mesma ideia para as RECOMENDACOES do filme: a secao existe e esta vazia
@@ -1038,7 +1040,8 @@ static int elencoCarregando(void) {
 static void desenhaEsqueletoRelacionados(float y, float a);
 
 static int relacionadosCarregando(void) {
-  return !ehSerie() && extras_n_relacionados() == 0 && extras_carregando();
+  return !ehSerie() && !torbox_card_arquivo_simples(cat_item(idx)) &&
+         extras_n_relacionados() == 0 && extras_carregando();
 }
 
 // O PAR DA LINHA (filme, Glass UI): quem divide a linha com quem.
@@ -1075,6 +1078,10 @@ static float vaoAntes(int r) {
 
 static void recalcularLayout(void) {
   int r;
+  if (torbox_card_arquivo_simples(cat_item(idx))) {
+    docFim = NV_TELA_H;
+    return;
+  }
   for (r = 0; r < N_SECOES; r++) { dxSec[r] = 0; wSec[r] = NV_TELA_W - ANC(NV_DETP_X) * 2; }
   if (ehSerie()) {
     // As quatro primeiras vem de MEDIDA ABSOLUTA na referencia; nao sao um
@@ -1665,12 +1672,13 @@ static void abrirInterno(const HomeItem *it) {
   // quem zera o que o titulo anterior publicou (issue #60, ver extras.c).
   { const CatItem *ci = cat_item(idx);
     extrasSerie = ehSerie();
-    extras_pedir(ci ? ci->imdb : "", extrasSerie, ci ? ci->tmdb : 0);
+    int comFicha = ci && !torbox_card_arquivo_simples(ci);
+    extras_pedir(comFicha ? ci->imdb : "", extrasSerie, comFicha ? ci->tmdb : 0);
     // Pedir agora e o que deixa o trailer pronto quando a pagina assentar.
     // Apple nos dois alvos; IMDb na LG e, na Samsung, so pelo servico de
     // recomendacoes (a API exige Referer, que o navegador nao deixa por, e o
     // CORS dela so aceita imdb.com — #136).
-    if (trailer_suportado() && ci && ci->imdb[0]) {
+    if (trailer_suportado() && comFicha && ci->imdb[0]) {
       trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ehSerie());
       if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
     }
@@ -2361,6 +2369,7 @@ static int posTemp(int c)   { return c - 1; }
 
 static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
+  if (torbox_card_arquivo_simples(ci)) return 0;
   switch (r) {
     case SEC_TEMPORADAS:
       // Filme nao tem temporada: a fileira SOME em vez de mostrar abas que nao
@@ -4724,15 +4733,17 @@ static int mostrarNomeLogo(const CatItem *ci, const char *url, int loaded,
 static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
   const CatItem *ci = cat_item(idx);
+  const int arquivo = ci && torbox_file_kind(ci->tipo, ci->imdb);
+  const int arquivoSimples = torbox_card_arquivo_simples(ci);
 
   char ano[32], dur[64];
   int durMin = 0;   // minutos do filme, lidos do texto cru (antes da traducao)
-  partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+  partirMeta(arquivoSimples ? "" : fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   { char cru[64]; snprintf(cru, sizeof cru, "%s", dur);
     durMin = minutosDe(cru);
     desc_duracao_txt(cru, dur, sizeof dur); }   // "142 min" -> forma do idioma da UI
 
-  const char *sin = sinopseDe(idx);
+  const char *sin = arquivoSimples ? NULL : sinopseDe(idx);
 
   // --- ORDEM DA COLUNA, como a referencia do dono -----------------------------
   //
@@ -4793,7 +4804,7 @@ static void heroWeb(float a, float desloc) {
   int gateAberto = textogate_aberto(&gateHero);
   // (conta tambem com o portao fechado: a altura ja nasce reservada, senao ela
   // cresceria de 0 durante a propria revelacao)
-  int chegando = (!gateAberto || (Uint32)(agoraH - gateHero.pronto) < 6000u) &&
+  int chegando = !arquivoSimples && (!gateAberto || (Uint32)(agoraH - gateHero.pronto) < 6000u) &&
                  (desc_episodios_carregando(idx) || extras_carregando());
   int esqSin = !sin && chegando;
   { // troca de texto -> esvanece
@@ -4818,13 +4829,26 @@ static void heroWeb(float a, float desloc) {
     }
     hSinInit = 1;
     hSin = hSinVis; }
-  const char *arqLogo = logoDe(idx);
+  const char *arqLogo = arquivoSimples ? NULL : logoDe(idx);
   GLuint texLogo = arqLogo ? tex_obter_logo_larg_qualquer(arqLogo, larguraLogoHero()) : 0;
-  const char *nome = mostrarNomeLogo(ci, texLogo ? arqLogo : NULL,
-                                    texLogo != 0, desc_tmdb_idioma()) ? tituloDe(idx) : NULL;
+  const char *nome = arquivoSimples ? torbox_card_filename(ci)
+      : mostrarNomeLogo(ci, texLogo ? arqLogo : NULL, texLogo != 0, desc_tmdb_idioma()) ? tituloDe(idx) : NULL;
   int nomeAbaixo = nome && texLogo;
-  float hNome = nome ? txt_bloco(TXT_DET_META2, nome, 255, 255, 255,
-                                -1, 0, larguraLogoHero(), 34, 0, 0) : 0;
+  float largNome = arquivoSimples ? larguraTextoHero() : larguraLogoHero();
+  TxtEstilo estiloNome = arquivoSimples ? TXT_HEADLINE : arquivo && !nomeAbaixo ? TXT_TITULO2 : TXT_DET_META2;
+  float passoNome = arquivoSimples ? 44.0f : estiloNome == TXT_TITULO2 ? 58.0f : 34.0f;
+  int linhasNome = estiloNome == TXT_TITULO2 ? 3 : 0;
+  float hNome = 0.0f;
+  if (nome && arquivoSimples) {
+    hNome = arquivo_bloco(estiloNome, nome, 0, 0, 0, 0, 0, largNome, passoNome, 0);
+    if (hNome > NV_TELA_H * 0.45f) {
+      estiloNome = TXT_DET_META2;
+      passoNome = 28.0f;
+      hNome = arquivo_bloco(estiloNome, nome, 0, 0, 0, 0, 0, largNome, passoNome, 0);
+    }
+  } else if (nome) {
+    hNome = txt_bloco_corta(estiloNome, nome, 255, 255, 255, -1, 0, largNome, passoNome, 0, linhasNome);
+  }
   float hCaption = nomeAbaixo ? hNome + 16.0f : 0;
   // UMA LINHA DE META SO (dono, 12/10/2026): a de baixo (selo de
   // classificacao/status, pais, direcao) saiu e a duracao do filme subiu para
@@ -4935,10 +4959,14 @@ static void heroWeb(float a, float desloc) {
         gfx_rect(r, texLogo, m, 0, 0, 0, 0.0f, 1, 1, 1, aLogo);
         titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, aLogo > 0.05f);
       } }
-  } else if (nome && !nomeAbaixo) {
-    txt_bloco(TXT_DET_META2, nome, 255, 255, 255, NV_DETW2_X,
-              baseLogo - fminf(NV_DETW_LOGO_H, espacoLogo) - hNome,
-              larguraLogoHero(), 34, a, 0);
+  } else if (nome) {
+    float yNome = baseLogo - hNome;
+    if (arquivoSimples) {
+      arquivo_bloco(estiloNome, nome, 255, 255, 255, NV_DETW2_X, yNome, largNome, passoNome, a);
+    } else {
+      if (!arquivo) yNome -= fminf(NV_DETW_LOGO_H, espacoLogo);
+      txt_bloco_corta(estiloNome, nome, 255, 255, 255, NV_DETW2_X, yNome, largNome, passoNome, a, linhasNome);
+    }
   }
 
   // --- botoes ---------------------------------------------------------------
@@ -8058,6 +8086,11 @@ static int epFuros(GfxRect *holes) {
 }
 
 static void detalheFundo(float s) {
+  if (torbox_card_arquivo_simples(cat_item(idx))) {
+    gfx_sem_recorte();
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f, 0, 0, 0, s);
+    return;
+  }
   if (!detail_cobre_tela() && !carDesenhaFundo()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, s);   // #0d0d0d, o fundo do web

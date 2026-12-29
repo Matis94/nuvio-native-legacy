@@ -11,6 +11,11 @@ static inline const char *torbox_card_filename(const CatItem *item) {
   return item->arquivoTorBox.nome[0] ? item->arquivoTorBox.nome : item->titulo;
 }
 
+static inline int torbox_card_arquivo_simples(const CatItem *item) {
+  return item && torbox_file_kind(item->tipo, item->imdb) &&
+         item->arquivoTorBox.midia == TORBOX_MEDIA_FILE;
+}
+
 static inline int torbox_card_sem_arte(const CatItem *item) {
   return item && torbox_file_kind(item->tipo, item->imdb) &&
          !item->poster[0] && !item->backdrop[0];

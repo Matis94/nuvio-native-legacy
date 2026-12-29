@@ -104,11 +104,13 @@ int main(void) {
     assert(torbox_torrents_catalog("other", "addon.torrentio-torbox-torrents"));
     assert(!torbox_torrents_catalog("other", "torrentio-torbox-webdl"));
     const char *entry = "{\"id\":\"torbox:torrents-123\",\"type\":\"movie\",\"imdbId\":\"tt1856101\","
-                        "\"name\":\"Blade Runner 2049\",\"poster\":\"https://image.test/movie.jpg\"}";
+                        "\"name\":\"Blade Runner 2049\",\"poster\":\"https://image.test/movie.jpg\","
+                        "\"releaseInfo\":\"2017\",\"runtime\":\"164m\"}";
     assert(deMeta(entry, NULL, "other", &d));
     strcpy(d.origem, "#publisher");
     assert(tbItemCatalogo(entry, NULL, "torrentio-torbox-torrents", &d, 0));
     assert(d.arquivoTorBox.midia == TORBOX_MEDIA_MOVIE && strstr(d.genero, "Torrent"));
+    assert(!strcmp(d.meta, "2017  ·  164 min"));
     assert(!strcmp(d.tipo, "other") && !strcmp(d.imdb, "torbox:torrents-123") && !strcmp(d.origem, "#publisher"));
     entry = "{\"id\":\"torbox:webdl-124\",\"type\":\"other\",\"name\":\"colour-calibration.2160p.mkv\"}";
     assert(deMeta(entry, NULL, "other", &d));
@@ -117,9 +119,10 @@ int main(void) {
     assert(!tbItemCatalogo(entry, NULL, "torrentio-torbox-torrents", &d, 0));
     TbMeta match = {0};
     const char *meta = "{\"title\":\"Łowca androidów 2049\",\"original_title\":\"Blade Runner 2049\","
-                      "\"release_date\":\"2017-10-06\",\"poster_path\":\"/poster.jpg\"}";
+                      "\"release_date\":\"2017-10-06\",\"poster_path\":\"/poster.jpg\",\"runtime\":164}";
     assert(tbTmdbMeta(meta, NULL, &movie, TORBOX_MEDIA_MOVIE, &match));
     assert(!strcmp(match.poster, "https://image.tmdb.org/t/p/w342/poster.jpg"));
+    assert(!strcmp(match.ano, "2017") && !strcmp(match.duracao, "164 min"));
     movie.year = 1982;
     assert(!tbTmdbMeta(meta, NULL, &movie, TORBOX_MEDIA_MOVIE, &match)); }
   puts("ok  TorBox media matching, catalog filtering and original source identity");

@@ -29,16 +29,20 @@ typedef unsigned int GLuint;
 typedef struct { float x,y,w,h; } GfxRect;
 typedef struct { float w,h; } TxtLinha;
 typedef struct { char nome[48]; } Pessoa;
-typedef struct { char poster[64], backdrop[64], logo[64], titulo[64], genero[32], meta[32], sinopse[64],
-  imdb[16], tipo[16], provNome[16], classificacao[8], direcao[48]; int nota; int nElenco; Pessoa elenco[3]; } CatItem;
+typedef struct { char poster[64], backdrop[64], origem[64], logo[64], titulo[64], genero[32], meta[32], sinopse[64],
+  imdb[32], tipo[16], provNome[16], classificacao[8], direcao[48]; int nota; int nElenco; Pessoa elenco[3];
+  long tmdb; struct { char nome[128]; unsigned char midia; } arquivoTorBox; } CatItem;
 typedef enum { GFX_CARD, GFX_MARCA, GFX_TEXTO } GfxModo;
-typedef enum { TXT_HEADLINE, TXT_CAPTION, TXT_HERO_META, TXT_DET_META2, TXT_MINI, TXT_TITULO2, TXT_CALLOUT } TxtEstilo;
+typedef enum { TXT_HEADLINE, TXT_CAPTION, TXT_HERO_META, TXT_DET_META2, TXT_MINI, TXT_TITULO2, TXT_CALLOUT, TXT_CAPTION2 } TxtEstilo;
+#include "catalog_files.h"
 #define BADGE_H 28.0f
 #define BADGE_NEUTRO 0
 #define NV_TELA_W 1920.0f
 #define NV_TELA_H 1080.0f
 #define NV_ILHA_MARGEM_D 64.0f
+#define NV_CHROME_SAFE_TOP 64.0f
 float ajustes_raio_poster_px(void) { return 12.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 static const void *collection = (void *)1;
 static int foco;
 enum { VT_LAY_AUTO, VT_LAY_GRADE, VT_LAY_LINHA, VT_LAY_RANKING, VT_LAY_SAGA, VT_LAY_DECADAS, VT_LAY_MURAL, VT_LAY_VITRINE, VT_LAY_FLUXO };
@@ -47,27 +51,53 @@ float gfx_tex_aspect_atual;
 '''+defs+r'''
 static CatItem item; static int hasLogo, hasPoster;
 static int posterDraws, logoDraws; static float posterY, logoY;
+static int titleStyle, metaStyle, black, filename, fileCover;
+static float titleY, metaY, filenameY;
 static int viewItem(int i, CatItem *o) { (void)i; *o = item; return 1; }
 GLuint tex_obter_logo_larg(const char *u, float w) { (void)u; (void)w; return hasLogo ? 9 : 0; }
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return hasPoster ? 7 : 0; }
 float tex_aspecto(const char *u) { return u[0] ? 2.0f : 0.0f; }
 int tex_marca_escura(const char *u) { (void)u; return 0; }
-void gfx_cor(GfxRect r, float rd, float a, float b, float c, float d) { (void)r;(void)rd;(void)a;(void)b;(void)c;(void)d; }
+void gfx_cor(GfxRect r, float rd, float a, float b, float c, float d) {
+  (void)rd; if (r.w >= VT_PAN_W && a == 0 && b == 0 && c == 0 && d > 0) black++;
+}
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float a, float b, float c, float rd, float e, float f, float g, float h) {
   (void)m;(void)a;(void)b;(void)c;(void)rd;(void)e;(void)f;(void)g;(void)h;
   if (t == 7) { posterDraws++; posterY = r.y; }
   if (t == 9) { logoDraws++; logoY = r.y; }
 }
-TxtLinha txt_linha_corta(int f, const char *t, int r, int g, int b, int a, float w) { (void)f;(void)t;(void)r;(void)g;(void)b;(void)a;(void)w; return (TxtLinha){10,10}; }
+TxtLinha txt_linha_corta(int f, const char *t, int r, int g, int b, int a, float w) {
+  (void)r;(void)g;(void)b;(void)a;(void)w;
+  if (!strcmp(t, "2017 · 164 min")) { metaStyle = f; return (TxtLinha){123,10}; }
+  return (TxtLinha){10,10};
+}
 TxtLinha txt_linha(int f, const char *t, int r, int g, int b, int a) { (void)f;(void)t;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){10,10}; }
-void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l;(void)x;(void)y;(void)a; }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)x; if (l.w == 123 && a > 0) metaY = y; }
 float txt_bloco(int f, const char *t, int r, int g, int b, float x, float y, float w, float lh, float a, int n) { (void)f;(void)t;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)lh;(void)a;(void)n; return lh; }
 const char *badges_provedor(const char *n) { return n; }
 float badges_desenhar(const char *p, float x, float y, float w, float h, float a) { (void)p;(void)x;(void)y;(void)w;(void)h;(void)a; return 0; }
 int imdbnota_obter(const char *i, int n, int s) { (void)i;(void)n;(void)s; return 0; }
 void idioma_decimal_texto(char *n, int l) { (void)n;(void)l; }
 int ajustes_idioma(void) { return 0; }
-float txt_bloco_corta(int f, const char *t, int r, int g, int b, float x, float y, float w, float lh, float a, int n) { (void)f;(void)t;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)lh;(void)a;(void)n; return 10.0f; }
+float txt_bloco_corta(int f, const char *t, int r, int g, int b, float x, float y, float w, float lh, float a, int n) {
+  (void)r;(void)g;(void)b;(void)x;(void)w;(void)lh;(void)n;
+  if (a > 0 && !strcmp(t, item.titulo)) { titleStyle = f; titleY = y; }
+  return 10.0f;
+}
+const char *posterprov_card_addon(const char *o, const char *id, long tmdb, const char *type, const char *art) {
+  (void)o;(void)id;(void)tmdb;(void)type; return art;
+}
+const char *torbox_card_filename(const CatItem *item) { return item->arquivoTorBox.nome; }
+int torbox_card_arquivo_simples(const CatItem *item) { return !item->arquivoTorBox.midia; }
+void torbox_card_cover(GfxRect r, float raio, const CatItem *item, float a) {
+  (void)r;(void)raio;(void)item;(void)a; fileCover++;
+}
+float arquivo_bloco(int f, const char *name, int r, int g, int b, float x, float y, float w, float lh, float a) {
+  (void)f;(void)r;(void)g;(void)b;(void)x;(void)w;
+  assert(!strcmp(name, "A.long.original.filename.2160p.MKV"));
+  if (a > 0) { filename++; filenameY = y; }
+  return lh;
+}
 TxtEstilo sinopse_estilo(TxtEstilo f) { return f; }
 float sinopse_entrelinha(TxtEstilo f, float lh) { (void)f; return lh; }
 float badge_imdb(float x, float y, int n, int k, float a) { (void)x;(void)y;(void)n;(void)k;(void)a; return 0; }
@@ -98,13 +128,28 @@ int main(void) {
     run(0, 1);   // sem logo: cartaz + titulo em texto
     assert(posterDraws == 1 && logoDraws == 0);
   }
+  lay = VT_LAY_GRADE;
+  run(0, 1);
+  int ordinaryTitle = titleStyle;
+  strcpy(item.imdb, "torbox:webdl-123"); strcpy(item.tipo, "other");
+  strcpy(item.meta, "2017 · 164 min");
+  strcpy(item.arquivoTorBox.nome, "A.long.original.filename.2160p.MKV");
+  item.arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
+  painel(1.0f);
+  assert(titleStyle == ordinaryTitle && titleStyle == TXT_TITULO2 && metaStyle == TXT_DET_META2);
+  assert(titleY < metaY && metaY < filenameY && filename == 1 && black == 0);
+  lay = VT_LAY_LINHA;
+  item.arquivoTorBox.midia = TORBOX_MEDIA_FILE;
+  titleY = metaY = filenameY = 0;
+  painel(1.0f);
+  assert(titleY == 0 && metaY == 0 && filenameY > 0 && fileCover == 1 && black == 1);
   return 0;
 }
 '''
 with tempfile.TemporaryDirectory() as d:
     src = Path(d)/'painel.c'; binf = Path(d)/'painel'
     src.write_text(code)
-    subprocess.run(['cc', str(src), '-o', str(binf), '-lm'], check=True)
+    subprocess.run(['cc', str(src), '-Isrc', '-o', str(binf), '-lm'], check=True)
     subprocess.run([str(binf)], check=True)
 
 # TETO DO SCROLL DO FOCO: a linha em foco nunca sobe alem do recorte do

@@ -2474,6 +2474,29 @@ static float painelCredito(const char *rot, const char *val, float y, float a) {
   y += r.h + 4.0f;
   return y + txt_bloco_corta(TXT_DET_META2, val, 226, 230, 238, VT_PAN_X, y, VT_PAN_W, 30.0f, a, 2) + 14.0f;
 }
+static float painelTituloTexto(const char *titulo, float y, int cartaz, float a) {
+  TxtEstilo estilo = cartaz ? TXT_HEADLINE : TXT_TITULO2;
+  float passo = cartaz ? 38.0f : 58.0f;
+  int linhas = 2;
+  if (txt_bloco(estilo, titulo, 0, 0, 0, 0, 0, VT_PAN_W, passo, 0, 0) > 2.0f * passo + 1.0f) {
+    estilo = cartaz ? TXT_CALLOUT : TXT_HEADLINE;
+    passo = cartaz ? 34.0f : 44.0f;
+    linhas = 3;
+  }
+  return txt_bloco_corta(estilo, titulo, 245, 245, 245, VT_PAN_X, y, VT_PAN_W, passo, a, linhas) + 18.0f;
+}
+
+static float painelMetaLinha(const CatItem *item, float y, float a) {
+  float x = VT_PAN_X;
+  if (item->meta[0]) {
+    TxtLinha t = txt_linha_corta(TXT_DET_META2, item->meta, 240, 241, 244, 255, VT_PAN_W - 90.0f);
+    txt_desenhar_alpha(t, x, y + (BADGE_H - t.h) * 0.5f, a);
+    x += t.w + 14.0f;
+  }
+  if (item->classificacao[0]) badge_desenhar(x, y, item->classificacao, BADGE_NEUTRO, a);
+  return item->meta[0] || item->classificacao[0] ? BADGE_H + 12.0f : 0.0f;
+}
+
 static void painel(float a) {
   CatItem it;
   // A base fica a mesma distancia da borda que a direita (a da ilha).
@@ -2484,25 +2507,38 @@ static void painel(float a) {
 
   if (torbox_file_kind(it.tipo, it.imdb)) {
     const char *nome = torbox_card_filename(&it);
-    const int midia = it.arquivoTorBox.midia != TORBOX_MEDIA_FILE;
+    const int midia = !torbox_card_arquivo_simples(&it);
     TxtEstilo estilo = TXT_CAPTION2;
     float passo = 26.0f;
     float texto = arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, VT_PAN_W, passo, 0);
-    if (texto + 115.0f > base - y) { estilo = TXT_MINI; passo = 19.0f; }
-    if (cartaz && texto + 115.0f + VT_PAN_ART_H < base - y) {
+    float genero = it.genero[0] ? 52.0f : 0.0f;
+    float meta = midia && (it.meta[0] || it.classificacao[0]) ? BADGE_H + 12.0f : 0.0f;
+    if (!midia) {
+      GfxRect fundo = {VT_PAN_X - 12.0f, y - 12.0f, VT_PAN_W + 24.0f, base - y + 24.0f};
+      gfx_cor(fundo, 0.0f, 0, 0, 0, a);
+    }
+    if (cartaz) {
+      float titulo = midia ? painelTituloTexto(it.titulo, 0, 1, 0) : 0.0f;
+      cartaz = VT_PAN_ART_H + 20.0f + titulo + meta + genero + texto <= base - y;
+    }
+    if (cartaz) {
       GfxRect r = {VT_PAN_X, y, VT_PAN_ART_W, VT_PAN_ART_H};
       float raio = ajustes_raio_poster_px() / r.h;
-      GLuint t = it.poster[0] ? tex_obter_larg(it.poster, r.w) : 0;
+      GLuint t = midia && it.poster[0] ? tex_obter_larg(it.poster, r.w) : 0;
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(it.poster);
         gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
         gfx_tex_aspect_atual = 0;
       } else torbox_card_cover(r, raio, &it, a);
       y += r.h + 20.0f;
+    } else y += 8.0f;
+    if (midia) {
+      y += painelTituloTexto(it.titulo, y, cartaz, a);
+      y += painelMetaLinha(&it, y, a);
     }
-    if (midia) y += txt_bloco_corta(TXT_CALLOUT, it.titulo, 245, 246, 250,
-                                    VT_PAN_X, y, VT_PAN_W, 34.0f, a, 2) + 10.0f;
-    y += txt_bloco(TXT_MINI, it.genero, 196, 205, 219, VT_PAN_X, y, VT_PAN_W, 22.0f, a, 2) + 8.0f;
+    if (it.genero[0])
+      y += txt_bloco_corta(TXT_MINI, it.genero, 196, 205, 219, VT_PAN_X, y, VT_PAN_W, 22.0f, a, 2) + 8.0f;
+    if (texto > base - y) { estilo = TXT_MINI; passo = 19.0f; }
     y += arquivo_bloco(estilo, nome, 234, 237, 244, VT_PAN_X, y, VT_PAN_W, passo, a);
     int linhas = (int)((base - y - 14.0f) / 28.0f);
     if (midia && linhas > 0) txt_bloco_corta(TXT_CAPTION2, it.sinopse, 206, 214, 225,
@@ -2543,26 +2579,10 @@ static void painel(float a) {
         gfx_tex_aspect_atual = 0.0f;
         gfx_rect(rl, tl, m, 0, 0, 0, 0.0f, 1, 1, 1, a); }
       y += hL + 16.0f;
-    } else {
-      // Titulo longo nao corta na 2a linha ("The Beat of the..."): desce um
-      // degrau da escala e ganha a 3a.
-      TxtEstilo es = cartaz ? TXT_HEADLINE : TXT_TITULO2;
-      float ld = cartaz ? 38.0f : 58.0f;
-      int nl = 2;
-      if (txt_bloco(es, it.titulo, 0, 0, 0, 0, 0, VT_PAN_W, ld, 0.0f, 0) > 2.0f * ld + 1.0f) {
-        es = cartaz ? TXT_CALLOUT : TXT_HEADLINE; ld = cartaz ? 34.0f : 44.0f; nl = 3; }
-      y += txt_bloco_corta(es, it.titulo, 245, 245, 245, VT_PAN_X, y, VT_PAN_W, ld, a, nl) + 18.0f;
-    } }
+    } else y += painelTituloTexto(it.titulo, y, cartaz, a); }
 
   // Ano · duracao (ou temporadas) e o selo da classificacao na mesma linha.
-  { float x = VT_PAN_X;
-    if (it.meta[0]) {
-      TxtLinha t = txt_linha_corta(TXT_DET_META2, it.meta, 240, 241, 244, 255, VT_PAN_W - 90.0f);
-      txt_desenhar_alpha(t, x, y + (BADGE_H - t.h) * 0.5f, a);
-      x += t.w + 14.0f;
-    }
-    if (it.classificacao[0]) badge_desenhar(x, y, it.classificacao, BADGE_NEUTRO, a);
-    if (it.meta[0] || it.classificacao[0]) y += BADGE_H + 12.0f; }
+  y += painelMetaLinha(&it, y, a);
   if (it.genero[0])
     y += txt_bloco_corta(TXT_CAPTION, it.genero, 196, 205, 219, VT_PAN_X, y, VT_PAN_W, 28.0f, a * 0.9f, 2) + 14.0f;
 

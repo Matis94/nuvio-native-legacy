@@ -1331,6 +1331,18 @@ static const char *rotuloTipoSing(const char *tipo) {
   return strcmp(tipo, "series") ? "Filme" : "Programa de TV";
 }
 
+static void tbDuracaoDaRaiz(const char *ini, const char *fim, char *dur, size_t cap) {
+  if (js_texto_raiz_em(ini, fim, "runtime", dur, cap)) {
+    metaprov_duracao(dur, cap);
+    return;
+  }
+  const char *valor = js_valor_raiz_em(ini, fim, "runtime");
+  if (valor && *valor >= '0' && *valor <= '9') {
+    long minutos = strtol(valor, NULL, 10);
+    if (minutos > 0 && minutos < 10000) snprintf(dur, cap, "%ld min", minutos);
+  }
+}
+
 static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d) {
   char v[900];
   memset(d, 0, sizeof *d);
@@ -1470,8 +1482,11 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   v[0] = 0;
   js_texto(ini, fim, "releaseInfo", v, sizeof v);
   { char dur[24] = "";
-    js_texto(ini, fim, "runtime", dur, sizeof dur);
-    metaprov_duracao(dur, sizeof dur);   // "148m" do catalogo do Nuvio -> "148 min"
+    if (arquivoTorBox) tbDuracaoDaRaiz(ini, fim, dur, sizeof dur);
+    else {
+      js_texto(ini, fim, "runtime", dur, sizeof dur);
+      metaprov_duracao(dur, sizeof dur);   // "148m" do catalogo do Nuvio -> "148 min"
+    }
     // "2024–" vira "2024": o travessao de serie em andamento polui a linha. O
     // catalogo do Nuvio usa hifen ASCII ("2011-2019"): mesmo corte, so depois
     // de um ano de 4 digitos (data ISO inteira nao chega aqui).
@@ -1499,7 +1514,7 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
 // Small, account-independent cache of public TMDB matches. The personal item
 // ID, original filename, and its publishing add-on stay on the original card.
 typedef struct {
-  char nome[160], poster[192], fundo[192], sinopse[900], ano[8];
+  char nome[160], poster[192], fundo[192], sinopse[900], ano[8], duracao[24];
   unsigned char midia;
 } TbMeta;
 
@@ -1540,6 +1555,7 @@ static int tbTmdbMeta(const char *result, const char *fim, const TorBoxRelease *
   }
   snprintf(meta->nome, sizeof meta->nome, "%s", nome);
   snprintf(meta->ano, sizeof meta->ano, "%.4s", data);
+  tbDuracaoDaRaiz(result, fim, meta->duracao, sizeof meta->duracao);
   char path[144];
   if (js_texto_raiz_em(result, fim, "poster_path", path, sizeof path) && path[0] == '/')
     snprintf(meta->poster, sizeof meta->poster, "https://image.tmdb.org/t/p/w342%s", path);
@@ -1579,6 +1595,7 @@ static int tbNuvioMeta(const TorBoxRelease *release, const char *imdb, const cha
     if (meta->midia) { *meta = (TbMeta){0}; break; }
     snprintf(meta->nome, sizeof meta->nome, "%s", name);
     snprintf(meta->ano, sizeof meta->ano, "%.4s", year);
+    tbDuracaoDaRaiz(p, fim, meta->duracao, sizeof meta->duracao);
     urlArteInteira(p, fim, "poster", 0, meta->poster, sizeof meta->poster, name);
     urlArteInteira(p, fim, "background", 0, meta->fundo, sizeof meta->fundo, name);
     js_texto_raiz_em(p, fim, "description", meta->sinopse, sizeof meta->sinopse);
@@ -1666,7 +1683,13 @@ static int tbItemCatalogo(const char *p, const char *fim, const char *catalogo,
     if (meta.midia) {
       item->arquivoTorBox.midia = meta.midia;
       snprintf(item->titulo, sizeof item->titulo, "%s", meta.nome);
-      snprintf(item->meta, sizeof item->meta, "%s", meta.ano);
+      if (meta.ano[0] || meta.duracao[0]) {
+        char dur[24] = "";
+        tbDuracaoDaRaiz(p, fim, dur, sizeof dur);
+        const char *runtime = meta.duracao[0] ? meta.duracao : dur;
+        snprintf(item->meta, sizeof item->meta, "%s%s%.20s", meta.ano,
+                 meta.ano[0] && runtime[0] ? "  ·  " : "", runtime);
+      }
       snprintf(item->sinopse, sizeof item->sinopse, "%s", meta.sinopse);
       if (meta.poster[0]) snprintf(item->poster, sizeof item->poster, "%s", meta.poster);
       if (meta.fundo[0]) snprintf(item->backdrop, sizeof item->backdrop, "%s", meta.fundo);
