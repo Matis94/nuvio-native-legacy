@@ -44,31 +44,31 @@ int main(int argc, char **argv) {
     return 0;
   }
   assert(dados_gravar(DTS_MARCA_ARQ, "2\ndev\n"));
-  assert(!dvLiberadoNestaTv());
-  assert(!dvLiberadoNestaTv());
+  assert(!dvLiberadoNestaTv(NULL));
+  assert(!dvLiberadoNestaTv(NULL));
   assert(notices == 1);
 
   assert(dados_gravar(DTS_MARCA_ARQ, "2\nold-build\n"));
-  assert(dvLiberadoNestaTv());
+  assert(dvLiberadoNestaTv(NULL));
   assert(dtsAbertasSemFechar() == 0);
   // Reading the migrated record again must not discard this build's deaths.
   dtsMarcarAbertas(2);
-  assert(!dvLiberadoNestaTv());
+  assert(!dvLiberadoNestaTv(NULL));
   dvguard_toggle(0);
   assert(dtsAbertasSemFechar() == 2);
   dvguard_toggle(1);
-  assert(dvLiberadoNestaTv());
+  assert(dvLiberadoNestaTv(NULL));
   assert(dtsAbertasSemFechar() == 0);
   assert(notices == 1);
 
   assert(dados_gravar(DTS_MARCA_ARQ, "2\n"));
-  assert(dvLiberadoNestaTv());
+  assert(dvLiberadoNestaTv(NULL));
   dtsMarcarAbertas(1);
-  assert(dvLiberadoNestaTv());
+  assert(dvLiberadoNestaTv(NULL));
   dtsMarcarAbertas(2);
-  assert(!dvLiberadoNestaTv());
+  assert(!dvLiberadoNestaTv(NULL));
   dtsMarcarAbertas(0);
-  assert(dvLiberadoNestaTv());
+  assert(dvLiberadoNestaTv(NULL));
   puts("dvguard: same build blocks; new/legacy build and Settings retry unlock; notice once");
   return 0;
 }

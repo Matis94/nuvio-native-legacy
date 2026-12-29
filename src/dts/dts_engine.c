@@ -88,6 +88,7 @@ int dts_engine_video_bytes(DtsEngine *e, int64_t start_ns, int64_t end_ns, DtsVi
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 void dts_engine_mp4_test(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return 0; }
+int dts_engine_converts_p7(const DtsEngine *e) { (void)e; return 0; }
 void dts_engine_metrics(DtsEngine *e,DtsEngineMetrics *out) { (void)e; if(out) memset(out,0,sizeof(*out)); }
 void dts_engine_ring(DtsEngine *e,long long *a,long long *p) { (void)e; if(a)*a=0; if(p)*p=0; }
 int dts_engine_open(DtsEngine *e,const char *u,const char *h,int a,int c,double s) {
@@ -2349,6 +2350,7 @@ int dts_engine_hdr10_base(DtsEngine *e) {
   (void)e; return 0;
 #endif
 }
+int dts_engine_converts_p7(const DtsEngine *e) { return e && e->dv7; }
 int dts_engine_available(void) {
   return avcodec_find_decoder(AV_CODEC_ID_DTS) && avcodec_find_encoder(AV_CODEC_ID_AAC) && av_bsf_get_by_name("h264_mp4toannexb")
       && av_bsf_get_by_name("hevc_mp4toannexb");

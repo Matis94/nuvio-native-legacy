@@ -164,6 +164,9 @@ static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
 static int dvFelSelecionado(void) {
   return ajustes_dv_fel() && dvSondado && dvMkvPerfil == 7 && dvMkvEl && dvMkvBl && dvMkvRpu;
 }
+static int dvP7ConversaoPedida(void) {
+  return nv_dv7_available() && ajustes_dv7() && !ajustes_dv_fel();
+}
 /* DTS tracks in this file's header (lerMkv), and when the DV screen began
  * waiting for their conversion (dvTelaEsperaDts). */
 static volatile int mkvDtsFaixas;
@@ -200,7 +203,7 @@ static void idiomaRotulo(char *out, size_t n, const char *idioma, const char *su
 static int dvAudioMkvOrd = -1;
 // Resolved original selection, distinct from an automatic codec replacement.
 static int dvAudioMkvAtual = -1;
-static int dvHabilitado, dtsModoDv, dvRecuoAviso;
+static int dvHabilitado, dvCompatApenasP7, dtsModoDv, dvRecuoAviso;
 // O player ainda nao pediu o ponto salvo ao player da TV (video_dv_segurar):
 // a troca para o caminho espera, para nascer na posicao certa.
 static int dvSegurar;
@@ -254,7 +257,7 @@ int video_fonte_tocou(void) { return fonteTocou || video_tpk_fonte_tocou(); }
 #else
 int video_fonte_tocou(void) { return fonteTocou; }
 #endif
-static int dvLiberadoNestaTv(void);
+static int dvLiberadoNestaTv(int *p7Compat);
 static int dvPronto(void);
 const char *video_dts_saida(void) { return dtsSaida; }
 #ifdef NV_DV_TRUEHD_TEST
@@ -1960,7 +1963,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
     }
 #ifdef NV_MP4_BD_TEST
-    else if(nv_mp4_bd_retry(mp4TestEnabled,js_num(p,NULL,"errorCode",-1),
+    else if(nv_mp4_bd_retry(mp4TestEnabled || (dvCompatApenasP7 && dvP7ConversaoPedida()),
+              js_num(p,NULL,"errorCode",-1),
               fonteMp4 || nv_url_e_mp4(urlAtual),fonteTocou,modoLoad,
               dtsSessao!=NULL,dtsTentou,recuperando)) {
       if(!mp4TestPending)marco("MP4 test: native demux error 204; checking DV compatibility");
@@ -3710,7 +3714,7 @@ static int tocarFonte(const char *url, int modoTrailer) {
   mkvNaoMkv = 0;
   dvNao = 0; dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
   nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = 0.0;
-  dvHabilitado = dvLiberadoNestaTv();
+  dvHabilitado = dvLiberadoNestaTv(&dvCompatApenasP7);
 #if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
   mp4FelDropProbe();
   mp4FelProbeEnabled=dvHabilitado && ajustes_dv_fel();
@@ -3825,7 +3829,7 @@ static void extReabrir(void) {
     if (!quer) {
       extSoAudio = dtsTentou = dtsModoDv = 0;
       dvAudioMkvOrd = dvAudioMkvAtual = -1;
-      dvHabilitado = dvLiberadoNestaTv();
+      dvHabilitado = dvLiberadoNestaTv(&dvCompatApenasP7);
       extReabrirOriginal();
       return;
     }
@@ -4851,13 +4855,20 @@ static int dtsLiberadoNestaTv(void) {
 // the path open turn it off on this TV, the same counter as DTS conversion.
 // webOS 3 fica fora; desconhecida chega aqui ja como o chute do webosMaior().
 static int dvVersaoLiberada(int maior) { return maior >= 4; }
-static int dvLiberadoNestaTv(void) {
+static int dvLiberadoNestaTv(int *p7Compat) {
   static int avisado;
-  int forcado = 0;
+  int forcado = 0, p7Only = 0;
+  if (p7Compat) *p7Compat = 0;
 #ifdef NV_DTS_DEBUG
   forcado = access("/tmp/nuvio-dv-forcar", F_OK) == 0;
 #endif
-  if (!dts_playback_enabled() || (!ajustes_dv_mkv() && !ajustes_dv7() && !ajustes_dv_fel() && !forcado)) return 0;
+  if (!ajustes_dv_mkv() && !ajustes_dv7() && !ajustes_dv_fel() && !forcado) return 0;
+  if (!dts_playback_enabled()) {
+    // Let this source reach the profile probe. Only confirmed P7 may use
+    // the compatibility adapter, so general DTS and FEL stay unavailable.
+    if (!p7Compat || nv_webos_major() != 5 || !dvP7ConversaoPedida()) return 0;
+    p7Only = 1;
+  }
   if (!dvVersaoLiberada(webosMaior())) {
     printf("[dv] Dolby Vision in MKV unavailable on webOS %d\n", webosMaior()); fflush(stdout);
     return 0;
@@ -4871,6 +4882,7 @@ static int dvLiberadoNestaTv(void) {
     }
     return 0;
   }
+  if (p7Compat) *p7Compat = p7Only;
   return 1;
 }
 // O HDR10 fica (recusa com a tela de pe): volta ao ponto de partida antes de a
@@ -4912,6 +4924,10 @@ static int dvPronto(void) {
     dvNao = dvMkvPerfil ? (dvRpuIncerto ? VIDEO_DV_NAO_RPU : VIDEO_DV_NAO_PERFIL) : mkvNaoMkv ? VIDEO_DV_NAO_CONTENTOR
           : mkvRetry.desistiu ? VIDEO_DV_NAO_SONDA : VIDEO_DV_NAO_SEM_DV;
     dvHabilitado = 0; dvVoltarEntrada(); return 0;
+  }
+  if (dvCompatApenasP7 && (dvMkvPerfil != 7 || !dvP7ConversaoPedida() ||
+                         !dts_playback_webos5_p7_available())) {
+    dvNao = VIDEO_DV_NAO_NATIVE; dvHabilitado = 0; dvVoltarEntrada(); return 0;
   }
   if (dvMemOrd >= 0 && dvMemOrd < nAudio && dvMemOrd != audioAtual && !strcmp(urlAtual, dvMemUrl) &&
       (!dvMemIdioma[0] || !faixaAudio[dvMemOrd].idioma[0] || ling_casa(faixaAudio[dvMemOrd].idioma, dvMemIdioma))) {
@@ -6510,7 +6526,7 @@ void video_dv_fase(VideoDvFase *f) {
 #endif
 }
 int video_dv_candidato(const char *url) {
-  return dvPedido && !fonteMp4 && url && !nv_url_e_mp4(url) && dvLiberadoNestaTv();
+  return dvPedido && !fonteMp4 && url && !nv_url_e_mp4(url) && dvLiberadoNestaTv(NULL);
 }
 // O HDR10 do player da TV, coberto pela tela, fica MUDO. setVolume e o mesmo
 // do trailer mudo (uMS, por mediaId); a reproducao normal nunca mexe no volume,

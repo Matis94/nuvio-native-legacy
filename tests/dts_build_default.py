@@ -8,7 +8,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ('lib/dts-starfish-webos3.so', 'lib/dts-starfish-webos4.so',
-           'licenses/dts/COPYING.LGPLv2.1', 'licenses/dts/SOURCE.txt')
+           'lib/dts-starfish-webos5-compat.so', 'licenses/dts/COPYING.LGPLv2.1',
+           'licenses/dts/SOURCE.txt')
 
 
 def executable(path, text):
@@ -54,7 +55,7 @@ work=pathlib.Path(args[args.index('-v')+1].split(':/work')[0])
 env=pathlib.Path(args[args.index('--env-file')+1]).read_text()
 (work/'nuvio-proto.arm').write_text(env+'\\nfixture ARM binary\\n')
 if enabled:
-    for relative in ('lib/dts-starfish-webos3.so','lib/dts-starfish-webos4.so',
+    for relative in ('lib/dts-starfish-webos3.so','lib/dts-starfish-webos4.so','lib/dts-starfish-webos5-compat.so',
                      'licenses/dts/COPYING.LGPLv2.1','licenses/dts/SOURCE.txt'):
         target=work/'deploy/app'/relative
         target.parent.mkdir(parents=True,exist_ok=True)
@@ -81,7 +82,8 @@ else:
         executable(commands / 'sleep', '#!/bin/sh\nexit 0\n')
         executable(commands / 'nc', '#!/bin/sh\ncat >/dev/null\nprintf \'{"returnValue":true}\\n\'\n')
         env = os.environ.copy()
-        for name in ('NUVIO_DTS_FFMPEG', 'NUVIO_SDK_IMAGE', 'NUVIO_DTS_ROOT', 'NUVIO_PROPERTIES'):
+        for name in ('NUVIO_DTS_FFMPEG', 'NUVIO_SDK_IMAGE', 'NUVIO_DTS_ROOT',
+                     'NUVIO_PROPERTIES', 'NUVIO_REQUIRE_ALL'):
             env.pop(name, None)
         env.update(NUVIO_CONTAINER_RUNTIME=str(runtime), NUVIO_TV_IP='fixture.invalid',
                    NUVIO_TV_PASS='fixture', FIXTURE_MODE=mode, FIXTURE_REMOTE=str(remote),

@@ -112,6 +112,8 @@ void dts_engine_plain_mp4(DtsEngine *e,int on) { (void)e;assert(!on); }
 /* The HDR10 base layer itself is covered by mp4_bd_engine/mp4_p8_engine;
  * here only the session's route (mp4-hdr10-base). */
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return hdr10_fixture; }
+static int p7_conversion_fixture, p7_compat_creates;
+int dts_engine_converts_p7(const DtsEngine *e) { return e && p7_conversion_fixture; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { e->dv_audio=mode; }
 static void fixedInfo(DtsEngine *e) {
  if(e->dv_audio) {
@@ -346,6 +348,11 @@ DtsPipeline *dts_pipeline_create(const char *a,const char *w,int m,void (*cb)(vo
  (void)a;(void)w;(void)m;DtsPipeline *p=calloc(1,sizeof *p);p->event=cb;p->user=u;
  pthread_mutex_lock(&fixture);creates++;p->generation=creates;p->flushed=creates>1;native_event=cb;native_user=u;pthread_mutex_unlock(&fixture);return p;
 }
+DtsPipeline *dts_pipeline_create_webos5_p7(const char *a, const char *w,
+                                          void (*cb)(void *, const char *), void *u) {
+ pthread_mutex_lock(&fixture);p7_compat_creates++;pthread_mutex_unlock(&fixture);
+ return dts_pipeline_create(a,w,5,cb,u);
+}
 int dts_pipeline_load(DtsPipeline *p,const DtsMediaInfo *m,double t) {
  (void)m; if(p->loaded) return 0;p->loaded=1;p->target=t;
  pthread_mutex_lock(&fixture);loads++;last_load_target=t;pthread_mutex_unlock(&fixture);return 1;
@@ -493,6 +500,25 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+ if(!strcmp(argv[1],"webos5-p7-adapter")) {
+  const struct { int major, converted, expect_compat; } cases[] = {
+   {5, 1, 1}, {5, 0, 0}, {25, 1, 0},
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+   int previous = count(&p7_compat_creates);
+   p7_conversion_fixture = cases[i].converted;
+   dts_playback_next_dv(1);
+   dts_playback_next_p7(1);
+   p = dts_playback_start("fixture://movie", NULL, 4, 0, 0, "window", cases[i].major, NULL, 0, 0);
+   assert(p);
+   s = wait_status(p,0,0);
+   assert(!s.failed && s.info.dovi_profile == 8);
+   dts_playback_close(p);
+   assert(count(&p7_compat_creates) == previous + cases[i].expect_compat);
+  }
+  puts("Only converted P7 on webOS 5 can request the compatibility adapter");
+  return 0;
+ }
  if(!strcmp(argv[1],"hidden-dts-first") || !strcmp(argv[1],"hidden-dts-second") ||
     !strcmp(argv[1],"hidden-dts-dv")) {
   hidden_dts_fixture=1;int second=!strcmp(argv[1],"hidden-dts-second");

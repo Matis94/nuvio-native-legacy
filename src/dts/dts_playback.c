@@ -157,6 +157,13 @@ int dts_playback_enabled(void) {
   return 0;
 #endif
 }
+int dts_playback_webos5_p7_available(void) {
+#if defined(NV_WEBOS) && defined(NV_DTS_FFMPEG) && defined(NV_DV7_CONVERSION)
+  return dts_engine_available() && dts_pipeline_webos5_p7_available();
+#else
+  return 0;
+#endif
+}
 
 static void nativeEvent(void *user, const char *json) {
   DtsPlayback *p = user;
@@ -524,8 +531,10 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_epoch++;p->picture_samples=0;p->picture_last_pts=INT64_MIN;p->picture_last_size=0;
 #endif
-  p->pipeline = dts_pipeline_create(NV_APP_ID, p->window,
-                                    p->major, nativeEvent, p);
+  if (p->major == 5 && dts_engine_converts_p7(p->engine))
+    p->pipeline = dts_pipeline_create_webos5_p7(NV_APP_ID, p->window, nativeEvent, p);
+  else
+    p->pipeline = dts_pipeline_create(NV_APP_ID, p->window, p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
 #ifdef NV_DV_FEL
   if (info && info->dovi_shvc && p->fel_diagnostics) dts_pipeline_enable_fel_diagnostics(p->pipeline);

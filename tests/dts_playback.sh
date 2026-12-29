@@ -18,6 +18,10 @@ if [[ $(uname -s) == Darwin ]]; then
 else
  cc "${flags[@]}" -std=c11 -D_GNU_SOURCE -DNV_DTS_WEBOS_RECOVERY -Wall -Wextra -Werror -Isrc tests/dts_playback.c src/dts/dts_playback.c src/js.c src/linguas.c src/audioinfo.c -pthread -lm -Wl,--wrap=clock_gettime -o "$tmp/test"
 fi
+if [[ ${1:-} == webos5-p7-adapter ]]; then
+ "$tmp/test" "$1"
+ exit
+fi
 if [[ ${NV_TEST_EARC:-0} == 1 ]];then
  "$tmp/test" fel-truehd-earc
  "$tmp/test" fel-silent

@@ -8,6 +8,10 @@ typedef struct DtsPipeline DtsPipeline;
 DtsPipeline *dts_pipeline_create(const char *, const char *, int,
                                 void (*)(void *, const char *), void *);
 int dts_pipeline_available(int);
+/* Only for the single-layer P7 -> P8.1 conversion on webOS 5. */
+int dts_pipeline_webos5_p7_available(void);
+DtsPipeline *dts_pipeline_create_webos5_p7(const char *, const char *,
+                                         void (*)(void *, const char *), void *);
 /* A resposta acima fica guardada pelo processo. Esquecer serve a quem troca o
  * NUVIO_DTS_ADAPTER_DIR no meio (testes); o app nao precisa. */
 void dts_pipeline_available_esquecer(void);

@@ -93,6 +93,7 @@ void dts_engine_mp4_test(DtsEngine *, int enabled);
 /* 1 when a Dolby Vision MP4 opened with the P7 conversion off plays as HDR10
  * (base layer only): the playback leaves its Dolby Vision route. */
 int  dts_engine_hdr10_base(DtsEngine *);
+int  dts_engine_converts_p7(const DtsEngine *);
 /* Open and seek return 0 on success, negative on error. */
 int dts_engine_open(DtsEngine *, const char *url, const char *headers,
                     int audio_stream, int core_only, double start_seconds);
