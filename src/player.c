@@ -65,7 +65,7 @@
 #include "layout.h"
 #include "telefoneui.h"
 #include "catalogo.h"
-#include "catalog_files.h"
+#include "catalog_file_card.h"
 #include "episodeview.h"
 #include "artehero.h"
 #include "detail.h"
@@ -5093,7 +5093,10 @@ void player_evento(const SDL_Event *e) {
   if (player_carregando() && !ehCanal() && !stream_folha_aberta()) {
     // Na CINEMA, Para cima/Para baixo primeiro mostra a detalhada (#205).
     if (abrecine_tecla(&cine, k)) return;
-    if (k == SDLK_DOWN) { abrindoExp = 1; return; }
+    if (k == SDLK_DOWN) {
+      if (!torbox_card_arquivo_simples(item())) abrindoExp = 1;
+      return;
+    }
     if (k == SDLK_UP && abrindoExp) { abrindoExp = 0; return; }
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !abrecine_cinema(&cine)) {
       if (stream_n() > 0 && addons_busca_parcial()) { pedFontes = 1; return; }
@@ -7234,6 +7237,8 @@ static void desenharAcoesEpisodioCorpo(void){
 // caixa reservada e centrada; sem logo, o nome em texto na MESMA caixa.
 #define CAR_LOGO_H 92.0f
 #define CAR_LOGO_W 440.0f
+#define ABR_STATUS_H 32.0f
+#define ABR_STATUS_PAD 22.0f
 static void arteCarregando(float x, float y, float w, float a) {
   const CatItem *ci = (!ehCanal()) ? item() : NULL;
   const char *u = ci ? logotitulo_url(ci, CAR_LOGO_W) : NULL;
@@ -7288,7 +7293,7 @@ static int linhasAbrindo(const Stream *st, AbrLinha *L) {
 }
 // Alturas (22 de respiro, a logo, o titulo, ...). O compacto reserva sempre a
 // fileira das marcas: a troca de fonte nao pode mudar a altura do cartao.
-#define ABR_COMPACTO_H (22.0f + CAR_LOGO_H + 16.0f + 32.0f + 10.0f + 24.0f + 22.0f)
+#define ABR_COMPACTO_H (ABR_STATUS_PAD + CAR_LOGO_H + 16.0f + ABR_STATUS_H + 10.0f + 24.0f + ABR_STATUS_PAD)
 static float alturaExpandido(void) {
   AbrLinha L[ABR_MAX];
   const Stream *st = stream_item(stream_atual());
@@ -7302,8 +7307,10 @@ static float alturaExpandido(void) {
 // A linha da explicacao (inicio.h), embaixo do cartao: texto a esquerda e a
 // dica "OK Ajustes" na ponta. So existe com motivo, e a altura acompanha.
 #define ABR_MOTIVO_H 40.0f
-static float alturaCarregando(void) {
-  return (abrindoExp ? alturaExpandido() : ABR_COMPACTO_H) + (motivoInicio[0] ? ABR_MOTIVO_H : 0.0f);
+static float alturaCarregando(int apenasStatus) {
+  float h = apenasStatus ? 2.0f * ABR_STATUS_PAD + ABR_STATUS_H :
+            (abrindoExp ? alturaExpandido() : ABR_COMPACTO_H);
+  return h + (motivoInicio[0] ? ABR_MOTIVO_H : 0.0f);
 }
 // A mola que cruza o compacto e o expandido (chamada por quadro, fora do corpo).
 static void abrindoAtualizar(Uint32 agora) {
@@ -7335,8 +7342,23 @@ static void motivoDesenhar(GfxRect r, float a) {
   }
   plrui_dicas_video(k, rt, nk, x + w - 6.0f, yc + 4.0f, 1, a * 0.85f);
 }
+static void desenharStatusAbertura(GfxRect r, int centro, Uint32 agora, float a) {
+  TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
+  float x = r.x + (centro ? (r.w - 26.0f - l.w) * 0.5f : 6.0f);
+  float cy = r.y + r.h * 0.5f;
+  plrui_respira(x + 5.0f, cy, 10.0f, agora, a);
+  txt_desenhar_alpha(l, x + 26.0f, cy - (float)l.h * 0.5f, a);
+}
+
+static void corpoCarregandoArquivo(GfxRect r, float a, void *u) {
+  (void)u;
+  GfxRect status = {r.x, r.y + ABR_STATUS_PAD, r.w, ABR_STATUS_H};
+  desenharStatusAbertura(status, 1, SDL_GetTicks(), a);
+  if (motivoInicio[0]) motivoDesenhar(r, a);
+}
+
 static void corpoCarregando(GfxRect r, float a, void *u) {
-  float x = r.x + 18.0f, w = r.w - 36.0f, y = r.y + 22.0f;
+  float x = r.x + 18.0f, w = r.w - 36.0f, y = r.y + ABR_STATUS_PAD;
   Uint32 agora = SDL_GetTicks();
   const Stream *st = stream_item(stream_atual());
   float t = abrindoT, ac = a * (1.0f - t), ae = a * t, yc;
@@ -7350,9 +7372,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   arteCarregando(x, y, w, a);
   y += CAR_LOGO_H + 16.0f;
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
-  plrui_respira(x + 6.0f + 5.0f, y + 16.0f, 10.0f, agora, a);
-  { TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
-    txt_desenhar_alpha(l, x + 6.0f + 10.0f + 16.0f, y + 16.0f - (float)l.h * 0.5f, a); }
+  desenharStatusAbertura((GfxRect){x, y, w, ABR_STATUS_H}, 0, agora, a);
   if (dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA) {
     dvtela_abertura_marca(1, x + w - 260.0f, r.y + 62.0f, a);
   }
@@ -7594,6 +7614,18 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
   float entra, cx = NV_TELA_W * 0.5f, tm, k, base, y, tx, topo;
+  if (v <= 0.0f) return;
+  // B3 (Canto) places the opening indicator at the bottom left.
+  int canto = ajustes_abertura_estilo();
+  float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
+  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
+  if (torbox_card_arquivo_simples(c)) {
+    if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
+    GfxRect status = {canto ? lx - 6.0f : 0.0f,
+                      anel.y + (anel.h - ABR_STATUS_H) * 0.5f, tela.w, ABR_STATUS_H};
+    desenharStatusAbertura(status, !canto, agora, v);
+    return;
+  }
   int reduz = ajustes_animacoes_reduzidas();
   // #508: preserve the saved Off / Art / Blurred art choice. Reuse the
   // title page's own artwork without starting a second metadata request.
@@ -7607,12 +7639,6 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   static Uint32 morphDe;
   static int morph;
   static GfxRect l0, p0;
-  // B3 (Canto): same morph, same art and veil; only the targets move. Logo at the
-  // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
-  int canto = ajustes_abertura_estilo();
-  float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
-  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
-  if (v <= 0.0f) return;
   if (morphDe != cine.desde) {
     morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
     morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
@@ -8067,13 +8093,14 @@ void player_desenhar(Uint32 agora) {
     // linhas (foto do dono, 04/10). Escolhida a fonte, a folha sai e o cartao
     // entra no lugar dela.
     { PlrIlhaPedido pd;
+      int apenasStatus = torbox_card_arquivo_simples(c);
       abrindoAtualizar(agora);
       memset(&pd, 0, sizeof pd);
       pd.semFim = 1;
       pd.centro = 1;   // cartao no meio da tela, sem relogio (dono, 03/10)
       pd.ancoraTopo = 1;   // o conteudo acompanha o topo ao crescer/encolher
-      pd.w = 680.0f; pd.h = alturaCarregando();
-      pd.corpo = corpoCarregando;
+      pd.w = 680.0f; pd.h = alturaCarregando(apenasStatus);
+      pd.corpo = apenasStatus ? corpoCarregandoArquivo : corpoCarregando;
       plrilha_pedir(&pd); }
   }
   // REBUFFER (#182 pediu um indicador): com o video ja rodando, o buffer que

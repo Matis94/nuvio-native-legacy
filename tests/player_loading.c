@@ -1,6 +1,7 @@
 // Shared TV renderer, offline: actual stage, safe source line, honest buffer.
 #include "abrecine.h"
 #include "catalogo.h"
+#include "catalog_file_card.h"
 #include "streams.h"
 #include "video.h"
 #include "gfx.h"
@@ -21,6 +22,8 @@ static Stream fonte;
 static VideoStats stats;
 static char linhas[16][300];
 static int n, blur, logo, fills, arte, logoFills, veus, aneis, brancos;
+static int pulses, motivos;
+static float pulseX, pulseY;
 static float fill;
 static GfxModo arteModo;
 static GfxRect rLogo, rVeu, rAnel, rArco, rBranco;
@@ -115,7 +118,16 @@ void plrilha_pedir(const PlrIlhaPedido *pd) {
   snprintf(lastNotice, sizeof lastNotice, "%s", pd->texto);
 }
 void gfx_veu_css(GfxRect r, int topo, float potencia, float ganho, float alpha) {}
+void plrui_respira(float x, float y, float d, Uint32 agora, float a) {
+  (void)d; (void)agora; (void)a;
+  pulses++; pulseX = x; pulseY = y;
+}
+static char motivoInicio[160];
+static int abrindoExp;
+static float alturaExpandido(void) { return 350.0f; }
+static void motivoDesenhar(GfxRect r, float a) { (void)r; (void)a; motivos++; }
 #include "toast.c"
+#include "file-card.c"
 #include "render.c"
 static int tem(const char *s) {
   for (int i = 0; i < n; i++) if (strstr(linhas[i], s)) return 1;
@@ -295,5 +307,36 @@ int main(void) {
   assert(brancos == 0 && rAnel.x == 96.0f && rAnel.y == 940.0f && rAnel.w == 44.0f && rLogo.x == 96.0f);
   estiloOp = 0;
   fundoOp = 2;
+  // The compact card and both cinema positions show only the opening status
+  // for a personal file. A recognized title keeps the existing cinema text.
+  CatItem arquivo = {0};
+  strcpy(arquivo.imdb, "st:store:tb-webdl:123");
+  strcpy(arquivo.tipo, "other");
+  strcpy(arquivo.titulo, "sample-without-metadata.mkv");
+  assert(torbox_card_arquivo_simples(&arquivo));
+  assert(alturaCarregando(1) == 76.0f && alturaCarregando(0) == 218.0f);
+  abrindoExp = 1;
+  assert(alturaCarregando(1) == 76.0f && alturaCarregando(0) == 350.0f);
+  n = pulses = 0;
+  corpoCarregandoArquivo((GfxRect){620.0f, 502.0f, 680.0f, alturaCarregando(1)}, 1.0f, NULL);
+  assert(n == 1 && tem("Abrindo fonte") && pulses == 1 && pulseY == 540.0f && motivos == 0);
+  strcpy(motivoInicio, "Opening is taking longer.");
+  assert(alturaCarregando(1) == 116.0f);
+  n = 0;
+  corpoCarregandoArquivo((GfxRect){620.0f, 482.0f, 680.0f, alturaCarregando(1)}, 1.0f, NULL);
+  assert(n == 1 && tem("Abrindo fonte") && motivos == 1);
+  motivoInicio[0] = 0;
+  for (estiloOp = 0; estiloOp <= 1; estiloOp++) {
+    n = pulses = logo = aneis = 0;
+    desenharCinema(72000, &arquivo, 0);
+    assert(n == 1 && tem("Abrindo fonte") && pulses == 1 && logo == 0 && aneis == 0);
+    assert(estiloOp ? (pulseX == 101.0f && pulseY == 962.0f) : pulseY == 784.0f);
+  }
+  estiloOp = 0;
+  arquivo.arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
+  n = pulses = 0;
+  desenharCinema(72000, &arquivo, 0);
+  assert(!pulses && tem("sample-without-metadata.mkv") && !tem("Abrindo fonte"));
+  puts("PASS: files without metadata show only the opening status in the compact and cinema layouts");
   puts("PASS: S5 shared renderer: backdrop, logo/title, episode, no stage text, addon line only with toggle, real buffer only, backdrop option off/sharp/blurred, A3 ring below logo + B3 corner layout + sharp art + half veil + morph");
 }
