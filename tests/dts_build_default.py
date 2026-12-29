@@ -82,7 +82,8 @@ else:
         executable(commands / 'sleep', '#!/bin/sh\nexit 0\n')
         executable(commands / 'nc', '#!/bin/sh\ncat >/dev/null\nprintf \'{"returnValue":true}\\n\'\n')
         env = os.environ.copy()
-        for name in ('NUVIO_DTS_FFMPEG', 'NUVIO_SDK_IMAGE', 'NUVIO_DTS_ROOT', 'NUVIO_PROPERTIES'):
+        for name in ('NUVIO_DTS_FFMPEG', 'NUVIO_SDK_IMAGE', 'NUVIO_DTS_ROOT',
+                     'NUVIO_PROPERTIES', 'NUVIO_REQUIRE_ALL'):
             env.pop(name, None)
         env.update(NUVIO_CONTAINER_RUNTIME=str(runtime), NUVIO_TV_IP='fixture.invalid',
                    NUVIO_TV_PASS='fixture', FIXTURE_MODE=mode, FIXTURE_REMOTE=str(remote),
