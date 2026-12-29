@@ -112,7 +112,7 @@ void dts_engine_plain_mp4(DtsEngine *e,int on) { (void)e;assert(!on); }
 /* The HDR10 base layer itself is covered by mp4_bd_engine/mp4_p8_engine;
  * here only the session's route (mp4-hdr10-base). */
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return hdr10_fixture; }
-static int p7_conversion_fixture, p7_compat_creates;
+static int p7_conversion_fixture, p7_adapter_requests;
 int dts_engine_converts_p7(const DtsEngine *e) { return e && p7_conversion_fixture; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { e->dv_audio=mode; }
 static void fixedInfo(DtsEngine *e) {
@@ -348,10 +348,10 @@ DtsPipeline *dts_pipeline_create(const char *a,const char *w,int m,void (*cb)(vo
  (void)a;(void)w;(void)m;DtsPipeline *p=calloc(1,sizeof *p);p->event=cb;p->user=u;
  pthread_mutex_lock(&fixture);creates++;p->generation=creates;p->flushed=creates>1;native_event=cb;native_user=u;pthread_mutex_unlock(&fixture);return p;
 }
-DtsPipeline *dts_pipeline_create_webos5_p7(const char *a, const char *w,
-                                          void (*cb)(void *, const char *), void *u) {
- pthread_mutex_lock(&fixture);p7_compat_creates++;pthread_mutex_unlock(&fixture);
- return dts_pipeline_create(a,w,5,cb,u);
+DtsPipeline *dts_pipeline_create_p7(const char *a, const char *w, int major,
+                                   void (*cb)(void *, const char *), void *u) {
+ pthread_mutex_lock(&fixture);p7_adapter_requests++;pthread_mutex_unlock(&fixture);
+ return dts_pipeline_create(a,w,major,cb,u);
 }
 int dts_pipeline_load(DtsPipeline *p,const DtsMediaInfo *m,double t) {
  (void)m; if(p->loaded) return 0;p->loaded=1;p->target=t;
@@ -501,11 +501,11 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
  if(!strcmp(argv[1],"webos5-p7-adapter")) {
-  const struct { int major, converted, expect_compat; } cases[] = {
-   {5, 1, 1}, {5, 0, 0}, {25, 1, 0},
+  const struct { int major, converted, expect_p7_route; } cases[] = {
+   {0, 1, 1}, {0, 0, 0}, {5, 1, 1}, {11, 1, 1},
   };
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-   int previous = count(&p7_compat_creates);
+   int previous = count(&p7_adapter_requests);
    p7_conversion_fixture = cases[i].converted;
    dts_playback_next_dv(1);
    dts_playback_next_p7(1);
@@ -514,9 +514,9 @@ int main(int argc,char **argv) {
    s = wait_status(p,0,0);
    assert(!s.failed && s.info.dovi_profile == 8);
    dts_playback_close(p);
-   assert(count(&p7_compat_creates) == previous + cases[i].expect_compat);
+   assert(count(&p7_adapter_requests) == previous + cases[i].expect_p7_route);
   }
-  puts("Only converted P7 on webOS 5 can request the compatibility adapter");
+  puts("Only a converted P7 stream requests P7 adapter selection, including in automatic mode");
   return 0;
  }
  if(!strcmp(argv[1],"hidden-dts-first") || !strcmp(argv[1],"hidden-dts-second") ||

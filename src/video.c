@@ -1963,7 +1963,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
     }
 #ifdef NV_MP4_BD_TEST
-    else if(nv_mp4_bd_retry(mp4TestEnabled || (dvCompatApenasP7 && dvP7ConversaoPedida()),
+    else if(nv_mp4_bd_retry(mp4TestEnabled || (dvCompatApenasP7 && dvP7ConversaoPedida() &&
+              nv_webos_p7_compat_candidate(nv_webos_major(), expWin)),
               js_num(p,NULL,"errorCode",-1),
               fonteMp4 || nv_url_e_mp4(urlAtual),fonteTocou,modoLoad,
               dtsSessao!=NULL,dtsTentou,recuperando)) {
@@ -4864,9 +4865,11 @@ static int dvLiberadoNestaTv(int *p7Compat) {
 #endif
   if (!ajustes_dv_mkv() && !ajustes_dv7() && !ajustes_dv_fel() && !forcado) return 0;
   if (!dts_playback_enabled()) {
-    // Let this source reach the profile probe. Only confirmed P7 may use
-    // the compatibility adapter, so general DTS and FEL stay unavailable.
-    if (!p7Compat || nv_webos_major() != 5 || !dvP7ConversaoPedida()) return 0;
+    // Let this source reach the profile probe even before the SDL window
+    // exists. Adapter selection will check the exported window if NYX is absent.
+    if (!p7Compat || !dvP7ConversaoPedida()) return 0;
+    int major = nv_webos_major();
+    if (major != 0 && major != 5) return 0;
     p7Only = 1;
   }
   if (!dvVersaoLiberada(webosMaior())) {
@@ -4926,7 +4929,7 @@ static int dvPronto(void) {
     dvHabilitado = 0; dvVoltarEntrada(); return 0;
   }
   if (dvCompatApenasP7 && (dvMkvPerfil != 7 || !dvP7ConversaoPedida() ||
-                         !dts_playback_webos5_p7_available())) {
+                         !dts_playback_webos5_p7_available(expWin))) {
     dvNao = VIDEO_DV_NAO_NATIVE; dvHabilitado = 0; dvVoltarEntrada(); return 0;
   }
   if (dvMemOrd >= 0 && dvMemOrd < nAudio && dvMemOrd != audioAtual && !strcmp(urlAtual, dvMemUrl) &&

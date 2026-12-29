@@ -13,6 +13,11 @@ extern "C" {
 // So le arquivos no build webOS (NV_WEBOS); fora dele devolve 0 sem abrir nada,
 // a nao ser que nv_webos_testar() tenha dado caminhos.
 int nv_webos_major(void);
+/* An exported SDL window identifies the 5+ playback path when version files
+ * are unreadable. Use it only to qualify the P7 adapter's ABI fallback. */
+static inline int nv_webos_p7_compat_candidate(int major, const char *exported_window) {
+  return major == 5 || (major == 0 && exported_window && *exported_window);
+}
 // Fonte que valeu: "nyx", "starfish" ou "-".
 const char *nv_webos_fonte(void);
 // Copia a linha do starfish-release ("" se o arquivo falta) para o log.

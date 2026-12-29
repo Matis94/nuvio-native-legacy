@@ -20,7 +20,7 @@ static void *load_adapter(const char *dir, const char *suffix, const char *name,
   library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!library) {
     const char *error = dlerror();
-    if (needs_compat && error && strstr(error, "GLIBCXX_3.4.29") &&
+    if (needs_compat && error && strstr(error, "libstdc++.so.6") && strstr(error, "GLIBCXX_3.4.29") &&
         strstr(error, "not found")) *needs_compat = 1;
     fprintf(stderr, "[dts] adapter load failed: %s: %s\n", path, error ? error : "unknown error");
     return NULL;
@@ -45,7 +45,7 @@ static void *open_adapter(int major, const DtsAdapter **api, int p7_compat) {
   void *library;
   *api = NULL;
   if (major == 0) {
-    library = open_adapter(4, api, 0);
+    library = open_adapter(4, api, p7_compat);
     return library ? library : open_adapter(3, api, 0);
   }
   if (major < 3) return NULL;
@@ -62,7 +62,7 @@ static void *open_adapter(int major, const DtsAdapter **api, int p7_compat) {
   if (major == 3) return load_adapter(dir, suffix, "dts-starfish-webos3.so", api, NULL);
   library = load_adapter(dir, suffix, "dts-starfish-webos4.so", api,
                          p7_compat ? &needs_compat : NULL);
-  if (!library && p7_compat && needs_compat && nv_webos_major() == 5) {
+  if (!library && needs_compat) {
     library = load_adapter(dir, suffix, "dts-starfish-webos5-compat.so", api, NULL);
     if (library) {
       printf("[dv7] using dts-starfish-webos5-compat.so for P7 -> P8.1\n");
@@ -110,8 +110,8 @@ static int adapter_available(int major, int p7_compat) {
   return r;
 }
 int dts_pipeline_available(int major) { return adapter_available(major, 0); }
-int dts_pipeline_webos5_p7_available(void) {
-  return nv_webos_major() == 5 && adapter_available(5, 1);
+int dts_pipeline_webos5_p7_available(const char *exported_window) {
+  return nv_webos_p7_compat_candidate(nv_webos_major(), exported_window) && adapter_available(5, 1);
 }
 void dts_pipeline_available_esquecer(void) {
   pthread_mutex_lock(&sondaTrava);
@@ -132,9 +132,10 @@ DtsPipeline *dts_pipeline_create(const char *app, const char *window, int major,
                                 void (*event)(void *, const char *), void *user) {
   return create_pipeline(app, window, major, event, user, 0);
 }
-DtsPipeline *dts_pipeline_create_webos5_p7(const char *app, const char *window,
-                                         void (*event)(void *, const char *), void *user) {
-  return create_pipeline(app, window, 5, event, user, 1);
+DtsPipeline *dts_pipeline_create_p7(const char *app, const char *window, int major,
+                                   void (*event)(void *, const char *), void *user) {
+  int compat = (major == 0 || major == 5) && nv_webos_p7_compat_candidate(nv_webos_major(), window);
+  return create_pipeline(app, window, major, event, user, compat);
 }
 void dts_pipeline_destroy(DtsPipeline *p) {
   if (!p) return;

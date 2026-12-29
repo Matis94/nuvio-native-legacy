@@ -30,7 +30,7 @@ typedef struct {
 /* All expensive work and native Feed calls are serialized on one worker.
  * Callers own a session; close joins it before freeing callback context. */
 int dts_playback_enabled(void);
-int dts_playback_webos5_p7_available(void);
+int dts_playback_webos5_p7_available(const char *exported_window);
 /* Error text of a Dolby Vision session whose source could not keep up. */
 #define DTS_PLAYBACK_STARVED "Source too slow for the Dolby Vision path"
 /* Main thread, right before dts_playback_start: the next session is a Dolby
