@@ -84,7 +84,14 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float
 void gfx_cor(GfxRect r, float rad, float cr, float cg, float cb, float ca) {
   if (rad == .5f && cr == 1 && cg == 1 && cb == 1 && ca > 0) { brancos++; rBranco = r; }
 }
-void gfx_anel(GfxRect r, float rad, float esp, float cr, float cg, float cb, float ca) { aneis++; rAnel = r; }
+static float fundoG, fundoB, fundoAlpha;
+void gfx_luz_canto(GfxRect r, float rad, float x, float y, float alcance,
+                   float cr, float cg, float cb, float ca) {
+  fundoG = cg; fundoB = cb; fundoAlpha = ca;
+}
+void gfx_anel(GfxRect r, float rad, float esp, float cr, float cg, float cb, float ca) {
+  if (rad == .5f) { aneis++; rAnel = r; }
+}
 void gfx_arco(GfxRect r, float esp, float ini, float frac, float cr, float cg, float cb, float ca) {
   rArco = r;
   if (cr == .8f) { fills++; fill = frac; }
@@ -330,13 +337,22 @@ int main(void) {
   for (estiloOp = 0; estiloOp <= 1; estiloOp++) {
     for (reduz = 0; reduz <= 1; reduz++) {
       n = pulses = logo = aneis = fills = logoFills = 0;
-      desenharCinema(72000, &arquivo, 0);
-      assert(n == 0 && !pulses && !logo && aneis == 1);
+      desenharCinema(72000, &arquivo, 1);
+      assert(n == 1 && tem("MKV") && !tem("Abrindo fonte") && !pulses && !logo && aneis == 1);
       assert(estiloOp ? (rAnel.x == 96.0f && rAnel.y == 940.0f) : rAnel.y == 756.0f);
       assert(fills + logoFills == !reduz);
     }
   }
   estiloOp = reduz = 0;
+  float mkvG = fundoG, mkvB = fundoB, mkvAlpha = fundoAlpha;
+  strcpy(arquivo.arquivoTorBox.nome, "sample.mp4");
+  float veil = cine.veu;
+  cine.veu *= .5f;
+  n = 0;
+  desenharCinema(72000, &arquivo, 1);
+  assert(n == 1 && tem("MP4") && !tem("Abrindo fonte"));
+  assert(fundoG < mkvG && fundoB > mkvB && fundoAlpha == mkvAlpha * .5f);
+  cine.veu = veil;
   arquivo.arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
   n = pulses = 0;
   desenharCinema(72000, &arquivo, 0);

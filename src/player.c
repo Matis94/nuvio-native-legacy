@@ -7633,7 +7633,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
   GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
   if (torbox_card_arquivo_simples(c)) {
-    if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
+    if (furou || !player_carregando()) torbox_card_backdrop(tela, 0.0f, c, v);
     desenharAnelAbertura(anel, t, -1, v, v);
     return;
   }
@@ -7991,7 +7991,9 @@ void player_desenhar(Uint32 agora) {
     // ABRINDO A FONTE A TELA E PRETA (pedido do dono, 03/10): sem a arte e sem
     // o logo; quem conta o que acontece e so a ilha do canto.
     if (player_carregando()) tex = 0;
-    if (tex) {
+    if (abrindoTela && torbox_card_arquivo_simples(c)) {
+      torbox_card_backdrop(tela, 0.0f, c, saindo ? entrada : 1.0f);
+    } else if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(arte);
       gfx_rect(tela, tex, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, entrada);
       gfx_tex_aspect_atual = 0.0f;
@@ -8030,8 +8032,10 @@ void player_desenhar(Uint32 agora) {
     else if (abrindoFundo > 0.0f) {
       abrindoFundo = ajustes_animacoes_reduzidas() ? 0.0f : anim_mola(abrindoFundo, 0.0f, dtf, 12.0f);
       if (abrindoFundo < 0.01f) abrindoFundo = 0.0f;
-      else if (player_com_video() && !erroFonte && !saindo && !ehCanal())
-        gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, abrindoFundo);
+      else if (player_com_video() && !erroFonte && !saindo && !ehCanal()) {
+        if (torbox_card_arquivo_simples(c)) torbox_card_backdrop(tela, 0.0f, c, abrindoFundo);
+        else gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, abrindoFundo);
+      }
     }
     if (!quadroMorno && abrecine_cinema(&cine) && !(dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA)) desenharCinema(agora, c, furar); }
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
