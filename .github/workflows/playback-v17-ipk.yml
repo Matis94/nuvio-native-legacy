@@ -355,6 +355,15 @@ jobs:
           NUVIO_DTS_ROOT: /tmp/nuvio-webos-hls-ffmpeg
           NUVIO_DTS_BUILD: /tmp/nuvio-webos-hls-ffmpeg-build
         run: |
+          # The Debian mirror carries the same release archive. The build script
+          # still verifies the pinned SHA-256 before extracting it.
+          mkdir -p "$NUVIO_DTS_BUILD"
+          archive="$NUVIO_DTS_BUILD/ffmpeg-7.1.5.tar.xz"
+          if ! curl -fsSL --connect-timeout 8 --max-time 25 \
+            https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz -o "$archive"; then
+            curl -fsSL --retry 2 --connect-timeout 10 --max-time 45 \
+              https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_7.1.5.orig.tar.xz -o "$archive"
+          fi
           NUVIO_DTS_HOST=1 CC=gcc bash tools/build-dts-ffmpeg.sh
           bash tests/webos_hls.sh
       - name: Verify lossless eARC burst packing
