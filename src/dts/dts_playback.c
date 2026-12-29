@@ -528,7 +528,13 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
                                     p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
 #ifdef NV_DV_FEL
-  if (info && info->dovi_shvc && p->fel_diagnostics) dts_pipeline_enable_fel_diagnostics(p->pipeline);
+  if (info && p->fel_diagnostics) {
+    if (info->dovi_shvc) dts_pipeline_enable_fel_diagnostics(p->pipeline, 0);
+    else if (p->major == 5 && p->allow_p7 && !p->fel_enabled &&
+             info->dovi_profile == 8 && info->dovi_bl_compatibility_id == 1 &&
+             !info->dovi_el_present)
+      dts_pipeline_enable_fel_diagnostics(p->pipeline, 1);
+  }
 #endif
   if (!info || !dts_pipeline_load(p->pipeline, info, target)) {
 #ifdef NV_EARC_TEST

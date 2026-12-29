@@ -136,7 +136,7 @@ struct Pipeline {
   bool fel_probe_checked = false;
   bool fel_probe_active = false, shvc_enabled = false, shvc_play_logged = false;
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
-  bool bx_fel_trial = false;
+  bool bx_fel_trial = false, bx_base_trial = false;
 #endif
   bool shvc_relay_armed = false, shvc_relay_full_logged = false;
   std::chrono::steady_clock::time_point shvc_relay_deadline;
@@ -212,7 +212,8 @@ static void fel_probe_progress(Pipeline *p, bool finish = false) {
     if (first_frame) {
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
       if (p->bx_fel_trial && p->shvc_relay_armed) {
-        stage(p, "fel-bx-omx", "Starfish reported a frame after the OMX relay was armed. EL use unverified.");
+        stage(p, "fel-bx-ab", p->bx_base_trial ? "BASE: Starfish reported a frame after OMX relay startup"
+                                               : "FEL: Starfish reported a frame. EL use unverified");
       } else
 #endif
       if (!p->fel_frame_unconfigured && p->fel_probe.decoder_values_match("first-frame")) {
@@ -277,7 +278,11 @@ static void fel_report_pixels(Pipeline *p, const FelOutputStats &stats) {
 /* Feed and Play run on the adapter worker. Query the native queue here,
  * outside the firmware callback, and publish at most one sample per second. */
 static void fel_output_progress(Pipeline *p) {
-  if (!p->shvc_enabled || (!p->fel_diagnostics && !p->fel_frame_reported)) return;
+  if ((!p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+       && !p->bx_base_trial
+#endif
+      ) || (!p->fel_diagnostics && !p->fel_frame_reported)) return;
   const auto now = std::chrono::steady_clock::now();
   if (now < p->fel_output_next) return;
   p->fel_output_next = now + std::chrono::seconds(1);
@@ -425,8 +430,24 @@ static void fel_feed_accepted(Pipeline *p, const DtsFrame *f, const std::vector<
     stage(p,"fel-feed",detail);
   }
   if (p->fel_frame_reported || p->fel_buffers % 30 == 0) fel_probe_progress(p);
-  if (p->fel_diagnostics && p->shvc_enabled) fel_trace_accepted(p, f, size);
+  if (p->fel_diagnostics && (p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+                             || p->bx_base_trial
+#endif
+                            )) fel_trace_accepted(p, f, size);
 }
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+static bool bx_base_key(const DtsFrame &f) {
+  size_t prefix, at = nv_dv7_start(f.data, f.size, 0, &prefix);
+  while (prefix && at + prefix + 2 <= f.size) {
+    const size_t nal = at + prefix;
+    const unsigned type = (f.data[nal] >> 1) & 63;
+    if (type <= 31) return type >= 16 && type <= 23;
+    at = nv_dv7_start(f.data, f.size, nal + 2, &prefix);
+  }
+  return false;
+}
+#endif
 #endif
 static void callback(int type, int64_t value, const char *str, void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
@@ -449,7 +470,11 @@ static void callback(int type, int64_t value, const char *str, void *ctx) {
     p->native_drop_events.fetch_add(1, std::memory_order_relaxed);
     return;
   }
-  if (type == PF_EVENT_TYPE_FRAMEREADY && p->shvc_enabled && !p->fel_frame_reported) {
+  if (type == PF_EVENT_TYPE_FRAMEREADY && (p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      || p->bx_base_trial
+#endif
+      ) && !p->fel_frame_reported) {
     if (
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
         !p->bx_fel_trial &&
@@ -623,14 +648,16 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   }
 #endif
 #ifdef NV_DV_FEL
-  if (p->shvc_enabled) {
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
-    p->bx_fel_trial = p->fel_diagnostics && fel_bx_trial::on_target();
-    if (p->bx_fel_trial) {
-      p->fel_probe.enable_bx_trial();
-      stage(p, "fel-bx-omx", "Experimental OMX input on OLED55BX6LB webOS 5.6.2 firmware 04.64.00");
-    }
+  p->bx_fel_trial = p->bx_base_trial ||
+                   (p->shvc_enabled && p->fel_diagnostics && fel_bx_trial::on_target());
+  if (p->bx_fel_trial) {
+    p->fel_probe.enable_bx_trial();
+    stage(p, "fel-bx-ab", p->bx_base_trial ? "BASE: single-layer P8.1 on BX OMX"
+                                          : "FEL: two-layer SHVC with P8.1 RPU on BX OMX");
+  }
 #endif
+  if (p->shvc_enabled) {
     char detail[128];
     const char *subprofile = m->dovi_profile == 8 && m->dovi_bl_compatibility_id == 1 ? ".1" : "";
     snprintf(detail, sizeof detail, "BUFFERSTREAM SHVC/FEL C P%d%s/single | BL=%d EL=%d RPU=%d",
@@ -638,7 +665,11 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
       m->dovi_bl_present,m->dovi_el_present,m->dovi_rpu_present);
     stage(p,"fel-load",detail);
   }
-  if (p->shvc_enabled && p->fel_diagnostics) {
+  if ((p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+       || p->bx_base_trial
+#endif
+      ) && p->fel_diagnostics) {
     p->fel_pixel_session = next_fel_trace_id();
     p->fel_trace_id = next_fel_trace_id();
     std::printf("[fel-trace] id=%u begin kind=load mode=%s target_ns=%lld limit=%u\n",
@@ -652,7 +683,11 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
                 unsigned(FelPtsWindow::window_ms), unsigned(FelPtsWindow::max_frames));
     std::fflush(stdout);
   }
-  if (p->shvc_enabled) {
+  if (p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      || p->bx_base_trial
+#endif
+      ) {
     p->fel_probe.start(p->fel_trace_id, p->fel_diagnostics);
     const char *detail = p->fel_probe.watching();
     if (!detail) {
@@ -675,7 +710,11 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
 #ifdef NV_DV_FEL
   if (p->shvc_enabled && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
 #ifdef NV_WEBOS5_FEL_GRAPH
-  if (p->shvc_enabled) p->fel_probe.log_graph("after-load");
+  if (p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      || p->bx_base_trial
+#endif
+      ) p->fel_probe.log_graph("after-load");
 #endif
   fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return 0;
@@ -849,7 +888,11 @@ static int feed(void *ctx,const DtsFrame *f) {
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
     static_cast<const void *>(packet.data()), packet.size(), static_cast<long long>(f->pts_ns), f->kind);
 #ifdef NV_DV_FEL
-  if (p->fel_diagnostics && p->shvc_enabled && f->kind == DTS_VIDEO &&
+  if (p->fel_diagnostics && (p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+                             || p->bx_base_trial
+#endif
+                            ) && f->kind == DTS_VIDEO &&
       p->fel_trace_feed.buffers < fel_trace_limit && !p->fel_trace_ready) {
     /* The worker retries the same AU on BufferFull. Fingerprint it once,
      * before Feed, and add it to the accepted sequence only on Ok. */
@@ -871,7 +914,11 @@ static int feed(void *ctx,const DtsFrame *f) {
   uint64_t whole_id = 0;
   if (whole_video) {
     whole_id = bridge->enqueue(p->whole_pending, f->pts_ns,
-        f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX, f->flags & DTS_FRAME_SHVC_KEY);
+        f->duration_ns > 0 ? uint64_t(f->duration_ns) : UINT64_MAX,
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+        p->bx_base_trial ? bx_base_key(*f) :
+#endif
+        f->flags & DTS_FRAME_SHVC_KEY);
     if (!whole_id) {
       if (!fel_whole_au_ok(p)) return -1;
       p->shvc_preroll_full = true;
@@ -923,7 +970,11 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
   if (result.find("Pending") == std::string::npos && result.find("Ok") != std::string::npos) {
 #ifdef NV_DV_FEL
-    if (p->shvc_enabled && f->kind == DTS_VIDEO) fel_feed_accepted(p, f, packet);
+    if ((p->shvc_enabled
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+         || p->bx_base_trial
+#endif
+        ) && f->kind == DTS_VIDEO) fel_feed_accepted(p, f, packet);
     if (!fel_whole_au_ok(p)) return -1;
     if (whole_video) p->whole_pending.reset();
 #endif
@@ -1073,6 +1124,15 @@ extern "C" void nuvio_dts_adapter_enable_fel_diagnostics(void *ctx) {
   if (p && !p->loaded) p->fel_diagnostics = true;
 }
 
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+extern "C" void nuvio_dts_adapter_enable_bx_base_trial(void *ctx) {
+  auto *p = static_cast<Pipeline *>(ctx);
+  if (p && !p->loaded && fel_bx_trial::on_target()) {
+    p->bx_base_trial = true;
+    p->fel_diagnostics = true;
+  }
+}
+#endif
 extern "C" int nuvio_dts_adapter_enable_shvc(void *ctx) {
   auto *p = static_cast<Pipeline *>(ctx);
   if (!p || p->loaded) return 0;

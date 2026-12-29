@@ -169,10 +169,11 @@ int dts_pipeline_earc_step(DtsPipeline *p) {
 }
 #endif
 #ifdef NV_DV_FEL
-void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p) {
+void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p, int bx_base) {
   if (!p) return;
   void (*enable)(void *);
-  *(void **)(&enable) = dlsym(p->library, "nuvio_dts_adapter_enable_fel_diagnostics");
+  *(void **)(&enable) = dlsym(p->library, bx_base ? "nuvio_dts_adapter_enable_bx_base_trial"
+                                                : "nuvio_dts_adapter_enable_fel_diagnostics");
   if (enable) enable(p->native);
 }
 

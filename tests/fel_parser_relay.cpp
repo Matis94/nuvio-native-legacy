@@ -167,10 +167,77 @@ static void check_queue_backpressure() {
   assert(!bridge.enqueue({}, 513, 1, false) && bridge.error());
 }
 
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+static GstPadProbeReturn record_startup(GstPad *, GstPadProbeInfo *info, gpointer data) {
+  const auto type = GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info));
+  if (type == GST_EVENT_STREAM_START || type == GST_EVENT_CAPS || type == GST_EVENT_SEGMENT)
+    static_cast<std::vector<GstEventType> *>(data)->push_back(type);
+  return GST_PAD_PROBE_OK;
+}
+
+static void check_bx_reordered_startup(bool fel) {
+  void *gst = dlopen("libgstreamer-1.0.so.0", RTLD_NOW | RTLD_NOLOAD);
+  assert(gst);
+  RelayFixture f;
+  f.expected = {0,0,0,1,2,1,11, 0,0,0,1,2,1,12};
+  if (fel) {
+    const unsigned char el[] = {0,0,0,1,2,9,23, 0,0,0,1,124,1,31};
+    f.expected.insert(f.expected.end(), std::begin(el), std::end(el));
+  }
+  auto *pipeline = gst_pipeline_new("bx-startup");
+  auto *parser = gst_element_factory_make("identity", nullptr);
+  auto *sink = gst_element_factory_make("fakesink", nullptr);
+  assert(pipeline && parser && sink);
+  g_object_set(sink, "sync", FALSE, "async", FALSE, "signal-handoffs", TRUE, nullptr);
+  g_signal_connect(sink, "handoff", G_CALLBACK(relay_handoff), &f);
+  assert(gst_bin_add(GST_BIN(pipeline), parser) && gst_bin_add(GST_BIN(pipeline), sink));
+  assert(gst_element_link(parser, sink));
+  auto *input = gst_element_get_static_pad(parser, "sink");
+  auto *output = gst_element_get_static_pad(sink, "sink");
+  auto *src = gst_pad_new("src", GST_PAD_SRC);
+  assert(gst_pad_set_active(src, TRUE) && gst_pad_link(src, input) == GST_PAD_LINK_OK);
+  std::vector<GstEventType> events;
+  gst_pad_add_probe(output, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, record_startup, &events, nullptr);
+  assert(gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE);
+  {
+    FelAuBridge bridge;
+    FelParserRelay relay;
+    assert(bridge.init(gst, "C", true) && relay.init(gst, true));
+    assert(relay.arm(parser, sink, bridge, true));
+    GstSegment segment;
+    gst_segment_init(&segment, GST_FORMAT_TIME);
+    assert(gst_pad_push_event(src, gst_event_new_stream_start("bx-ab")));
+    assert(gst_pad_send_event(input, gst_event_new_segment(&segment)));
+    assert(events.empty());
+    auto *caps = gst_caps_new_simple("video/x-h265",
+      "stream-format", G_TYPE_STRING, "hvc1", "alignment", G_TYPE_STRING, "nal", nullptr);
+    assert(gst_pad_push_event(src, gst_event_new_caps(caps)));
+    gst_caps_unref(caps);
+    assert(bridge.enqueue(std::make_shared<FelAuBridge::Payload>(f.expected),
+                         9 * GST_MSECOND, 41 * GST_MSECOND, true));
+    assert(gst_pad_chain(input, make_buffer(f.expected)) == GST_FLOW_OK);
+    const std::vector<GstEventType> ordered{GST_EVENT_STREAM_START, GST_EVENT_CAPS, GST_EVENT_SEGMENT};
+    assert(events == ordered && f.received == 1 && !bridge.error() && !relay.error());
+  }
+  assert(gst_element_set_state(pipeline, GST_STATE_NULL) != GST_STATE_CHANGE_FAILURE);
+  gst_pad_unlink(src, input);
+  assert(gst_pad_set_active(src, FALSE));
+  gst_object_unref(src);
+  gst_object_unref(input);
+  gst_object_unref(output);
+  gst_object_unref(pipeline);
+  dlclose(gst);
+}
+#endif
+
 int main(int argc, char **argv) {
   gst_init(&argc, &argv);
   check_queue_backpressure();
   check_parser_relay(false);
   check_parser_relay(true);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  check_bx_reordered_startup(false);
+  check_bx_reordered_startup(true);
+#endif
   return 0;
 }

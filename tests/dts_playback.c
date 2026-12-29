@@ -81,8 +81,9 @@ int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,DtsVideo
  return 1;
 }
 static int fel_diagnostic_loads;
-void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p) {
+void dts_pipeline_enable_fel_diagnostics(DtsPipeline *p, int bx_base) {
  assert(p && !p->loaded);
+ (void)bx_base;
  pthread_mutex_lock(&fixture);
  ++fel_diagnostic_loads;
  pthread_mutex_unlock(&fixture);

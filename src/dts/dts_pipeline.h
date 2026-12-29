@@ -23,7 +23,7 @@ int dts_pipeline_pause(DtsPipeline *);
 int dts_pipeline_flush(DtsPipeline *, double);
 int dts_pipeline_eos(DtsPipeline *);
 #ifdef NV_DV_FEL
-void dts_pipeline_enable_fel_diagnostics(DtsPipeline *);
+void dts_pipeline_enable_fel_diagnostics(DtsPipeline *, int bx_base);
 int dts_pipeline_trace_scene(DtsPipeline *, double position);
 #endif
 /* Optional native capability: returns zero when unavailable/refused. */

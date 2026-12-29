@@ -40,6 +40,11 @@ class FelParserRelay {
     unsigned (*get_seqnum)(void *);
     void (*set_seqnum)(void *, unsigned);
     void *(*new_caps)(void *);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    int (*send_event)(void *, void *);
+    int (*chain)(void *, void *);
+    int (*chain_list)(void *, void *);
+#endif
     size_t string_type, int_type, bool_type;
   };
 
@@ -51,10 +56,16 @@ class FelParserRelay {
     bool diagnostics = false;
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
     bool bx_omx = false;
+    std::atomic<bool> bx_flush_stop{false};
+    void *bx_startup[3]{};
+    unsigned bx_sent = 0;
 #endif
     uint64_t buffers = 0; // Diagnostic count, updated only by the serialized input probe.
 
     ~State() {
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+      for (auto *event : bx_startup) if (event) api.mini_unref(event);
+#endif
       if (destination) api.unref(destination);
       if (src) api.unref(src);
     }
@@ -78,6 +89,9 @@ class FelParserRelay {
   std::shared_ptr<State> state = std::make_shared<State>();
   void *sink = nullptr;
   unsigned long hook = 0;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  unsigned long bx_src_hook = 0;
+#endif
 
   template<class T>
   static bool load(void *gst, T &fn, const char *name) {
@@ -95,7 +109,13 @@ class FelParserRelay {
   // or a reference taken by the probe before dropping the original event.
   static bool forward_event(State &s, void *event, unsigned type) {
     auto &a = s.api;
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    const auto send = s.bx_omx ? a.send_event : a.push_event;
+    void *const pad = s.bx_omx ? s.destination : s.src;
+    if (type != fel_gst::caps) return send(pad, event);
+#else
     if (type != fel_gst::caps) return a.push_event(s.src, event);
+#endif
     void *input = nullptr;
     a.parse_caps(event, &input);
     if (!input || !a.fixed_caps(input) || !a.is_named(a.structure(input, 0), "video/x-h265")) {
@@ -114,7 +134,11 @@ class FelParserRelay {
     a.set_seqnum(replacement, a.get_seqnum(event));
     a.mini_unref(caps);
     a.mini_unref(event);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    const bool accepted = send(pad, replacement);
+#else
     const bool accepted = a.push_event(s.src, replacement);
+#endif
     s.normalized = accepted;
     std::printf("[fel-relay] C caps byte-stream/au P8 accepted=%d\n", int(accepted));
     std::fflush(stdout);
@@ -139,6 +163,90 @@ class FelParserRelay {
     return true;
   }
 
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+  static unsigned bx_slot(unsigned type) {
+    if (type == fel_gst::stream_start) return 0;
+    if (type == fel_gst::caps) return 1;
+    if (type == fel_gst::segment) return 2;
+    return 3;
+  }
+
+  static int bx_block_parser_startup(void *, void *info, void *) {
+    fel_gst::ProbeInfo head;
+    std::memcpy(&head, info, sizeof head);
+    return head.data && bx_slot(event_type(head.data)) < 3 ?
+      fel_gst::probe_drop : fel_gst::probe_ok;
+  }
+
+  static void bx_save(State &s, unsigned slot, void *event) {
+    if (s.bx_startup[slot]) s.api.mini_unref(s.bx_startup[slot]);
+    s.bx_startup[slot] = event;
+    if (s.bx_sent > slot) s.bx_sent = slot;
+  }
+
+  static bool bx_prime(State &s, void *pad) {
+    if (s.bx_sent == 3) return true;
+    const unsigned types[] = {fel_gst::stream_start, fel_gst::caps, fel_gst::segment};
+    void *upstream = s.api.peer(pad);
+    for (unsigned i = s.bx_sent; i < 3; ++i) {
+      if (!s.bx_startup[i]) s.bx_startup[i] = s.api.sticky(pad, types[i], 0);
+      if (!s.bx_startup[i] && upstream) s.bx_startup[i] = s.api.sticky(upstream, types[i], 0);
+    }
+    if (upstream) s.api.unref(upstream);
+    for (unsigned i = s.bx_sent; i < 3; ++i) if (!s.bx_startup[i]) return false;
+    for (; s.bx_sent < 3; ++s.bx_sent) {
+      s.api.store_sticky(pad, s.bx_startup[s.bx_sent]);
+      if (!forward_event(s, s.api.mini_ref(s.bx_startup[s.bx_sent]), types[s.bx_sent])) return false;
+    }
+    std::printf("[fel-bx-ab] OMX accepted STREAM_START, CAPS, SEGMENT in order\n");
+    std::fflush(stdout);
+    return true;
+  }
+
+  static int bx_relay(State &s, void *pad, const fel_gst::ProbeInfo &head) {
+    auto &a = s.api;
+    const bool event = head.type & (fel_gst::event_downstream | fel_gst::event_flush);
+    const unsigned type = event ? event_type(head.data) : 0;
+    if (head.type & fel_gst::event_flush) {
+      if (type == fel_gst::flush_stop) s.bx_flush_stop = true;
+      forward_event(s, a.mini_ref(head.data), type);
+      return fel_gst::probe_drop;
+    }
+    // The parser sink serializes AUs and startup events. Flush only signals
+    // the next serialized callback to discard any cached segment.
+    if (s.bx_flush_stop.exchange(false)) bx_save(s, 2, nullptr);
+    if (event) {
+      const unsigned slot = bx_slot(type);
+      if (slot < 3) {
+        if (slot == 0) {
+          bx_save(s, 1, nullptr);
+          bx_save(s, 2, nullptr);
+        }
+        bx_save(s, slot, a.mini_ref(head.data));
+        if (s.bx_startup[0] && s.bx_startup[1] && s.bx_startup[2] && !bx_prime(s, pad))
+          s.fail("BX OMX rejected the ordered startup events");
+      } else if (s.bx_sent == 3) {
+        forward_event(s, a.mini_ref(head.data), type);
+      }
+      return fel_gst::probe_drop;
+    }
+    if (!bx_prime(s, pad)) {
+      s.fail("BX OMX startup did not get STREAM_START, CAPS and SEGMENT in order");
+      return fel_gst::probe_drop;
+    }
+    // Deliver a separate reference. DROP leaves the original probe item for
+    // GStreamer 1.14 to release normally.
+    const bool list = head.type & fel_gst::buffer_list;
+    void *item = a.mini_ref(head.data);
+    const int flow = list ? a.chain_list(s.destination, item) : a.chain(s.destination, item);
+    if (flow != fel_gst::flow_ok && flow != fel_gst::flow_flushing) {
+      std::printf("[fel-bx-ab] OMX downstream flow=%d\n", flow);
+      s.fail("omxh265dec refused a relayed AU");
+    }
+    return fel_gst::probe_drop;
+  }
+#endif
+
   static int relay(void *pad, void *info, void *context) {
     const auto hold = *static_cast<std::shared_ptr<State> *>(context);
     auto &s = *hold;
@@ -153,6 +261,9 @@ class FelParserRelay {
       s.fail("parser source no longer leads to the selected GstDVBin");
       return fel_gst::probe_drop;
     }
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    if (s.bx_omx) return bx_relay(s, pad, head);
+#endif
     if (head.type & fel_gst::event_downstream) {
       const unsigned type = event_type(head.data);
       if (type == fel_gst::stream_start || type == fel_gst::flush_stop) {
@@ -208,6 +319,9 @@ class FelParserRelay {
 public:
   ~FelParserRelay() {
     if (hook) state->api.remove(sink, hook);
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    if (bx_src_hook) state->api.remove(state->src, bx_src_hook);
+#endif
     if (sink) state->api.unref(sink);
   }
 
@@ -231,6 +345,11 @@ public:
     a.string_type = type_from_name("gchararray");
     a.int_type = type_from_name("gint");
     a.bool_type = type_from_name("gboolean");
+#ifdef NV_WEBOS5_BX_FEL_TRIAL
+    load(gst, a.send_event, "gst_pad_send_event");
+    load(gst, a.chain, "gst_pad_chain");
+    load(gst, a.chain_list, "gst_pad_chain_list");
+#endif
     return a.string_type && a.int_type && a.bool_type;
   }
 
@@ -261,6 +380,16 @@ public:
     s.destination = peer;
 #ifdef NV_WEBOS5_BX_FEL_TRIAL
     s.bx_omx = bx_omx;
+    if (s.bx_omx) {
+      if (!a.send_event || !a.chain || !a.chain_list) {
+        s.fail("BX OMX direct sink pad APIs unavailable");
+        return false;
+      }
+      // The decoder receives startup events directly, so the parser must
+      // never replay its own sticky startup events to the same sink.
+      bx_src_hook = a.add(outgoing, fel_gst::event_downstream, bx_block_parser_startup, nullptr, nullptr);
+      if (!bx_src_hook) { s.fail("BX OMX parser startup guard unavailable"); return false; }
+    }
 #endif
     auto *context = new (std::nothrow) std::shared_ptr<State>(state);
     if (!context) { s.fail("parser relay allocation failed"); return false; }
