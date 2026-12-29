@@ -6,6 +6,7 @@
 static int adapter = 1, engine = 1;
 int dts_engine_available(void) { return engine; }
 int dts_pipeline_available(int major) { assert(major==0); return adapter; }
+int dts_pipeline_audio_available(void) { return adapter; }
 int main(void) {
 #if defined(NV_WEBOS) && defined(NV_DTS_FFMPEG)
   const int supported = 1;
@@ -21,9 +22,10 @@ int main(void) {
   assert(!strcmp(NV_LS_MEDIA_CLIENT,"com.webos.media.client.nuvio"));
 #endif
   assert(dts_playback_enabled()==supported);
+  assert(dts_playback_audio_enabled()==supported);
   /* Launch-variable opt-in is no longer required, including on production. */
   setenv("NUVIO_DTS_ENABLE","0",1); assert(dts_playback_enabled()==supported);
-  adapter=0; assert(!dts_playback_enabled());adapter=1;
-  engine=0; assert(!dts_playback_enabled());
+  adapter=0; assert(!dts_playback_enabled() && !dts_playback_audio_enabled());adapter=1;
+  engine=0; assert(!dts_playback_enabled() && !dts_playback_audio_enabled());
   return 0;
 }

@@ -8,6 +8,10 @@ typedef struct DtsPipeline DtsPipeline;
 DtsPipeline *dts_pipeline_create(const char *, const char *, int,
                                 void (*)(void *, const char *), void *);
 int dts_pipeline_available(int);
+/* Allow the older C++ runtime adapter for audio conversion on webOS 5 and 6. */
+int dts_pipeline_audio_available(void);
+DtsPipeline *dts_pipeline_create_audio(const char *, const char *, int,
+                                      void (*)(void *, const char *), void *);
 /* Check the scoped fallback and pass the actual converted P7 route to the loader. */
 int dts_pipeline_webos5_p7_available(const char *exported_window);
 DtsPipeline *dts_pipeline_create_p7(const char *, const char *, int,
