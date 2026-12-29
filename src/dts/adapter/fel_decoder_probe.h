@@ -8,6 +8,9 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#ifdef NV_WEBOS5_FEL_GRAPH
+#include <atomic>
+#endif
 #include "fel_sink_trace.h"
 #include "fel_au_bridge.h"
 #include "fel_output_probe.h"
@@ -36,6 +39,78 @@ class FelDecoderProbe {
     GType value_type;
   };
 
+#ifdef NV_WEBOS5_FEL_GRAPH
+  struct GraphLog {
+    char *(*name)(void *) = nullptr;
+    const char *(*type)(void *) = nullptr;
+    const char *(*type_name)(GType) = nullptr;
+    void *(*property)(void *, const char *) = nullptr;
+    void *(*pad)(void *, const char *) = nullptr;
+    void *(*peer)(void *) = nullptr;
+    void *(*parent)(void *) = nullptr;
+    void *(*current_caps)(void *) = nullptr;
+    void *(*template_caps)(void *) = nullptr;
+    char *(*caps_string)(const void *) = nullptr;
+    void (*mini_unref)(void *) = nullptr;
+    void (*unref)(void *) = nullptr;
+    void (*free_string)(void *) = nullptr;
+
+    static const char *label(const char *s) { return s ? s : "-"; }
+
+    GParamSpecHead layer_property(void *element, const char *key) const {
+      void *klass = nullptr;
+      std::memcpy(&klass, element, sizeof klass);
+      GParamSpecHead spec{};
+      const void *value = klass ? property(klass, key) : nullptr;
+      if (value) std::memcpy(&spec, value, sizeof spec);
+      return spec;
+    }
+
+    void element(unsigned id, void *parent_bin, void *item, bool configured) const {
+      char *item_name = name(item);
+      char *bin_name = parent_bin ? name(parent_bin) : nullptr;
+      const auto shvc = layer_property(item, "shvc-layer");
+      const auto dolby = layer_property(item, "dolby-vision-layer");
+      std::printf("[fel-webos5-graph] id=%u element=%.48s type=%.48s bin=%.48s "
+                  "binType=%.48s shvc=%.32s/0x%x dolby=%.32s/0x%x configured=%d\n",
+                  id, label(item_name), label(type(item)), label(bin_name),
+                  label(parent_bin ? type(parent_bin) : nullptr),
+                  label(shvc.value_type ? type_name(shvc.value_type) : nullptr), shvc.flags,
+                  label(dolby.value_type ? type_name(dolby.value_type) : nullptr), dolby.flags,
+                  configured ? 1 : 0);
+      free_string(item_name);
+      free_string(bin_name);
+    }
+
+    // Returns a reference to the peer's element so the caller can follow its src pad.
+    void *link(unsigned id, const char *phase, unsigned hop, void *item, const char *direction) const {
+      void *port = pad(item, direction);
+      void *other = port ? peer(port) : nullptr;
+      void *next = other ? parent(other) : nullptr;
+      void *caps = other ? current_caps(other) : nullptr;
+      const bool negotiated = caps != nullptr;
+      if (!caps && other) caps = template_caps(other);
+      char *item_name = name(item);
+      char *other_name = other ? name(other) : nullptr;
+      char *next_name = next ? name(next) : nullptr;
+      char *caps_text = caps ? caps_string(caps) : nullptr;
+      std::printf("[fel-webos5-graph] id=%u phase=%s hop=%u from=%.48s:%s peer=%.48s:%.48s "
+                  "peerType=%.48s padType=%.48s capsSource=%s caps=%.240s\n",
+                  id, phase, hop, label(item_name), direction, label(next_name), label(other_name),
+                  label(next ? type(next) : nullptr), label(other ? type(other) : nullptr),
+                  negotiated ? "current" : caps ? "template" : "-", label(caps_text));
+      free_string(caps_text);
+      free_string(next_name);
+      free_string(other_name);
+      free_string(item_name);
+      if (caps) mini_unref(caps);
+      if (other) unref(other);
+      if (port) unref(port);
+      return next;
+    }
+  };
+#endif
+
   struct Observation {
     void *(*get_object)(const GValue *) = nullptr;
     void *(*find_property)(void *, const char *) = nullptr;
@@ -55,6 +130,12 @@ class FelDecoderProbe {
     std::shared_ptr<FelOutputProbe> output;
     std::shared_ptr<FelParserRelay> relay;
     void *parser = nullptr, *dv_bin = nullptr;
+#ifdef NV_WEBOS5_FEL_GRAPH
+    GraphLog graph;
+    std::atomic<unsigned> graph_elements{0};
+    unsigned graph_id = 0;
+    bool graph_enabled = false;
+#endif
   };
 
   void *gst = nullptr;
@@ -128,6 +209,13 @@ class FelDecoderProbe {
         std::fflush(stdout);
       }
     }
+#ifdef NV_WEBOS5_FEL_GRAPH
+    if (observation->graph_enabled &&
+        observation->graph_elements.fetch_add(1, std::memory_order_relaxed) < 64) {
+      observation->graph.element(observation->graph_id, observation->get_object(args),
+                                 element, configured);
+    }
+#endif
     std::lock_guard<std::mutex> lock(observation->lock);
     ++observation->elements;
     if (shvc && (!observation->decoder[0] || (!observation->dv_layer && dolby))) {
@@ -259,6 +347,26 @@ public:
         lookup(observation->find_property, "g_object_class_find_property") &&
         lookup(observation->type_name, "g_type_name_from_instance") && pin_callback_code()) {
       const GType type = bin_type();
+#ifdef NV_WEBOS5_FEL_GRAPH
+      if (diagnostics) {
+        auto &g = observation->graph;
+        g.type = observation->type_name;
+        g.property = observation->find_property;
+        g.free_string = observation->gfree;
+        observation->graph_id = trace_id;
+        observation->graph_enabled =
+          lookup(g.name, "gst_object_get_name") && lookup(g.type_name, "g_type_name") &&
+          lookup(g.pad, "gst_element_get_static_pad") && lookup(g.peer, "gst_pad_get_peer") &&
+          lookup(g.parent, "gst_pad_get_parent_element") &&
+          lookup(g.current_caps, "gst_pad_get_current_caps") &&
+          lookup(g.template_caps, "gst_pad_get_pad_template_caps") &&
+          lookup(g.caps_string, "gst_caps_to_string") && lookup(g.mini_unref, "gst_mini_object_unref") &&
+          lookup(g.unref, "gst_object_unref");
+        std::printf("[fel-webos5-graph] id=%u enabled=%d\n", trace_id,
+                    observation->graph_enabled ? 1 : 0);
+        std::fflush(stdout);
+      }
+#endif
       void *bin_class = class_ref(type);
       if (bin_class) {
         signal = signal_lookup("deep-element-added", type);
@@ -278,6 +386,39 @@ public:
   FelAuBridge *au_bridge() const { return whole_au.get(); }
   const char *relay_error() const { return relay ? relay->error() : "parser relay unavailable"; }
 
+#ifdef NV_WEBOS5_FEL_GRAPH
+  void log_graph(const char *phase) const {
+    GraphLog graph;
+    unsigned id, count;
+    void *parser = nullptr;
+    bool has_dv_bin, has_decoder;
+    {
+      std::lock_guard<std::mutex> life(lifetime);
+      if (!result || !result->graph_enabled) return;
+      std::lock_guard<std::mutex> lock(result->lock);
+      graph = result->graph;
+      id = result->graph_id;
+      count = result->elements;
+      has_dv_bin = result->dv_bin != nullptr;
+      has_decoder = result->video_decoder != nullptr;
+      if (result->parser) parser = result->ref(result->parser);
+    }
+    // Query the live pads outside the observer lock. Linking can emit signals.
+    std::printf("[fel-webos5-graph] id=%u phase=%s elements=%u parser=%d dvBin=%d decoder=%d\n",
+                id, phase, count, parser ? 1 : 0, has_dv_bin ? 1 : 0, has_decoder ? 1 : 0);
+    if (parser) {
+      if (void *upstream = graph.link(id, phase, 0, parser, "sink")) graph.unref(upstream);
+      void *item = parser;
+      for (unsigned hop = 1; item && hop <= 5; ++hop) {
+        void *next = graph.link(id, phase, hop, item, "src");
+        graph.unref(item);
+        item = next;
+      }
+      if (item) graph.unref(item);
+    }
+    std::fflush(stdout);
+  }
+#endif
   const char *arm_parser() {
     // The worker still owns the startup hook. No video has been fed yet.
     if (!result || !relay) return "parser relay unavailable";

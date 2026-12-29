@@ -652,6 +652,9 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   p->error.clear(); p->loaded = true; p->needs_audio = needs_audio;
 #ifdef NV_DV_FEL
   if (p->shvc_enabled && !p->fel_frame_reported) stage(p,"fel-state","Starfish Load accepted");
+#ifdef NV_WEBOS5_FEL_GRAPH
+  if (p->shvc_enabled) p->fel_probe.log_graph("after-load");
+#endif
   fel_probe_progress(p);
   if (p->poisoned || !fel_whole_au_ok(p)) return 0;
   fel_output_progress(p);
@@ -734,8 +737,14 @@ static int feed(void *ctx,const DtsFrame *f) {
       if (p->shvc_relay_deadline.time_since_epoch().count() == 0) {
         p->shvc_relay_deadline = now + std::chrono::milliseconds(1500);
         stage(p, "fel-state", "SHVC/FEL C waiting for linked parser and DV bin");
+#ifdef NV_WEBOS5_FEL_GRAPH
+        p->fel_probe.log_graph("first-wait");
+#endif
       }
       if (now < p->shvc_relay_deadline) return 0;
+#ifdef NV_WEBOS5_FEL_GRAPH
+      p->fel_probe.log_graph("relay-timeout");
+#endif
       p->error = std::string("SHVC/FEL C unavailable: ") + why;
       p->poisoned = true;
       stage(p, "fel-state", p->error.c_str());
@@ -743,6 +752,9 @@ static int feed(void *ctx,const DtsFrame *f) {
     }
     p->shvc_relay_armed = true;
     stage(p, "fel-state", "SHVC/FEL C parser relay armed before video Feed");
+#ifdef NV_WEBOS5_FEL_GRAPH
+    p->fel_probe.log_graph("relay-armed");
+#endif
   }
 #endif
   try {

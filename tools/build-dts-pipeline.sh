@@ -49,7 +49,7 @@ for abi in 0 1; do
 done
 
 # Preserve the firmware's webOS 4+ C++ ABI on the webOS 5 fallback.
-"$cxx" "${diag_flags[@]}" -std=c++11 -O2 -fPIC -shared -D_GLIBCXX_USE_CXX11_ABI=1 \
+"$cxx" "${diag_flags[@]}" -std=c++11 -O2 -fPIC -shared -D_GLIBCXX_USE_CXX11_ABI=1 -DNV_WEBOS5_FEL_GRAPH \
   -Isrc -Isrc/dts/adapter src/dts/adapter/starfish.cpp src/dts/adapter/webos5_compat.cpp "$tmp/js.o" \
   -Wl,--wrap=_ZSt28__throw_bad_array_new_lengthv \
   -o "$output/dts-starfish-webos5-compat.so" -ldl -pthread
