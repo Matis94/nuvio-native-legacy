@@ -11,10 +11,15 @@ static inline const char *torbox_card_filename(const CatItem *item) {
   return item->arquivoTorBox.nome[0] ? item->arquivoTorBox.nome : item->titulo;
 }
 
+static inline int torbox_card_sem_arte(const CatItem *item) {
+  return item && torbox_file_kind(item->tipo, item->imdb) &&
+         !item->poster[0] && !item->backdrop[0];
+}
+
 static inline void torbox_card_cover(GfxRect rect, float raio, const CatItem *item, float alpha) {
   const char *format = torbox_file_format(torbox_card_filename(item));
   int mp4 = !strcmp(format, "MP4");
-  gfx_cor(rect, raio, mp4 ? .12f : .095f, mp4 ? .15f : .18f, mp4 ? .26f : .22f, alpha);
+  gfx_cor(rect, raio, 0, 0, 0, alpha);
   float h = fminf(rect.h * .34f, rect.w * .58f), w = h * .88f;
   GfxRect file = {rect.x + (rect.w - w) * .5f, rect.y + (rect.h - h) * .5f, w, h};
   gfx_cor(file, .15f, mp4 ? .20f : .13f, mp4 ? .25f : .31f, mp4 ? .41f : .35f, alpha);

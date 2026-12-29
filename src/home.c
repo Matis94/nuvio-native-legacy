@@ -821,7 +821,7 @@ static float homeConteudoDireita(void) { return NV_TELA_W - homeMargemDireita();
 static float homeLarguraUtil(void) {
   return fmaxf(120.0f, homeConteudoDireita() - homeConteudoX());
 }
-static float painelTorBoxLargura(int r) {
+static float reservaDireitaCatalogo(int r) {
   const Fileira *f = &fileiras[r];
   if (!fileiraTorBox(f) || (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_NORMAL) ||
       homeRetratoTelefone() || homeLarguraUtil() < 1000.0f) return 0;
@@ -1293,6 +1293,10 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
   // nao ha mais um cartao por cima do vazio; a arte nova entra quando chegar.
   // "Arte indisponível" (titulo sem arte nenhuma) continua sendo desenhado.
   if (esperando) return;
+  if (torbox_card_sem_arte(item)) {
+    gfx_cor(r, 0, 0, 0, 0, alpha);
+    return;
+  }
   gfx_cor(bloco, 0.035f, 0.075f, 0.082f, 0.098f, alpha * 0.92f);
   { TxtLinha t = txt_linha(TXT_HERO_META,
                             esperando ? "Carregando arte…" : "Arte indisponível",
@@ -1986,7 +1990,7 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
   float passo = passoFil(r);
   float esq   = (float)col * passo;
   float dir   = esq + larguraFil(r) + xOffTipo(fileiras[r].tipo);
-  float painel = painelTorBoxLargura(r);
+  float painel = reservaDireitaCatalogo(r);
   float util  = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
   // PALCO: a ficha a direita do foco entra na tela junto com ele.
   if (fileiras[r].tipo == FILEIRA_PALCO) {
@@ -2026,7 +2030,7 @@ static float toqueHomeMaxY(void) {
 static float toqueHomeMaxX(int r) {
   int n = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
   float extra = r == expFileira ? fmaxf(0.0f, alturaFil(r) * NV_EXP_ASPECTO - larguraFil(r)) * expAbre : 0.0f;
-  float painel = painelTorBoxLargura(r);
+  float painel = reservaDireitaCatalogo(r);
   float util = homeLarguraUtil() - (painel > 0 ? painel + 22.0f : 0.0f);
   // PALCO: os cards se apinham ao redor do foco (palcoGeo) — o alcance segue
   // a extensao comprimida, senao sobra um vao morto no fim da rolagem.
@@ -4583,6 +4587,25 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
     memcpy(dst, t, w + 1); }
 }
 
+static void desenhaNomeArquivoHero(const CatItem *item, float x, float top,
+                                    float bottom, float alpha) {
+  static const struct { TxtEstilo estilo; float leading; } tamanhos[] = {
+    {TXT_TITULO3, 54.0f}, {TXT_CALLOUT, 36.0f}, {TXT_CAPTION2, 26.0f}, {TXT_MINI, 20.0f}
+  };
+  if (alpha <= 0.004f) return;
+  const char *nome = torbox_card_filename(item);
+  const float largura = homeLarguraUtil();
+  float altura;
+  size_t i;
+  for (i = 0; ; ++i) {
+    altura = arquivo_bloco(tamanhos[i].estilo, nome, 0, 0, 0, 0, 0,
+                           largura, tamanhos[i].leading, 0);
+    if (altura <= bottom - top || i + 1 == sizeof tamanhos / sizeof tamanhos[0]) break;
+  }
+  arquivo_bloco(tamanhos[i].estilo, nome, 245, 246, 250, x, fmaxf(top, bottom - altura),
+                largura, tamanhos[i].leading, alpha);
+}
+
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
@@ -4653,7 +4676,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // fundo, e a observação volta a ser permitida quando a Home recupera o
   // primeiro plano.
   // O titulo que SAI deslizando so e lido: quem observa e o que fica.
-  const char *urlLogo = ci ? ((!principal || detail_aberto() || player_aberto())
+  const int arquivoSemArte = torbox_card_sem_arte(ci);
+  const char *urlLogo = ci && !arquivoSemArte ? ((!principal || detail_aberto() || player_aberto())
                               ? artehero_logo_sessao(ci)
                               : artehero_logo_sessao_observar(ci)) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
@@ -4742,7 +4766,9 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   logoH = copy.logoHeight;
   float ySin = copy.synopsis, ySec = copy.secondary, yMeta = copy.meta;
   float logoY = copy.logo - cin * NV_CINEMA_DESCE;
-  if (tlogo) {
+  if (arquivoSemArte) {
+    desenhaNomeArquivoHero(ci, x, minTop, logoY + logoH, aTexto * (1.0f - cin));
+  } else if (tlogo) {
     float ap = tex_aspecto(urlLogo);
     if (ap <= 0.0f) ap = 4.0f;
     float hTit = logoH, wTit = hTit * ap;
@@ -5823,7 +5849,7 @@ static void alvoCard(float x, float y, float w, float h, int r, int c) {
   if (!ponteiro_ativo()) return;
   if (fileiraTorBox(&fileiras[r]) && c < fileiras[r].n) h += NV_POSTER_COPY_H;
   if (y < topo) { h -= topo - y; y = topo; }
-  float painel = painelTorBoxLargura(r);
+  float painel = reservaDireitaCatalogo(r);
   if (painel > 0.0f) w = fminf(w, homeConteudoDireita() - painel - 22.0f - x);
   if (homeRetratoTelefone()) {
     float dir = fminf(x + w, homeConteudoDireita());
@@ -6923,35 +6949,6 @@ static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, flo
 // 1 enquanto o pintarCartao desenha a arte POR CIMA do trailer (No card): o
 // esqueleto opaco de baixo taparia o furo.
 static int arteSobreTrailer;
-static void desenhaPainelTorBox(int r, float y, float w, float alpha) {
-  if (focoHero || foco.fileira != r || foco.coluna >= fileiras[r].n) return;
-  const CatItem *item = cat_item_exato(fileiraItemIndice(&fileiras[r], foco.coluna));
-  if (!item || !torbox_file_kind(item->tipo, item->imdb)) return;
-  const float pad = 20.0f, inner = w - 2.0f * pad, x = homeConteudoDireita() - w;
-  const int reconhecido = item->arquivoTorBox.midia != TORBOX_MEDIA_FILE;
-  const char *nome = torbox_card_filename(item);
-  const float top = corteFileiras(), bottom = NV_TELA_H - 18.0f;
-  if (y >= bottom || y + alturaFil(r) <= top) return;
-  const float chrome = 2.0f * pad + (reconhecido ? 74.0f : 30.0f);
-  TxtEstilo estilo = TXT_CAPTION2;
-  float leading = 28.0f;
-  float box = chrome + arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, inner, leading, 0);
-  if (box > bottom - top) {
-    estilo = TXT_MINI;
-    leading = 20.0f;
-    box = chrome + arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, inner, leading, 0);
-  }
-  y = fmaxf(top, fminf(y, bottom - box));
-  gfx_cor((GfxRect){x, y, w, box}, 12.0f / box, .105f, .12f, .16f, alpha);
-  y += pad;
-  if (reconhecido) {
-    TxtLinha titulo = txt_linha_corta(TXT_CALLOUT, item->titulo, 245, 246, 250, 255, inner);
-    txt_desenhar_alpha(titulo, x + pad, y, alpha);
-    y += 44.0f;
-  }
-  txt_desenhar_alpha(txt_linha_corta(TXT_MINI, item->genero, 185, 198, 219, 255, inner), x + pad, y, alpha);
-  arquivo_bloco(estilo, nome, 232, 236, 245, x + pad, y + 30.0f, inner, leading, alpha);
-}
 
 static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho, GLuint t,
                             const CatItem *cItem, float f, float raio, float aArte,
@@ -8128,7 +8125,7 @@ static void home_desenhar_(Uint32 agora) {
       }
 
       if (tipo == FILEIRA_PALCO) palcoPasso(r, agora);
-      const float painelTB = painelTorBoxLargura(r);
+      const float painelTB = reservaDireitaCatalogo(r);
       const float fimTB = painelTB > 0 ? homeConteudoDireita() - painelTB - 22.0f : NV_TELA_W;
       if (painelTB > 0) gfx_recorte(0.0f, corte, fimTB, NV_TELA_H - corte);
       // CARD "VER TUDO" no fim da fileira. Desenhado antes do laco dos cartazes
@@ -8484,12 +8481,8 @@ static void home_desenhar_(Uint32 agora) {
           }
         }
       }
-      if (tipo == FILEIRA_HEROI_DIVIDIDO)
+      if (tipo == FILEIRA_HEROI_DIVIDIDO || painelTB > 0)
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
-      if (painelTB > 0) {
-        gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
-        desenhaPainelTorBox(r, cardY, painelTB, grupoFil);
-      }
       tex_pedido_fora(0);
       // EM MOVIMENTO: pede a arte do proximo card que vai entrar na borda,
       // antes de a rolagem chegar nele. Parado, o lookahead de repouso cobre.

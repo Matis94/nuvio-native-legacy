@@ -97,11 +97,14 @@ static int nSinopse;
 static int nHolofote, stageTitleDraws, stageTextDraws;
 static GfxRect stageTitleRect, stageGenreRect;
 static float stageBadgeWidth;
+static int capturaArquivoHero, fundosPretosArquivo;
+static char nomeArquivoHero[1024];
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c, float d, float e, float g, float h) {
   if (m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO) nHolofote++;
   if (m == GFX_COR && d > 0.9f && e > 0.7f && g < 0.2f) stageBadgeWidth = r.w;
   (void)r; (void)t; (void)m; (void)f; (void)a; (void)b; (void)c; (void)d; (void)e; (void)g; (void)h; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
+  if (capturaArquivoHero && cr == 0 && cg == 0 && cb == 0 && a == 1) fundosPretosArquivo++;
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, a);
 }
 GLuint tex_obter_logo_larg(const char *c, float l) { (void)c; (void)l; return 0; }
@@ -123,8 +126,14 @@ float badge_imdb(float x, float y, int n, int e, float a) {
 }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   (void)e; (void)r; (void)g; (void)b; (void)a;
+  if (capturaArquivoHero) {
+    size_t n = strlen(nomeArquivoHero), parte = strlen(s);
+    assert(n + parte < sizeof nomeArquivoHero);
+    memcpy(nomeArquivoHero + n, s, parte + 1);
+  }
   return (TxtLinha){1, (int)strlen(s) * 16, 24, 0, 0};
 }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return (int)strlen(s) * 16; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                        float x, float y, float w, float leading, float a, int max) {
   (void)s; (void)r; (void)g; (void)b;
@@ -825,14 +834,14 @@ int main(void) {
                     + (ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f))) < 0.01f);
   }
 
-  // The personal-file preview uses the same horizontal limits as the remote.
+  // The catalog's right reserve is included in the remote scroll limits.
   // Every slot remains reachable in both directions, including See all.
   {
     const Fileira anterior = fileiras[0];
     fileiras[0] = (Fileira){.tipo = FILEIRA_POSTER, .n = 12, .verTudo = 1,
                             .catTipo = "other", .catId = "torrentio-torbox-webdl", .escala = 1};
-    const float area = homeLarguraUtil() - painelTorBoxLargura(0) - 22.0f;
-    assert(painelTorBoxLargura(0) > 0);
+    const float area = homeLarguraUtil() - reservaDireitaCatalogo(0) - 22.0f;
+    assert(reservaDireitaCatalogo(0) > 0);
     float anteriorX = 0;
     for (int c = 0; c <= fileiras[0].n; ++c) {
       anteriorX = alvoScrollFil(0, c, anteriorX, 0);
@@ -843,6 +852,20 @@ int main(void) {
     assert(anteriorX == 0);
     const int heroAnterior = focoHero, rAnterior = foco.fileira, cAnterior = foco.coluna;
     CatItem file = {.imdb = "torbox:webdl-4321", .tipo = "other", .titulo = "video.mp4"};
+    snprintf(file.arquivoTorBox.nome, sizeof file.arquivoTorBox.nome,
+             "Dolby.Vision.FEL.Późny.Wieczór.Próba.Odtwarzania.2160p.DV."
+             "PlikBezKrótkiejNazwy.DługiNieprzerwanyFragmentNazwy."
+             "PlikWersjaFinalnaDługiNieprzerwanyFragmentNazwy.2025.10bit.mkv");
+    capturaArquivoHero = 1;
+    desenhaPlaceholderHero((GfxRect){0, 0, 1280, 540}, &file, 1, 0);
+    assert(fundosPretosArquivo == 1 && !nomeArquivoHero[0]);
+    int desenhos = stageTextDraws;
+    desenhaNomeArquivoHero(&file, 100, 54, 350, 1);
+    assert(stageTextDraws > desenhos + 1 && !strcmp(nomeArquivoHero, file.arquivoTorBox.nome));
+    capturaArquivoHero = 0;
+    strcpy(file.poster, "https://image.test/poster.jpg");
+    assert(!torbox_card_sem_arte(&file));
+    file.poster[0] = 0;
     int idx = cat_acrescentar(&file);
     assert(idx >= 0);
     fileiras[0].ini = idx;
