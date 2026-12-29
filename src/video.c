@@ -874,11 +874,6 @@ static int dtsHabilitado, dtsTentou, dtsRevisao, dtsLoadRevisao, dtsFalhaLogada;
 #ifdef NV_MP4_BD_TEST
 static int mp4TestEnabled,mp4TestPending,mp4TestStarted,mp4Hdr10Base;
 #endif
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-/* Native source-info and the MKV probe can identify MP4 without a URL suffix. */
-static unsigned mp4FelContainerSession;
-static int mp4FelProbeEnabled, mp4FelProbeChecked, mp4FelSelected;
-#endif
 /* Retry of an MP4 the TV player rejected with error 100 (video_mp4_test.h):
  * mp4Plain holds for every converter start of this source. */
 static int mp4Plain;
@@ -1419,14 +1414,6 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     nv_seek_ok(&seekRetry);
   }
   if (strstr(p, "sourceInfo")) {
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-    if (!dtsSessao) {
-      char container[16]="";
-      js_texto(p,NULL,"container",container,sizeof container);
-      if (!strcasecmp(container,"mp4") || !strcasecmp(container,"mov"))
-        __atomic_store_n(&mp4FelContainerSession,minhaSessao,__ATOMIC_RELEASE);
-    }
-#endif
     { const char *q = strstr(p, "\"seekable\":");
       srcSeekable = q ? (strncmp(q + 11, "true", 4) == 0) : -1;
       q = strstr(p, "\"trickable\":");
@@ -2890,10 +2877,6 @@ static void *lerMkv(void *arg) {
     { int cont = mkv_ultimo_contentor();
       if (mkv_contentor_definitivo(cont) && mkvFioSessao == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE) &&
           !strcmp(url, urlAtual)) {
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-        if (cont==MKV_CONT_MP4)
-          __atomic_store_n(&mp4FelContainerSession,mkvFioSessao,__ATOMIC_RELEASE);
-#endif
         char m[96];
         printf("[mkv] nao e Matroska (%s no comeco do arquivo): sem nova tentativa\n",
                mkv_contentor_nome(cont));
@@ -3134,76 +3117,6 @@ static long agoraMs(void) {
 }
 
 static int tocarInterno(const char *url, int comDV);
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-typedef struct {
-  char url[NV_MEDIA_URL_MAX], headers[sizeof cabsHttp];
-  unsigned session;
-  volatile int cancelled;
-  int finished, supported;
-} Mp4FelJob;
-
-static pthread_mutex_t mp4FelProbeLock=PTHREAD_MUTEX_INITIALIZER;
-static Mp4FelJob *mp4FelJob;
-
-static void *mp4FelProbeWorker(void *arg) {
-  Mp4FelJob *job=arg;
-  const int supported=dts_engine_probe_mp4_fel(job->url,job->headers,&job->cancelled);
-  pthread_mutex_lock(&mp4FelProbeLock);
-  const int current=mp4FelJob==job;
-  if (current) { job->supported=supported; job->finished=1; }
-  pthread_mutex_unlock(&mp4FelProbeLock);
-  if (!current) free(job);
-  return NULL;
-}
-
-static void mp4FelDropProbe(void) {
-  pthread_mutex_lock(&mp4FelProbeLock);
-  Mp4FelJob *job=mp4FelJob;
-  mp4FelJob=NULL;
-  if (job && !job->finished) {
-    mp4FelProbeChecked=0;
-    __atomic_store_n(&job->cancelled,1,__ATOMIC_RELAXED);
-  } else free(job);
-  pthread_mutex_unlock(&mp4FelProbeLock);
-}
-
-/* Main thread. The URI player keeps its current route until metadata proves
- * the file is a supported P7 MP4. Only a pending native error retry waits. */
-static int mp4FelProbePump(void) {
-  if (!mp4FelProbeEnabled || !ajustes_dv_fel() || semDVForcado || !ligado || modoLoad ||
-      !urlAtual[0] || dtsSessao || dtsTentou || falhou || terminou || tbq_ativo()) {
-    if (mp4FelJob) mp4FelDropProbe();
-    return 0;
-  }
-  const unsigned session=__atomic_load_n(&sessao,__ATOMIC_ACQUIRE);
-  if (!mp4FelProbeChecked &&
-      (fonteMp4 || nv_url_e_mp4(urlAtual) ||
-       (session && __atomic_load_n(&mp4FelContainerSession,__ATOMIC_ACQUIRE)==session))) {
-    mp4FelProbeChecked=1;
-    Mp4FelJob *job=calloc(1,sizeof *job);
-    if (!job) return 0;
-    job->session=session;
-    snprintf(job->url,sizeof job->url,"%s",urlAtual);
-    snprintf(job->headers,sizeof job->headers,"%s",cabsHttp);
-    pthread_t thread;
-    pthread_mutex_lock(&mp4FelProbeLock);
-    mp4FelJob=job;
-    const int failed=pthread_create(&thread,NULL,mp4FelProbeWorker,job)!=0;
-    if (failed) mp4FelJob=NULL;
-    pthread_mutex_unlock(&mp4FelProbeLock);
-    if (failed) { free(job); return 0; }
-    pthread_detach(thread);
-  }
-  if (!mp4FelJob) return 0;
-  pthread_mutex_lock(&mp4FelProbeLock);
-  Mp4FelJob *job=mp4FelJob;
-  const int waiting=!job->finished && job->session==session;
-  if (!waiting && job->finished && job->supported && job->session==session) mp4FelSelected=1;
-  pthread_mutex_unlock(&mp4FelProbeLock);
-  if (!waiting) mp4FelDropProbe();
-  return waiting;
-}
-#endif
 /* Playback's probe has its own engine. The track picker's hold-OK probe
  * remains independent, and a late result cannot affect a new title. */
 typedef struct {
@@ -3711,11 +3624,6 @@ static int tocarFonte(const char *url, int modoTrailer) {
   dvNao = 0; dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
   nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = 0.0;
   dvHabilitado = dvLiberadoNestaTv();
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-  mp4FelDropProbe();
-  mp4FelProbeEnabled=dvHabilitado && ajustes_dv_fel();
-  mp4FelProbeChecked=mp4FelSelected=0;
-#endif
   fflush(stdout);
   // O modo vale para esta fonte e para os recarregar dela (tocarInterno).
   modoLoad = video_modo_live_consumir();
@@ -4171,21 +4079,9 @@ void video_bombear(void) {
   }
 #endif
   dlBombear();
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-  const int mp4FelWaiting=mp4FelProbePump();
-#endif
   if (dtsSessao) bombearDts();
   else if (tbq_ativo()) { /* TorBox's stream (AAC, SDR): no DTS converter, no Dolby Vision path */ }
 #ifdef NV_MP4_BD_TEST
-#ifdef NV_DV_FEL
-  else if (mp4FelWaiting && (mp4TestPending || mp4PlainPending)) { /* Prefer verified FEL. */ }
-  else if (mp4FelSelected && ajustes_dv_fel() && !semDVForcado && ligado && !modoLoad &&
-           urlAtual[0] && !dtsTentou && !falhou && !terminou) {
-    dtsModoDv=dvHabilitado=1; dvNao=0; extSoAudio=0;
-    mp4PlainPending=mp4Plain=0;
-    if (iniciarDts(-1) || dtsTentou) mp4TestPending=0;
-  }
-#endif
   else if(mp4TestPending && ligado && !modoLoad && urlAtual[0] && !dtsTentou) {
     dtsModoDv=1;
     if(iniciarDts(-1) || dtsTentou)mp4TestPending=0;
@@ -4313,11 +4209,7 @@ void video_bombear(void) {
   if (fundoVigiar(SDL_GetTicks()) && (fundoRet || fundoDesistiu)) return;
   // An error (or stall) on TorBox's burned stream: back to the original.
   if (reconErroPend && tbq_ativo()) { reconErroPend = 0; nv_recon_zerar(&recon); (void)tbq_erro_player(reconErroRede ? 1 : 0); }
-  if (reconErroPend
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-      && !mp4FelWaiting
-#endif
-     ) {
+  if (reconErroPend) {
     int antes = recon.tentativa;
     reconErroPend = 0;
     if (reconPermitida && urlAtual[0] && (reconIniciou || recon.tentativa) &&
@@ -4725,9 +4617,6 @@ void video_parar(void) {
 #ifdef NV_MP4_BD_TEST
   mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
   mp4PlainPending=mp4PlainPlayed=mp4Plain=0;
-#ifdef NV_DV_FEL
-  mp4FelProbeEnabled=mp4FelProbeChecked=mp4FelSelected=0;
-#endif
 #endif
   tbq_tocar(); tbqSegura = -1;
   nv_recon_zerar(&recon);
@@ -4752,9 +4641,6 @@ static void pararSessaoRota(int keepHls) {
   /* Invalidate native callbacks before closing the DTS worker. A closing
    * pipeline must not queue an error for the replacement source. */
   __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-  if (mp4FelJob) mp4FelDropProbe();
-#endif
 #ifdef NV_WEBOS_HLS_TEST
   if (!keepHls) hlsParar();
 #else
@@ -4984,9 +4870,6 @@ static void dtsVoltarNativo(const char *motivo) {
 #ifdef NV_MP4_BD_TEST
   mp4TestStarted=mp4Hdr10Base=0;
   mp4PlainPending=0;
-#ifdef NV_DV_FEL
-  mp4FelSelected=0;
-#endif
   if(mp4Plain && !mp4PlainPlayed) {
     mp4Plain=0;
     dtsEstado=0;
@@ -5217,12 +5100,6 @@ static int iniciarDts(int stream) {
     selected.channels = dvAudioCanais[mkvAudio];
     ordinal = mkvAudio; count = dvAudios; trocada = 1;
   }
-#if defined(NV_DV_FEL) || defined(NV_WEBOS_HLS_TEST)
-  int felRequested=dvFelSelecionado();
-#if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-  felRequested=felRequested || (mp4FelSelected && ajustes_dv_fel());
-#endif
-#endif
 #ifdef NV_WEBOS_HLS_TEST
   int earc_candidate = 0;
 #ifdef NV_EARC_TEST
@@ -5230,7 +5107,7 @@ static int iniciarDts(int stream) {
   earc_candidate = earcTrueHdAvailable(selected.codec) ||
                    ((earc & DTS_EARC_DTSHD_MA) && nv_audio_mkv_dts(selected.codec));
 #endif
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !felRequested && !earc_candidate) {
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelSelecionado() && !earc_candidate) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5238,7 +5115,7 @@ static int iniciarDts(int stream) {
     // HLS carries Dolby Vision only through the P7 -> P8.1 conversion, and its
     // probe rejects any other Dolby Vision source. P5/P8, or P7 without that
     // conversion, keep the existing converter instead of ending in an HLS error.
-    // The MKV probe gives the profile; the MP4 FEL probe only classifies P7, so the TV's own
+    // The MKV probe gives the profile; MP4 has no such probe, so the TV's own
     // hdrType counts too (MP4 DV with audio from another source ended in
     // "cannot use HLS without P7 conversion", Dexter on the C5, 23/11).
     if (dts && !dv7 && (dvMkvPerfil || !strcmp(vidHdr, "DolbyVision"))) {
@@ -5310,7 +5187,7 @@ static int iniciarDts(int stream) {
   dts_playback_next_earc(ajustes_lossless_earc() ? earcFormats : NULL);
 #endif
 #ifdef NV_DV_FEL
-  dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && felRequested);
+  dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && dvFelSelecionado());
   dts_playback_next_fel_diagnostics(ajustes_fel_diagnostics());
 #endif
 #ifdef NV_DV7_MAPPING_TEST

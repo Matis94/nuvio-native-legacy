@@ -75,12 +75,8 @@ void dts_engine_allow_p7(DtsEngine *, int enabled);
 void dts_engine_earc(DtsEngine *, unsigned formats);
 #endif
 #ifdef NV_DV_FEL
-/* Enable the FEL parser relay for a compatible P7 source before opening it. */
+/* Enable the FEL parser relay for a compatible P7 MKV before opening it. */
 void dts_engine_enable_fel(DtsEngine *, int enabled);
-#ifdef NV_MP4_BD_TEST
-/* Bounded metadata probe. A positive result is revalidated by open. */
-int dts_engine_probe_mp4_fel(const char *url, const char *headers, volatile int *cancel);
-#endif
 typedef struct { uint64_t video, el; } DtsVideoBytes;
 /* Worker only. Total video bytes and their FEL enhancement layer in (start_ns, end_ns]. */
 int dts_engine_video_bytes(DtsEngine *, int64_t start_ns, int64_t end_ns, DtsVideoBytes *bytes);

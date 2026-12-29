@@ -4,55 +4,6 @@
 #undef main
 void dts_engine_cancel(DtsEngine *engine) { (void)engine; }
 void capmkv_zerar(void) {}
-static int test_fel_enabled;
-static atomic_int fel_probes, fel_probe_cancelled;
-
-int ajustes_dv_fel(void) { return test_fel_enabled; }
-
-int dts_engine_probe_mp4_fel(const char *url,const char *headers,volatile int *cancel) {
-  assert(!strcmp(headers,"X-Test: FEL"));
-  atomic_fetch_add(&fel_probes,1);
-  if (strstr(url,"cancel")) {
-    while (!__atomic_load_n(cancel,__ATOMIC_RELAXED)) SDL_Delay(1);
-    atomic_store(&fel_probe_cancelled,1);
-    return 0;
-  }
-  return strstr(url,"p7")!=NULL;
-}
-
-static void check_fel_probe(void) {
-  ligado=1;
-  falhou=terminou=dtsTentou=semDVForcado=0;
-  mp4FelProbeEnabled=1;
-  fonteMp4=0;
-  strcpy(cabsHttp,"X-Test: FEL");
-
-  strcpy(urlAtual,"https://fixture.invalid/p7.mp4");
-  assert(!mp4FelProbePump() && !mp4FelJob); /* Setting off. */
-  test_fel_enabled=1;
-  strcpy(urlAtual,"https://fixture.invalid/p7.mkv");
-  assert(!mp4FelProbePump() && !mp4FelJob);
-  assert(!atomic_load(&fel_probes));
-
-  strcpy(urlAtual,"https://fixture.invalid/p8.mp4");
-  for (int i=0; mp4FelProbePump(); i++) { assert(i<2000); SDL_Delay(1); }
-  assert(!mp4FelSelected && atomic_load(&fel_probes)==1);
-
-  mp4FelProbeChecked=0;
-  strcpy(urlAtual,"https://fixture.invalid/p7");
-  eventoPayload("{\"sourceInfo\":{\"container\":\"MP4\"}}",sessao);
-  for (int i=0; mp4FelProbePump(); i++) { assert(i<2000); SDL_Delay(1); }
-  assert(mp4FelSelected && atomic_load(&fel_probes)==2);
-
-  mp4FelProbeChecked=mp4FelSelected=0;
-  strcpy(urlAtual,"https://fixture.invalid/cancel.mp4");
-  assert(mp4FelProbePump());
-  pararSessao();
-  for (int i=0; !atomic_load(&fel_probe_cancelled); i++) { assert(i<2000); SDL_Delay(1); }
-  assert(!mp4FelJob && !mp4FelSelected && atomic_load(&fel_probes)==3);
-  mp4FelProbeEnabled=test_fel_enabled=ligado=0;
-  cabsHttp[0]=urlAtual[0]=0;
-}
 static int loads;
 static char loaded[NV_MEDIA_URL_MAX + 4096];
 static int native_opacity, opacity_calls;
@@ -177,7 +128,6 @@ int main(void) {
   dtsSessao=NULL;midia[0]=0;temEstilo=0;ligado=0;
 
   dtsSessao=NULL;
-  check_fel_probe();
   check_buffer_hud();
   posSeg=10;durSeg=100;bufferSeg=20;
   movie_snapshot=(DtsBufferInfo){.contiguous_bytes=200,.capacity_bytes=256,.total=1000};

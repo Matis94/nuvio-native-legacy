@@ -58,34 +58,8 @@ def dac3(raw):
             | (lfe << 10) | ((size // 2) << 5)).to_bytes(3, 'big')
 
 
-def parameter_sets(stream, omit_sps=False):
-    hvcc = unhex(stream['extradata'])
-    pos, out = 23, b''
-    for _ in range(hvcc[22]):
-        count = int.from_bytes(hvcc[pos+1:pos+3], 'big')
-        pos += 3
-        for _ in range(count):
-            size = int.from_bytes(hvcc[pos:pos+2], 'big')
-            pos += 2
-            if not omit_sps or (hvcc[pos] >> 1) & 63 != 33:
-                out += size.to_bytes(4, 'big') + hvcc[pos:pos+size]
-            pos += size
-    return out
-
-
-def wrapped_el(raw):
-    out = b''
-    while raw:
-        size = int.from_bytes(raw[:4], 'big')
-        assert 2 <= size <= len(raw) - 4
-        out += (size+2).to_bytes(4, 'big') + b'\x7e\x01' + raw[4:4+size]
-        raw = raw[4+size:]
-    return out
-
-
 def write(kind, variant, reverse=False):
-    single_p7 = variant.startswith('p7-single')
-    single = single_p7 or variant.startswith('p8') or variant == 'p5'
+    single = variant.startswith('p8') or variant == 'p5'
     zero = variant.startswith('p8-zero') or variant == 'p8-unknown'
     inband = variant.startswith('inband') or variant in ['p81-inband-nocolr', 'p8-zero-inband', 'p8-zero-nosps', 'p8-zero-sdr', 'p8-zero-hlg']
     nosps = variant in ['inband-nosps', 'p8-zero-nosps']
@@ -95,8 +69,7 @@ def write(kind, variant, reverse=False):
         colour = 'hlg' if variant.endswith('hlg') else 'sdr'
         source = json.loads((root / f'split-{colour}.json').read_text())
     samples_by_track = [[p for p in source['packets'] if p['stream_index'] == i] for i in range(4)]
-    converted_rpu = single and not single_p7 and variant not in ['p81-p7-rpu', 'p8-zero-p7-rpu']
-    rpu = bytearray((root / (kind + ('-output.nal' if converted_rpu else '-input.nal'))).read_bytes())
+    rpu = bytearray((root / (kind + ('-output.nal' if single and variant not in ['p81-p7-rpu', 'p8-zero-p7-rpu'] else '-input.nal'))).read_bytes())
     if variant in ['bad-rpu', 'p81-bad-rpu', 'p8-zero-bad-rpu']:
         rpu[-2] ^= 0x5a
     tracks = []
@@ -107,18 +80,23 @@ def write(kind, variant, reverse=False):
             if i < 2 and inband and 'K' in p['flags']:
                 # The user's MP4 has a 23-byte hvcC (no parameter-set arrays).
                 # Carry the actual VPS/SPS/PPS in each random-access sample.
-                raw = parameter_sets(stream, nosps) + raw
-            if i == 0 and single_p7 and variant != 'p7-single-no-el':
-                el = samples_by_track[1][number]
-                prefix = parameter_sets(source['streams'][1]) if 'K' in el['flags'] else b''
-                raw += wrapped_el(prefix + unhex(el['data']))
+                hvcc = unhex(stream['extradata'])
+                pos, params = 23, b''
+                for _ in range(hvcc[22]):
+                    count = int.from_bytes(hvcc[pos+1:pos+3], 'big')
+                    pos += 3
+                    for _ in range(count):
+                        size = int.from_bytes(hvcc[pos:pos+2], 'big')
+                        pos += 2
+                        if not nosps or (hvcc[pos] >> 1) & 63 != 33:
+                            params += size.to_bytes(4, 'big') + hvcc[pos:pos+size]
+                        pos += size
+                raw = params + raw
             if (i == 0 if single else i == 1) and not (variant == 'missing-rpu' and number == 5) and variant != 'p8-zero-no-rpu':
                 raw += len(rpu).to_bytes(4, 'big') + rpu
             samples.append(raw)
         tracks.append({'stream': stream, 'samples': samples, 'offsets': [0] * len(samples)})
     order = [0, 2, 3] if single and variant not in ['p81-extra-video', 'p8-zero-extra-video'] else ([1, 0, 2, 3] if reverse else [0, 1, 2, 3])
-    if variant == 'p7-single-silent':
-        order = [0]
 
     def trak(i):
         t = tracks[i]
@@ -147,11 +125,9 @@ def write(kind, variant, reverse=False):
                     colour = (1, 2, 9, 0)
                 entry += box('colr', b'nclx' + struct.pack('>HHHB', *colour))
             if (i == 0 if single else i == 1):
-                profile = 5 if variant == 'p5' else (8 if single and not single_p7 else 7)
+                profile = 5 if variant == 'p5' else (8 if single else 7)
                 compat = 4 if variant == 'p84' else (2 if variant == 'p8-compat2' else (0 if zero else (1 if single else 6)))
                 flags = 6 if not single else (7 if variant in ['p81-with-el', 'p8-zero-with-el'] else (4 if variant in ['p81-no-bl', 'p8-zero-no-bl'] else 5))
-                if single_p7:
-                    flags, compat = 7, 6
                 entry += box('dvcC', bytes([1, 0, profile << 1, (6 << 3) | flags, compat << 4]) + bytes(19))
             entry = box(tag, entry)
             media_header = full('vmhd', bytes(8), flags=1)
@@ -185,25 +161,13 @@ def write(kind, variant, reverse=False):
         return box('moov', mvhd + b''.join(trak(i) for i in order))
     entries = sorted((n*(.04 if i < 2 else .032), order.index(i), i, n)
                      for i in order for n in range(len(tracks[i]['samples'])))
-    moov_tail = variant == 'p7-single-tail'
-    offset = len(ftyp) + (0 if moov_tail else len(moov())) + 8
+    offset = len(ftyp) + len(moov()) + 8
     body = bytearray()
     for _, _, i, n in entries:
         t = tracks[i]
         t['offsets'][n] = offset + len(body)
         body += t['samples'][n]
-    if moov_tail:
-        # Put moov beyond the FEL probe's first 512 KiB range.
-        payload = box('mdat', body) + box('free', bytes(1024 * 1024)) + moov()
-    else:
-        payload = moov() + box('mdat', body)
-    (root / f'{kind}-{variant}{"-reverse" if reverse else ""}.mp4').write_bytes(ftyp + payload)
-
-
-if '--fel-single' in sys.argv[2:]:
-    for variant in ['p7-single', 'p7-single-tail', 'p7-single-silent', 'p7-single-no-el', 'dual', 'p81']:
-        write('fel', variant)
-    sys.exit(0)
+    (root / f'{kind}-{variant}{"-reverse" if reverse else ""}.mp4').write_bytes(ftyp + moov() + box('mdat', body))
 
 
 for kind in ['mel', 'fel']:
