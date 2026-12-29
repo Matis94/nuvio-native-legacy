@@ -1288,7 +1288,8 @@ static void desenhaPlaceholderHero(GfxRect r, const CatItem *item, float alpha,
   // "Arte indisponível" (titulo sem arte nenhuma) continua sendo desenhado.
   if (esperando) return;
   if (torbox_card_sem_arte(item)) {
-    if (!torbox_card_arquivo_simples(item)) gfx_cor(r, 0, 0, 0, 0, alpha);
+    if (torbox_card_arquivo_simples(item)) torbox_card_backdrop(r, 0.0f, item, alpha);
+    else gfx_cor(r, 0, 0, 0, 0, alpha);
     return;
   }
   gfx_cor(bloco, 0.035f, 0.075f, 0.082f, 0.098f, alpha * 0.92f);

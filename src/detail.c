@@ -8086,11 +8086,10 @@ static int epFuros(GfxRect *holes) {
 }
 
 static void detalheFundo(float s) {
-  if (torbox_card_arquivo_simples(cat_item(idx))) {
+  const CatItem *item = cat_item(idx);
+  if (torbox_card_arquivo_simples(item)) {
     gfx_sem_recorte();
-    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f,
-            NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, s);
-    gfx_ambiente(s);
+    torbox_card_backdrop((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f, item, s);
     return;
   }
   if (!detail_cobre_tela() && !carDesenhaFundo()) {

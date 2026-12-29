@@ -318,19 +318,20 @@ int main(void) {
   assert(alturaCarregando(1) == 76.0f && alturaCarregando(0) == 350.0f);
   n = pulses = aneis = fills = logoFills = 0;
   corpoCarregandoArquivo((GfxRect){620.0f, 502.0f, 680.0f, alturaCarregando(1)}, 1.0f, NULL);
-  assert(n == 1 && tem("Abrindo fonte") && !pulses && aneis == 1 && motivos == 0);
+  assert(n == 0 && !pulses && aneis == 1 && motivos == 0);
+  assert(rAnel.x + rAnel.w / 2.0f == 960.0f);
   assert(rAnel.y + rAnel.h / 2.0f == 540.0f && fills + logoFills == 1 && fill == .25f);
   strcpy(motivoInicio, "Opening is taking longer.");
   assert(alturaCarregando(1) == 116.0f);
   n = 0;
   corpoCarregandoArquivo((GfxRect){620.0f, 482.0f, 680.0f, alturaCarregando(1)}, 1.0f, NULL);
-  assert(n == 1 && tem("Abrindo fonte") && motivos == 1);
+  assert(n == 0 && motivos == 1);
   motivoInicio[0] = 0;
   for (estiloOp = 0; estiloOp <= 1; estiloOp++) {
     for (reduz = 0; reduz <= 1; reduz++) {
       n = pulses = logo = aneis = fills = logoFills = 0;
       desenharCinema(72000, &arquivo, 0);
-      assert(n == 1 && tem("Abrindo fonte") && !pulses && !logo && aneis == 1);
+      assert(n == 0 && !pulses && !logo && aneis == 1);
       assert(estiloOp ? (rAnel.x == 96.0f && rAnel.y == 940.0f) : rAnel.y == 756.0f);
       assert(fills + logoFills == !reduz);
     }
@@ -340,6 +341,6 @@ int main(void) {
   n = pulses = 0;
   desenharCinema(72000, &arquivo, 0);
   assert(!pulses && tem("sample-without-metadata.mkv") && !tem("Abrindo fonte"));
-  puts("PASS: files without metadata show only the opening status in the compact and cinema layouts");
+  puts("PASS: files without metadata show only the opening ring in the compact and cinema layouts");
   puts("PASS: S5 shared renderer: backdrop, logo/title, episode, no stage text, addon line only with toggle, real buffer only, backdrop option off/sharp/blurred, A3 ring below logo + B3 corner layout + sharp art + half veil + morph");
 }

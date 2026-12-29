@@ -2513,6 +2513,10 @@ static void painel(float a) {
     float texto = arquivo_bloco(estilo, nome, 0, 0, 0, 0, 0, VT_PAN_W, passo, 0);
     float genero = it.genero[0] ? 52.0f : 0.0f;
     float meta = midia && (it.meta[0] || it.classificacao[0]) ? BADGE_H + 12.0f : 0.0f;
+    if (!midia) {
+      GfxRect fundo = {VT_PAN_X - 12.0f, y - 12.0f, VT_PAN_W + 24.0f, base - y + 24.0f};
+      torbox_card_backdrop(fundo, 14.0f / fundo.w, &it, a);
+    }
     if (cartaz) {
       float titulo = midia ? painelTituloTexto(it.titulo, 0, 1, 0) : 0.0f;
       cartaz = VT_PAN_ART_H + 20.0f + titulo + meta + genero + texto <= base - y;

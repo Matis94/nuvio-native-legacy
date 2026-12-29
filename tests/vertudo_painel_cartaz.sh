@@ -92,6 +92,12 @@ int torbox_card_arquivo_simples(const CatItem *item) { return !item->arquivoTorB
 void torbox_card_cover(GfxRect r, float raio, const CatItem *item, float a) {
   (void)r;(void)raio;(void)item;(void)a; fileCover++;
 }
+static int fileBackdrop;
+void torbox_card_backdrop(GfxRect r, float raio, const CatItem *item, float a) {
+  assert(r.w > 0 && r.h > 0 && raio > 0 && a > 0);
+  assert(torbox_card_arquivo_simples(item));
+  fileBackdrop++;
+}
 float arquivo_bloco(int f, const char *name, int r, int g, int b, float x, float y, float w, float lh, float a) {
   (void)f;(void)r;(void)g;(void)b;(void)x;(void)w;
   assert(!strcmp(name, "A.long.original.filename.2160p.MKV"));
@@ -137,12 +143,12 @@ int main(void) {
   item.arquivoTorBox.midia = TORBOX_MEDIA_MOVIE;
   painel(1.0f);
   assert(titleStyle == ordinaryTitle && titleStyle == TXT_TITULO2 && metaStyle == TXT_DET_META2);
-  assert(titleY < metaY && metaY < filenameY && filename == 1 && black == 0);
+  assert(titleY < metaY && metaY < filenameY && filename == 1 && black == 0 && !fileBackdrop);
   lay = VT_LAY_LINHA;
   item.arquivoTorBox.midia = TORBOX_MEDIA_FILE;
   titleY = metaY = filenameY = 0;
   painel(1.0f);
-  assert(titleY == 0 && metaY == 0 && filenameY > 0 && fileCover == 1 && black == 0);
+  assert(titleY == 0 && metaY == 0 && filenameY > 0 && fileCover == 1 && black == 0 && fileBackdrop == 1);
   return 0;
 }
 '''

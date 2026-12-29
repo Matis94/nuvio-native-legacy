@@ -7362,13 +7362,11 @@ static void desenharAnelAbertura(GfxRect anel, float t, int pct, float trilho, f
 
 static void corpoCarregandoArquivo(GfxRect r, float a, void *u) {
   (void)u;
-  TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
-  float d = 26.0f, vao = 12.0f;
-  float x = r.x + (r.w - d - vao - l.w) * 0.5f;
+  float d = 26.0f;
+  float x = r.x + (r.w - d) * 0.5f;
   float cy = r.y + ABR_STATUS_PAD + ABR_STATUS_H * 0.5f;
   desenharAnelAbertura((GfxRect){x, cy - d * 0.5f, d, d},
                       (SDL_GetTicks() % 1200u) / 1000.0f, -1, a, a);
-  txt_desenhar_alpha(l, x + d + vao, cy - l.h * 0.5f, a);
   if (motivoInicio[0]) motivoDesenhar(r, a);
 }
 
@@ -7635,11 +7633,8 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
   GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
   if (torbox_card_arquivo_simples(c)) {
-    TxtLinha l = txt_linha(TXT_G26B, "Abrindo fonte", 243, 242, 239, 255);
     if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
     desenharAnelAbertura(anel, t, -1, v, v);
-    txt_desenhar_alpha(l, canto ? anel.x + anel.w + 20.0f : cx - l.w * 0.5f,
-                      canto ? anel.y + (anel.h - l.h) * 0.5f : anel.y + anel.h + 30.0f, v);
     return;
   }
   int reduz = ajustes_animacoes_reduzidas();

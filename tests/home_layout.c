@@ -98,6 +98,8 @@ static int nHolofote, stageTitleDraws, stageTextDraws;
 static GfxRect stageTitleRect, stageGenreRect;
 static float stageBadgeWidth;
 static int capturaArquivoHero, fundosPretosArquivo;
+static int aneisArquivo;
+static float luzArquivoG, luzArquivoB;
 static char nomeArquivoHero[1024];
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c, float d, float e, float g, float h) {
   if (m == GFX_HOLOFOTE || m == GFX_PALCO_CHAO) nHolofote++;
@@ -106,6 +108,18 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float a, float b, float c
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   if (capturaArquivoHero && cr == 0 && cg == 0 && cb == 0 && a == 1) fundosPretosArquivo++;
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, a);
+}
+void gfx_luz_canto(GfxRect r, float raio, float x, float y, float alcance,
+                   float cr, float cg, float cb, float a) {
+  (void)r; (void)raio; (void)x; (void)y; (void)alcance; (void)cr; (void)a;
+  luzArquivoG = cg; luzArquivoB = cb;
+}
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
+  (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;
+  aneisArquivo++;
+}
+void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float a) {
+  (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)a;
 }
 GLuint tex_obter_logo_larg(const char *c, float l) { (void)c; (void)l; return 0; }
 GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; return 0; }
@@ -871,6 +885,14 @@ int main(void) {
     capturaArquivoHero = 1;
     desenhaPlaceholderHero((GfxRect){0, 0, 1280, 540}, &file, 1, 0);
     assert(fundosPretosArquivo == 0 && !nomeArquivoHero[0]);
+    float mkvG = luzArquivoG, mkvB = luzArquivoB;
+    CatItem mp4 = file;
+    strcpy(mp4.arquivoTorBox.nome, "Sample.mp4");
+    desenhaPlaceholderHero((GfxRect){0, 0, 1280, 540}, &mp4, 1, 0);
+    assert(luzArquivoG < mkvG && luzArquivoB > mkvB);
+    aneisArquivo = 0;
+    torbox_card_cover((GfxRect){0, 0, 180, 270}, .05f, &file, 1);
+    assert(aneisArquivo == 2 && fundosPretosArquivo == 0);
     int desenhos = stageTextDraws;
     desenhaNomeArquivoHero(&file, 100, 54, 350, 1);
     assert(stageTextDraws > desenhos + 1 && !strcmp(nomeArquivoHero, file.arquivoTorBox.nome));
