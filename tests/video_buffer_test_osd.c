@@ -33,6 +33,17 @@ int main(void) {
   movie_active = 0;
   video_buffer_test_text(text, sizeof text);assert(!strcmp(text, "Buffer: system"));
   movie_active = 1;dtsSessao = (DtsPlayback *)(uintptr_t)1;
+  const int64_t mib = 1048576;
+  pump_status = (DtsPlaybackStatus){.prepared=1,
+    .buffer={.ready_bytes=192*mib,.contiguous_bytes=192*mib,.capacity_bytes=256*mib,
+             .total=256*mib,.http_workers=1,.p8_history_bytes=8*mib}};
+  video_buffer_test_text(text, sizeof text);
+  assert(!strcmp(text, "Buffer: 200.0 / 256 MiB total · HTTP: 1 (DTS/DV)"));
+  pump_status.buffer.p8_history_bytes = 64*mib;
+  video_buffer_test_text(text, sizeof text);
+  assert(!strcmp(text, "Buffer: 256.0 / 256 MiB total · HTTP: 1 (DTS/DV)"));
+  posSeg=0;durSeg=100;bufferSeg=0;
+  assert(fabs(video_buffer_fim()-75)<.001);
   pump_status=(DtsPlaybackStatus){.prepared=1,
     .buffer={.ready_bytes=12*1048576LL,.capacity_bytes=132*1048576LL,
              .total=100*1048576LL,.contiguous_bytes=6*1048576LL,.http_workers=1},.buffered_until=14};

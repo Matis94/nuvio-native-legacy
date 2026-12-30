@@ -6477,7 +6477,7 @@ void video_buffer_test_text(char *out, size_t n) {
   // Use the measured converter queue or native RAM ring. A selected setting
   // alone is not evidence of the buffer used by the current playback path.
   if (b.capacity_bytes > 0) {
-    int64_t cached = b.split_mp4 ? b.split_mp4_cached_bytes : b.ready_bytes;
+    int64_t cached = b.split_mp4 ? b.split_mp4_cached_bytes : b.ready_bytes + b.p8_history_bytes;
     if (cached > b.capacity_bytes) cached = b.capacity_bytes;
     cacheboost_buffer_texto(out, n, cached, b.capacity_bytes, ajustes_buffer_preset());
   } else cacheboost_buffer_texto(out, n, 0, 0, ajustes_buffer_preset());

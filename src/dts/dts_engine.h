@@ -51,6 +51,7 @@ typedef struct {
   int split_mp4; /* The MP4 fallback has reused two distant byte ranges. */
   int64_t split_mp4_cached_bytes; /* Payload retained across both MP4 ranges. */
   int64_t video_contiguous_bytes; /* Split MP4 rail: bytes ahead of the video reader. */
+  int64_t p8_history_bytes; /* Recovered P8 MP4: ring bytes retained behind the reader, for the overlay. */
 } DtsBufferInfo;
 void dts_engine_buffer_info(DtsEngine *, DtsBufferInfo *);
 DtsEngine *dts_engine_source_create(const char *url, const char *headers, int mib);

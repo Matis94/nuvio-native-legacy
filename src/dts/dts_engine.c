@@ -2206,8 +2206,10 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
     b->received_bytes=e->metrics.range_bytes;
     int64_t pos=e->fx_p8_history?e->fx_read_pos:e->pos;
     b->position=pos;b->total=e->total;b->capacity_bytes=e->fx_buf?e->fx_cap:0;
-    if(e->fx_req<0 && pos>=e->fx_lo && pos<=e->fx_hi)b->ready_bytes=e->fx_hi-pos;
-    else if(e->pf_buf && pos>=e->pf_lo && pos<e->pf_hi) {
+    if(e->fx_req<0 && pos>=e->fx_lo && pos<=e->fx_hi) {
+      b->ready_bytes=e->fx_hi-pos;
+      if(e->fx_p8_history)b->p8_history_bytes=pos-e->fx_lo;
+    } else if(e->pf_buf && pos>=e->pf_lo && pos<e->pf_hi) {
       /* A jump served from the prefetched bytes (owner's log 11/11: intro
        * skip, the stream restarts after them): they are ready too, and so
        * is what the stream already has right after them. Not counting them
