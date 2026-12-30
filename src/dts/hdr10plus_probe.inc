@@ -78,10 +78,18 @@ int dts_engine_probe_hdr10plus(const char *url, const char *headers, volatile in
   av_dict_set(&opts, "probesize", "1048576", 0);
   av_dict_set(&opts, "analyzeduration", "700000", 0);
   int result = 0;
+  const char *detail = "container or stream information unavailable";
   if (avformat_open_input(&fmt, NULL, NULL, &opts) >= 0 && avformat_find_stream_info(fmt, NULL) >= 0) {
     const int video = nv_hdr10plus_track(fmt);
     NvHdr10PlusState state = {0};
     result = video >= 0 && !hdr10plus_probe_stopped(&probe) && nv_hdr10plus_prime(fmt, video, &state);
+    detail = video < 0 ? "incompatible HEVC track or HDR color information" :
+             result ? "HDR10+ metadata and RPU confirmed" : "HDR10+ metadata and RPU not confirmed";
+  }
+  if (!__atomic_load_n(cancel, __ATOMIC_RELAXED)) {
+    if (clock_ns(CLOCK_MONOTONIC) >= probe.deadline) detail = "time limit reached";
+    printf("[hdr10plus-dv81] probe result=%d: %s\n", result, detail);
+    fflush(stdout);
   }
   av_dict_free(&opts);
   avformat_close_input(&fmt);

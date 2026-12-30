@@ -1,7 +1,7 @@
 name: Build webOS 2.0.9.5
 on:
   push:
-    branches: [Nuvio_webOS_2.0.9.5]
+    branches: [Nuvio_webOS_2.0.9.5_hdr10plus_dv8.1_test]
   workflow_dispatch:
     inputs:
       full_regression:
@@ -34,9 +34,9 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.5
-      NUVIO_BUILD_LABEL: "stable build6"
-      NUVIO_BUILD_SLUG: stable-build6
-      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST
+      NUVIO_BUILD_LABEL: "HDR10+ DV8.1 test2"
+      NUVIO_BUILD_SLUG: hdr10plus-dv81-test2
+      NUVIO_EXTRA_CFLAGS: -DNV_HDR10PLUS_DV81 -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

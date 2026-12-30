@@ -35,11 +35,18 @@ static void hdr10plusDropProbe(void) {
 }
 
 static int hdr10plusProbeReady(void) {
+  const int nativeHdr = !strcasecmp(vidHdr, "HDR10") || !strcasecmp(vidHdr, "HDR10+") ||
+                        (vuiTrans == 16 && (vuiPrim == 9 || vuiMatriz == 9));
+  /* Some webOS MP4 loads identify HEVC but leave the HDR and color fields
+   * unspecified. Let the bitstream probe confirm HDR10+ in that case. */
+  const int unknownHdrHevcMp4 = !strcasecmp(vidHdr, "none") &&
+      (fonteMp4 || nv_url_e_mp4(urlAtual)) &&
+      (strstr(vidCodec, "h265") || strstr(vidCodec, "hevc") ||
+       !strcasecmp(vidCodec, "hev1") || !strcasecmp(vidCodec, "hvc1"));
   if (!hdr10plusEnabled || !ligado || !pronto || modoLoad || semDVForcado ||
       dtsTentou || dtsNativePending || falhou || terminou || tbq_ativo() ||
       extCheckActive || extAudioRequested() || dvMkvPerfil || video_tem_dolby_vision() ||
-      (strcasecmp(vidHdr, "HDR10") && strcasecmp(vidHdr, "HDR10+") &&
-       !(vuiTrans == 16 && (vuiPrim == 9 || vuiMatriz == 9)))) {
+      (!nativeHdr && !unknownHdrHevcMp4)) {
     if (hdr10plusJob) hdr10plusDropProbe();
     return 0;
   }
@@ -60,7 +67,11 @@ static int hdr10plusProbeReady(void) {
     if (failed) hdr10plusJob = NULL;
     pthread_mutex_unlock(&hdr10plusProbeLock);
     if (failed) free(job);
-    else pthread_detach(thread);
+    else {
+      pthread_detach(thread);
+      printf("[hdr10plus-dv81] probe started nativeHDR=%s codec=%s\n", vidHdr, vidCodec);
+      fflush(stdout);
+    }
   }
   if (hdr10plusJob) {
     pthread_mutex_lock(&hdr10plusProbeLock);
