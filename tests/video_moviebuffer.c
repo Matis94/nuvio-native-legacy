@@ -143,6 +143,59 @@ static void check_buffer_hud(void) {
   video_fel_hud(&hud);
   assert(!hud.dv_profile && !strcmp(hud.hdr, "HDR10"));
 }
+static void check_resume_dolby_hud(void) {
+  VideoHudInfo hud;
+  dtsSessao = (DtsPlayback *)(uintptr_t)1;
+  dtsModoDv = 1;
+  dvMkvPerfil = 7;
+  converterResumeRequested = 1;
+  felHudFrameReady = felHudResumeConfirmed = 0;
+  viuVideo = 0;
+  strcpy(vidHdr, "none");
+
+  assert(logDtsStage("{\"dtsStage\":{\"name\":\"fel-load\",\"detail\":\"SHVC/FEL\"}}"));
+  video_fel_hud(&hud);
+  assert(hud.dv_checking && hud.fel_active);
+
+  /* The first Load and guessed profile must not publish the playback mode. */
+  felHudMedia.dv_profile = 8;
+  felHudMedia.dv_compatibility = 1;
+  strcpy(vidHdr, "DolbyVision");
+  viuVideo = 1;
+  video_fel_hud(&hud);
+  assert(hud.dv_checking && hud.fel_active);
+
+  /* On MEL, wait for the fresh Dolby Vision videoInfo from the P8.1 Load. */
+  dvFelMel = 1;
+  viuVideo = 0;
+  video_fel_hud(&hud);
+  assert(hud.dv_checking && !hud.fel_active);
+  viuVideo = 1;
+  video_fel_hud(&hud);
+  assert(!hud.dv_checking && !hud.fel_active && hud.dv_profile == 8);
+  viuVideo = 0;
+  video_fel_hud(&hud);
+  assert(!hud.dv_checking); /* A later seek cannot restart the HUD check. */
+
+  dvFelMel = felHudResumeConfirmed = 0;
+  assert(logDtsStage("{\"dtsStage\":{\"name\":\"fel-load\",\"detail\":\"SHVC/FEL\"}}"));
+  viuVideo = 1;
+  video_fel_hud(&hud);
+  assert(hud.dv_checking && hud.fel_active);
+  assert(logDtsStage("{\"dtsStage\":{\"name\":\"fel-state\",\"detail\":\"Starfish FrameReady\"}}"));
+  video_fel_hud(&hud);
+  assert(!hud.dv_checking && hud.fel_active);
+
+  converterResumeRequested = felHudResumeConfirmed = felHudFrameReady = 0;
+  video_fel_hud(&hud);
+  assert(!hud.dv_checking && hud.fel_active); /* Fresh playback keeps the existing HUD. */
+  memset(felHud, 0, sizeof felHud);
+  memset(&felHudMedia, 0, sizeof felHudMedia);
+  dtsSessao = NULL;
+  dtsModoDv = dvMkvPerfil = viuVideo = 0;
+  strcpy(vidHdr, "none");
+}
+
 int main(void) {
   ligado=1;bus=(LSHandle *)(uintptr_t)1;lsCall=fake_buffer_load;
   sessao=9;modoLoad=0;test_buffer_preset=3;
@@ -179,6 +232,7 @@ int main(void) {
   dtsSessao=NULL;
   check_fel_probe();
   check_buffer_hud();
+  check_resume_dolby_hud();
   posSeg=10;durSeg=100;bufferSeg=20;
   movie_snapshot=(DtsBufferInfo){.contiguous_bytes=200,.capacity_bytes=256,.total=1000};
   movie_active=1;

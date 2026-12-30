@@ -154,6 +154,9 @@ static char extUrlAplicada[NV_MEDIA_URL_MAX];   /* the other version this sessio
 #ifdef NV_DV_FEL
 static char felHud[VIDEO_FEL_HUD_ROWS][128];
 static VideoHudInfo felHudMedia;
+#ifdef NV_NATIVE_SEEK_TEST
+static int felHudFrameReady, felHudResumeConfirmed;
+#endif
 static double nativeHudFps, nativeHudVideoBps;
 static int nativeHudDepth, nativeHudDvProfile;
 // Protected by audioMkvLock; the header belongs to the load that started the probe.
@@ -3711,6 +3714,9 @@ static int tocarFonte(const char *url, int modoTrailer) {
 #ifdef NV_DV_FEL
   memset(felHud, 0, sizeof felHud);
   memset(&felHudMedia, 0, sizeof felHudMedia);
+#ifdef NV_NATIVE_SEEK_TEST
+  felHudFrameReady = felHudResumeConfirmed = 0;
+#endif
 #endif
   dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; dtsModoDv = 0; dvAudioMkvOrd = dvAudioMkvAtual = -1; dvSegurar = 0;
   mkvDtsFaixas = 0; dvEsperaDtsDesde = 0;
@@ -5645,6 +5651,23 @@ void video_fel_hud(VideoHudInfo *out) {
     *out = felHudMedia;
     snprintf(out->route, sizeof out->route, "BUFFERSTREAM");
     out->fel_active = felHud[0][0] != 0;
+#ifdef NV_NATIVE_SEEK_TEST
+    int resumed_p7 = converterResumeRequested && dtsModoDv &&
+                     (dvMkvPerfil == 7 || out->fel_active || dvFelMel
+#ifdef NV_MP4_BD_TEST
+                      || mp4FelSelected
+#endif
+                     );
+    if (resumed_p7) {
+      if (dvFelMel) out->fel_active = 0;
+      if (!felHudResumeConfirmed) {
+        const int confirmed = out->fel_active ? felHudFrameReady :
+                              out->dv_profile == 8 && out->dv_compatibility == 1;
+        felHudResumeConfirmed = viuVideo && video_tem_dolby_vision() && confirmed;
+        out->dv_checking = !felHudResumeConfirmed;
+      }
+    }
+#endif
     if (out->fel_active) memcpy(out->lines, felHud, sizeof felHud);
   } else {
     memset(out, 0, sizeof *out);
@@ -5727,6 +5750,13 @@ static int logDtsStage(const char *event) {
   fflush(stdout);
   if (!strcmp(name, "source-opened")) dvFonteAberta = 1;
 #ifdef NV_DV_FEL
+#ifdef NV_NATIVE_SEEK_TEST
+  if (!strcmp(name, "fel-load")) felHudFrameReady = 0;
+  if ((!strcmp(name, "fel-state") && !strcmp(detail, "Starfish FrameReady")) ||
+      (!strcmp(name, "fel-probe") &&
+       !strcmp(detail, "GstLXVideoDec verified | shvc-layer=el | dolby-vision-layer=bl")))
+    felHudFrameReady = 1;
+#endif
   if (!strcmp(name, "fel-load")) {
     memset(felHud, 0, sizeof felHud);
     snprintf(felHud[0], sizeof felHud[0], "%.127s", detail);

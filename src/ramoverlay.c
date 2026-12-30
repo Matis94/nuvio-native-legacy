@@ -157,7 +157,7 @@ static const char *codec_name(const char *codec) {
 
 static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   memset(hud, 0, sizeof *hud);
-  hud->fel = info->fel_active;
+  hud->fel = info->fel_active && !info->dv_checking;
   hud->fel_diagnostics = info->fel_diagnostics;
   if (info->width > 0 && info->height > 0)
     snprintf(hud->picture, sizeof hud->picture, "%d × %d", info->width, info->height);
@@ -208,7 +208,10 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
 
   if (!hud->fel) {
     int dolby = !strcasecmp(info->hdr, "DolbyVision") || !strcasecmp(info->hdr, "dolby_vision");
-    if (info->dv_profile && (dolby || !info->hdr[0])) {
+    if (info->dv_checking) {
+      hud->dolby = 1;
+      snprintf(hud->mode, sizeof hud->mode, "—");
+    } else if (info->dv_profile && (dolby || !info->hdr[0])) {
       const char *sub = info->dv_profile == 8 && info->dv_compatibility == 1 ? ".1" : "";
       hud->dolby = 1;
       snprintf(hud->mode, sizeof hud->mode, "Profile %d%s", info->dv_profile, sub);
