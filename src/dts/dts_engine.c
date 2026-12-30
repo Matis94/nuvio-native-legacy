@@ -276,6 +276,7 @@ struct DtsEngine {
   int64_t fx_lo, fx_hi;      /* bytes [fx_lo, fx_hi) of the file are in the ring */
   int64_t fx_req;            /* restart the read at this offset (-1: none) */
   int64_t fx_from;           /* where the current read started (read-ahead grows from it) */
+  int64_t fx_p8_history, fx_read_pos; /* Verified P8 MP4: retain bytes behind the actual reader. */
   uint64_t fx_resolved_ms;   /* last time the final address was dropped for the add-on's */
   /* Audio of another version (parent set): a wait of the reader that lasts
    * too long reconnects at the same place (xs_tries at xs_at, a fresh link
@@ -942,6 +943,7 @@ static int64_t fx_ahead(DtsEngine *e) {
   /* webOS HLS grows like the short readers: the TV player holds its own
    * segments, and the request before its first seek (segments from the start
    * of the file) or a jump soon after must not fill the whole ring. */
+  if(e->fx_p8_history)return FX_CAP-e->fx_p8_history;
   if(fx_long(e) && !e->hls_read_ahead) return FX_CAP-FX_HIST;
   int64_t used=e->pos>e->fx_from?e->pos-e->fx_from:0, a=2*used;
   if(a<2*1024*1024) a=2*1024*1024;
@@ -950,15 +952,17 @@ static int64_t fx_ahead(DtsEngine *e) {
 }
 /* Called under range_lock by the streaming thread: room for more bytes? */
 static int64_t fx_room(DtsEngine *e) {
-  int64_t floor=e->pos<e->fx_hi?e->pos:e->fx_hi;
-  floor-=FX_HIST; if(floor<e->fx_lo) floor=e->fx_lo;
+  int64_t pos=e->fx_p8_history?e->fx_read_pos:e->pos;
+  int64_t history=e->fx_p8_history?e->fx_p8_history:FX_HIST;
+  int64_t floor=pos<e->fx_hi?pos:e->fx_hi;
+  floor-=history; if(floor<e->fx_lo) floor=e->fx_lo;
   int64_t room=FX_CAP-(e->fx_hi-e->fx_lo);
   if(!fx_long(e) || (room<=0 && floor>e->fx_lo)) {
     e->fx_lo=floor; // Reclaim only when overwriting; seek alone discards nothing.
     room=FX_CAP-(e->fx_hi-e->fx_lo);
   }
-  int64_t ahead=fx_ahead(e)-(e->fx_hi-(e->pos>e->fx_hi?e->fx_hi:e->pos));
-  if(e->pos>e->fx_hi) ahead=FX_CAP;                /* reader waits past the end: fill */
+  int64_t ahead=fx_ahead(e)-(e->fx_hi-(pos>e->fx_hi?e->fx_hi:pos));
+  if(pos>e->fx_hi) ahead=FX_CAP;                   /* reader waits past the end: fill */
   return room<ahead?room:ahead;
 }
 static int fx_sink(void *opaque,const char *data,size_t n) {
@@ -1418,6 +1422,19 @@ static void xs_leave(DtsEngine *e) {
     e->sg_wait_ms=0;
   }
 }
+/* Called under range_lock, on a seek that needs a fresh HTTP request. */
+static void fx_restart_at_seek(DtsEngine *e) {
+  int prefetched=e->pf_buf && e->pos>=e->pf_lo && e->pos<e->pf_hi &&
+                 e->pf_hi-e->pos>=1024*1024;
+  e->fx_req=prefetched?e->pf_hi:e->pos;
+  if(prefetched && !e->pf_used) {
+    e->pf_used=1;
+    printf("[prefetch] jump to %.1fs served from %lld KiB fetched ahead\n",e->pf_seconds,(long long)((e->pf_hi-e->pos)/1024));
+    fflush(stdout);
+  }
+  __atomic_store_n(&e->source_cancel,1,__ATOMIC_RELAXED);
+  pthread_cond_broadcast(&e->range_wake);
+}
 static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
   DtsEngine *e=opaque;
   uint64_t wait_started=0;
@@ -1443,6 +1460,13 @@ static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
     if(cancelled(e) || __atomic_load_n(&e->interrupt,__ATOMIC_RELAXED) ||
        (pending_fd>=0 && poll(&pending,1,0)>0)) { xs_leave(e); pthread_mutex_unlock(&e->range_lock); return AVERROR_EXIT; }
     if(e->total>=0 && e->pos>=e->total) { xs_leave(e); pthread_mutex_unlock(&e->range_lock); return AVERROR_EOF; }
+    /* A demuxer can reposition and return without reading there. Keep its
+     * seek separate from the position that controls reuse of the ring. */
+    if(e->fx_p8_history && e->fx_read_pos!=e->pos) {
+      e->fx_read_pos=e->pos;
+      if(e->fx_req<0 && (e->pos<e->fx_lo || e->pos>e->fx_hi))
+        fx_restart_at_seek(e);
+    }
     if(e->ext_dead && !(e->fx_req<0 && e->pos>=e->fx_lo && e->pos<e->fx_hi)) {   /* gave up: no new wait */
       xs_leave(e); pthread_mutex_unlock(&e->range_lock); return AVERROR(EIO);
     }
@@ -1450,6 +1474,7 @@ static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
       xs_leave(e);
       int64_t k=e->pf_hi-e->pos; if(k>n) k=n;
       memcpy(dst,e->pf_buf+(e->pos-e->pf_lo),(size_t)k); e->pos+=k; e->pf_served+=k;
+      if(e->fx_p8_history)e->fx_read_pos=e->pos;
       pthread_mutex_unlock(&e->range_lock);
       return (int)k;
     }
@@ -1458,6 +1483,7 @@ static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
       int64_t k=e->fx_hi-e->pos; if(k>n) k=n;
       size_t at=(size_t)(e->pos%FX_CAP); if((int64_t)(FX_CAP-at)<k) k=FX_CAP-at;
       memcpy(dst,e->fx_buf+at,(size_t)k); e->pos+=k;
+      if(e->fx_p8_history)e->fx_read_pos=e->pos;
       if(wait_started) { uint64_t w=clock_ns(CLOCK_MONOTONIC); if(w>=wait_started) e->metrics.range_blocked_ns+=w-wait_started; }
       pthread_cond_broadcast(&e->range_wake);         /* room for the stream */
       pthread_mutex_unlock(&e->range_lock);
@@ -1524,16 +1550,12 @@ static int64_t seek_fluxo(void *opaque,int64_t offset,int whence) {
   if (base<0 || (offset>0 && base>INT64_MAX-offset) || (offset<0 && offset<-base)) { pthread_mutex_unlock(&e->range_lock); return AVERROR(EINVAL); }
   int64_t previous=e->pos, target=base+offset;
   e->pos=target;
-  if(fx_long(e) && e->fx_thread_ok &&
+  if(!e->fx_p8_history && fx_long(e) && e->fx_thread_ok &&
      (e->pos<e->fx_lo || e->pos>e->fx_hi)) {
     /* A jump into the prefetched bytes: they serve it, the stream starts
      * again right after them. */
-    int pf=e->pf_buf && e->pos>=e->pf_lo && e->pos<e->pf_hi && e->pf_hi-e->pos>=1024*1024;
-    e->fx_req=pf?e->pf_hi:e->pos;
-    if(pf && !e->pf_used) { e->pf_used=1; printf("[prefetch] jump to %.1fs served from %lld KiB fetched ahead\n",e->pf_seconds,(long long)((e->pf_hi-e->pos)/1024)); fflush(stdout); }
-    __atomic_store_n(&e->source_cancel,1,__ATOMIC_RELAXED);
-  }
-  pthread_cond_broadcast(&e->range_wake);
+    fx_restart_at_seek(e);
+  } else pthread_cond_broadcast(&e->range_wake);
   pthread_mutex_unlock(&e->range_lock);
   plain_mp4_log_seek(e,previous,target);
   return e->pos;
@@ -1545,6 +1567,7 @@ static void fx_close(DtsEngine *e) {
   pthread_mutex_unlock(&e->range_lock);
   if(e->fx_thread_ok) pthread_join(e->fx_thread,NULL);
   e->fx_thread_ok=0; e->fx_stop=0; e->fx_req=-1; e->fx_eof=e->fx_err=0; e->fx_lo=e->fx_hi=0;
+  e->fx_p8_history=e->fx_read_pos=0;
   if(e->fx_buf) rings_add(-e->fx_cap);
   free(e->fx_buf); e->fx_buf=NULL;
 }
@@ -2181,14 +2204,15 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
   } else if(fx_long(e)) {
     b->http_workers=e->http_workers;
     b->received_bytes=e->metrics.range_bytes;
-    b->position=e->pos;b->total=e->total;b->capacity_bytes=e->fx_buf?e->fx_cap:0;
-    if(e->fx_req<0 && e->pos>=e->fx_lo && e->pos<=e->fx_hi)b->ready_bytes=e->fx_hi-e->pos;
-    else if(e->pf_buf && e->pos>=e->pf_lo && e->pos<e->pf_hi) {
+    int64_t pos=e->fx_p8_history?e->fx_read_pos:e->pos;
+    b->position=pos;b->total=e->total;b->capacity_bytes=e->fx_buf?e->fx_cap:0;
+    if(e->fx_req<0 && pos>=e->fx_lo && pos<=e->fx_hi)b->ready_bytes=e->fx_hi-pos;
+    else if(e->pf_buf && pos>=e->pf_lo && pos<e->pf_hi) {
       /* A jump served from the prefetched bytes (owner's log 11/11: intro
        * skip, the stream restarts after them): they are ready too, and so
        * is what the stream already has right after them. Not counting them
        * left the rebuffer waiting on 0 KiB while playback stood still. */
-      b->ready_bytes=e->pf_hi-e->pos;
+      b->ready_bytes=e->pf_hi-pos;
       if(e->fx_req<0 && e->fx_lo<=e->pf_hi && e->fx_hi>e->pf_hi)b->ready_bytes+=e->fx_hi-e->pf_hi;
     }
     b->contiguous_bytes=b->ready_bytes;
@@ -3239,6 +3263,20 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #else
   if (mp4_configure(e) < 0) return -1;
 #endif
+  if(e->conv_stream && e->mp4_p8_compat_verified && !external) {
+    /* Keep more nearby MOV sample reads in the existing budget. Leave most
+     * of the allocation ahead of playback and keep a single HTTP stream. */
+    pthread_mutex_lock(&e->range_lock);
+    e->fx_p8_history=e->fx_cap/4;
+    e->fx_read_pos=e->pos;
+    pthread_cond_broadcast(&e->range_wake);
+    pthread_mutex_unlock(&e->range_lock);
+#ifdef NV_HTTP_BUFFER_DIAG
+    printf("[http-buffer] MP4 P8 recovery: historyMiB=%lld bufferMiB=%lld\n",
+           (long long)(e->fx_p8_history>>20),(long long)(e->fx_cap>>20));
+    fflush(stdout);
+#endif
+  }
 #endif
   AVStream *v=e->fmt->streams[e->info.video_stream]; AVCodecParameters *vp=v->codecpar;
   if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
