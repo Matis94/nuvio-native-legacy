@@ -6712,6 +6712,133 @@ static int legendaNaFaixaPreta(GfxRect caixa) {
          (fimImagem < NV_TELA_H - 0.5f && caixa.y + caixa.h > fimImagem);
 }
 #endif
+#ifdef NV_SUBTITLE_FB_DIAG
+// Bounded readbacks on the GL thread. The hardware video plane is behind
+// this framebuffer. Count only pixels changed by drawing the subtitle.
+#define SUB_FB_W 768
+#define SUB_FB_H 192
+typedef struct {
+  Uint32 tick;
+  double pos;
+  unsigned generation;
+  int x, y, w, h, bar_rows, osd, final_valid;
+  float subtitle_y, subtitle_h, bar_y, alpha;
+  unsigned changed[2], kept[2];   // 0: on the picture, 1: on the bar
+} SubtitleFbSample;
+static SubtitleFbSample subFb, subFbHistory[3];
+static unsigned char subFbBefore[SUB_FB_W * SUB_FB_H][4];
+static unsigned char subFbAfter[SUB_FB_W * SUB_FB_H][4];
+static GLint subFbViewport[4];
+static Uint32 subFbLast, subFbDown;
+static int subFbHaveLast, subFbPending, subFbReady, subFbPost, subFbCount;
+static const Uint32 subFbDelays[] = {0, 250, 750};
+
+static int subtitleFbActive(void) {
+  return aberto && comVideo && !mini && !janAtiva && encolhe >= 0.999f;
+}
+
+static void subtitleFbLog(const char *phase, const SubtitleFbSample *s, Uint32 key) {
+  printf("[sub-fb] %s keyMs=%u frameMs=%u pos=%.3f osd=%d generation=%u "
+         "textY=%.1f textH=%.1f barY=%.1f alpha=%.2f sampling=%d,%d,%d,%d barRows=%d "
+         "pictureDraw=%u barDraw=%u finalValid=%d pictureKept=%u barKept=%u\n",
+         phase, key, s->tick, s->pos, s->osd, s->generation,
+         s->subtitle_y, s->subtitle_h, s->bar_y, s->alpha,
+         s->x, s->y, s->w, s->h, s->bar_rows, s->changed[0], s->changed[1],
+         s->final_valid, s->kept[0], s->kept[1]);
+}
+
+void player_subtitle_fb_down(Uint32 now) {
+  if (!subtitleFbActive()) return;
+  subFbDown = now;
+  subFbPost = 0;
+  subFbPending = 1;
+  printf("[sub-fb] down keyMs=%u pos=%.3f osd=%d\n", now, video_pos(), visivel);
+  unsigned generation = legenda_geracao();
+  for (int i = 0; i < subFbCount; i++) {
+    const SubtitleFbSample *s = &subFbHistory[i];
+    if (now - s->tick <= 4000 && s->generation == generation) subtitleFbLog("before", s, now);
+  }
+  fflush(stdout);
+}
+
+static int subtitleFbBegin(GfxRect rect, float alpha) {
+  if (subFbReady || alpha <= 0.0f || !subtitleFbActive()) return 0;
+  Uint32 now = SDL_GetTicks();
+  if (subFbPending && now - subFbDown < subFbDelays[subFbPost]) return 0;
+  if (!subFbPending && (subFbHaveLast && now - subFbLast < 600)) return 0;
+  PlrRect video = aspectoVisivel(aspecto);
+  float bar = video.y + video.h;
+  if (bar >= NV_TELA_H - 0.5f || video.h < 1.f) return 0;
+  glGetIntegerv(GL_VIEWPORT, subFbViewport);
+  const GLint *vp = subFbViewport;
+  float sx = vp[2] / NV_TELA_W, sy = vp[3] / NV_TELA_H;
+  int x0 = (int)floorf(fmaxf(rect.x, 0) * sx);
+  int x1 = (int)ceilf(fminf(rect.x + rect.w, NV_TELA_W) * sx);
+  int y0 = (int)floorf(fmaxf(NV_TELA_H - (rect.y + rect.h), 0) * sy);
+  int y1 = (int)ceilf(fminf(NV_TELA_H - rect.y, NV_TELA_H) * sy);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  int w = x1 - x0 > SUB_FB_W ? SUB_FB_W : x1 - x0;
+  int h = y1 - y0 > SUB_FB_H ? SUB_FB_H : y1 - y0;
+  int x = x0 + (x1 - x0 - w) / 2;
+  int y = y0 + (y1 - y0 - h) / 2;
+  int rows = (int)lroundf((NV_TELA_H - bar) * sy) - y;
+  subFb = (SubtitleFbSample){
+    .tick = now, .pos = video_pos(), .generation = legenda_geracao(),
+    .x = x + vp[0], .y = y + vp[1], .w = w, .h = h,
+    .bar_rows = rows < 0 ? 0 : rows > h ? h : rows, .osd = visivel,
+    .subtitle_y = rect.y, .subtitle_h = rect.h, .bar_y = bar, .alpha = alpha,
+  };
+  subFbHaveLast = 1;
+  subFbLast = now;
+  glReadPixels(subFb.x, subFb.y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, subFbBefore);
+  return glGetError() == GL_NO_ERROR;
+}
+
+static void subtitleFbEnd(void) {
+  glReadPixels(subFb.x, subFb.y, subFb.w, subFb.h, GL_RGBA, GL_UNSIGNED_BYTE, subFbAfter);
+  subFbReady = glGetError() == GL_NO_ERROR;
+}
+
+void player_subtitle_fb_present(Uint32 now) {
+  if (subFbReady) {
+    subFbReady = 0;
+    GLint viewport[4], fbo;
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    // Reuse the pre-text storage as a change mask, then read the same ROI
+    // just before the swap, after the controls and any final composition.
+    static unsigned char mask[SUB_FB_W * SUB_FB_H];
+    int total = subFb.w * subFb.h;
+    int bar_pixels = subFb.w * subFb.bar_rows;
+    for (int i = 0; i < total; i++) {
+      mask[i] = memcmp(subFbBefore[i], subFbAfter[i], 4) != 0;
+      subFb.changed[i < bar_pixels] += mask[i];
+    }
+    if (!fbo && !memcmp(viewport, subFbViewport, sizeof viewport)) {
+      glReadPixels(subFb.x, subFb.y, subFb.w, subFb.h, GL_RGBA, GL_UNSIGNED_BYTE, subFbBefore);
+      subFb.final_valid = glGetError() == GL_NO_ERROR;
+      if (subFb.final_valid) for (int i = 0; i < total; i++)
+        subFb.kept[i < bar_pixels] += mask[i] && !memcmp(subFbBefore[i], subFbAfter[i], 4);
+    }
+    if (subFbCount == 3) {
+      memmove(subFbHistory, subFbHistory + 1, 2 * sizeof(subFbHistory[0]));
+      subFbCount--;
+    }
+    subFbHistory[subFbCount++] = subFb;
+    if (subFbPending) {
+      subtitleFbLog("after", &subFb, subFbDown);
+      subFbPost++;
+      if (subFbPost == (int)(sizeof subFbDelays / sizeof subFbDelays[0])) subFbPending = 0;
+      fflush(stdout);
+    }
+  }
+  if (subFbPending && now - subFbDown > 1600) {
+    printf("[sub-fb] after-end keyMs=%u samples=%d pos=%.3f osd=%d\n", subFbDown, subFbPost, video_pos(), visivel);
+    subFbPending = 0;
+    fflush(stdout);
+  }
+}
+#endif
 // Owner 14/11/2026: the subtitle fades as ONE picture (Stremio, CSS opacity
 // on the subtitle element): border and text composed at 1 in a group, the
 // group drawn once with the opacity. The background box stays as it was.
@@ -6736,6 +6863,9 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, in
     if (x + bl->cor[i].w + m + 6.0f > caixa.x + caixa.w) caixa.w = x + bl->cor[i].w + m + 6.0f - caixa.x;
   }
   int agrupar = 1;
+#ifdef NV_SUBTITLE_FB_DIAG
+  int amostrando = subtitleFbBegin(caixa, alpha);
+#endif
 #ifdef NV_WEBOS
   // The bars and text belong to the full-window overlay. Draw bar captions
   // straight into that overlay, using the same path as fully opaque text.
@@ -6757,6 +6887,9 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, in
     txt_desenhar_alpha(l, x, y, a); y += l.h + 5;
   }
   if (agrupado) gfx_grupo_terminar(&grupo, alpha);
+#ifdef NV_SUBTITLE_FB_DIAG
+  if (amostrando) subtitleFbEnd();
+#endif
 }
 
 // LIMPA o texto que o AVPlay entrega no onsubtitlechange (#122): SRT vem com

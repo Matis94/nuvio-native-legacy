@@ -1943,6 +1943,10 @@ int main(int argc, char **argv) {
     NV_PASSO("eventos");
     while (SDL_PollEvent(&e)) {
       NV_PASSO("evento (tecla/janela)");
+#ifdef NV_SUBTITLE_FB_DIAG
+      if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym == SDLK_DOWN)
+        player_subtitle_fb_down(SDL_GetTicks());
+#endif
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {
         ponteiro_cancelar_toque();
@@ -2430,6 +2434,9 @@ int main(int argc, char **argv) {
     /* Screen look-ahead (telalead.h): while a video plays with Frame sync on,
      * remember this frame so Android can say when it was really shown. */
     if (player_aberto() && player_com_video() && assperf_get(AP_QUADRO)) telalead_antes_troca();
+#endif
+#ifdef NV_SUBTITLE_FB_DIAG
+    player_subtitle_fb_present(SDL_GetTicks());
 #endif
     SDL_GL_SwapWindow(win);
     SOURCEPERF_SWAP_END(playerClockUi, player_aberto(), player_carregando());
