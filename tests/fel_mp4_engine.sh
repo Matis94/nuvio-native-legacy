@@ -29,7 +29,8 @@ cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -DNV_DTS_FFMPEG -DNV_DTS_WEBOS_RECOVE
 
 args=("$dir/fel-p7-single.mp4" "$dir/fel-p7-single-tail.mp4" "$dir/fel-p7-single-silent.mp4"
       "$dir/fel-dual.mp4" "$dir/fel-p81.mp4" "$dir/fel-regression.mkv" "$dir/fel-p7-single-no-el.mp4"
-      "$dir/mel-regression.mkv" "$dir/mel-p7-single.mp4" "$dir/mel-p7-single-silent.mp4")
+      "$dir/mel-regression.mkv" "$dir/mel-p7-single.mp4" "$dir/mel-p7-single-silent.mp4"
+      "$dir/mel-p7-single-mixed.mp4")
 if [[ -n $sample ]]; then args+=("$sample"); fi
 "$dir/test" "${args[@]}"
 NV_TEST_VX_CODEC=1 "$dir/test" "${args[@]}"

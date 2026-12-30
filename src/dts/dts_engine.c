@@ -5860,6 +5860,51 @@ static int fel_shvc_retry_seek(DtsEngine *e) {
   return 1;
 }
 
+#ifdef NV_DV7_CONVERSION
+/* Return 0 for an AU without RPU, 1 for confirmed MEL, or -1 if any RPU
+ * fails to prove MEL. The SHVC error alone only tests one NLQ component. */
+static int fel_mel_rpu(const DtsFrame *frame) {
+  int mel = 0;
+  size_t prefix, at = nv_dv7_start(frame->data, frame->size, 0, &prefix);
+  while (at < frame->size) {
+    size_t begin = at + prefix, next_prefix;
+    size_t end = nv_dv7_start(frame->data, frame->size, begin, &next_prefix);
+    if (end - begin < 2) return -1;
+    if (((frame->data[begin] >> 1) & 63) == 62) {
+      if (!nv_dv7_rpu_is_mel(frame->data + begin, end - begin)) return -1;
+      mel = 1;
+    }
+    at = end;
+    prefix = next_prefix;
+  }
+  return mel;
+}
+
+/* The current SHVC open has already failed. Look ahead on this demuxer only
+ * before discarding EL for the whole playback session. A later P8.1 open
+ * reloads from the original position, including the packets sampled here. */
+static int fel_mel_confirmed(DtsEngine *e, const DtsFrame *first) {
+  const size_t byte_limit = 16u * 1024u * 1024u;
+  if (first->size > byte_limit || fel_mel_rpu(first) != 1) return 0;
+  size_t bytes = first->size;
+  int video = 1, mel = 1;
+  for (int packets = 1; packets < 192 && video < 48 && bytes < byte_limit; packets++) {
+    DtsFrame frame;
+    int result = next_frame(e, &frame);
+    if (result < 0) return 0;
+    if (!result) break;
+    if (frame.kind != DTS_VIDEO) continue;
+    if (frame.size > byte_limit - bytes) break;
+    video++;
+    bytes += frame.size;
+    const int classification = fel_mel_rpu(&frame);
+    if (classification < 0) return 0;
+    mel += classification;
+  }
+  return mel >= 8;
+}
+#endif
+
 static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
   if (!e->fel_shvc) {
     if (eos) return fail(e,"No SHVC/FEL input before EOF",0);
@@ -5919,9 +5964,14 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     printf("[fel-shvc] converter error status=%d input=%u output=%u reason=%s\n",
            result,e->fel_inputs,e->fel_outputs,reason);
     fflush(stdout);
-    if (result == FELSHVC_UNSUPPORTED && !e->fel_residual_seen &&
-        !strcmp(reason,"minimal enhancement layer (MEL)"))
-      return fail(e,DTS_ENGINE_FEL_MEL,0);
+#ifdef NV_DV7_CONVERSION
+    if (result == FELSHVC_UNSUPPORTED && !eos && !e->fel_residual_seen &&
+        !strcmp(reason,"minimal enhancement layer (MEL)")) {
+      if (fel_mel_confirmed(e, f)) return fail(e,DTS_ENGINE_FEL_MEL,0);
+      puts("[fel-shvc] MEL fallback skipped: sampled RPUs did not confirm MEL");
+      fflush(stdout);
+    }
+#endif
     if (!strcmp(reason,"the layers have no keyframe in common") ||
         !strcmp(reason,"one layer is too far ahead of the other") ||
         !strcmp(reason,"an access unit without enhancement layer")) {

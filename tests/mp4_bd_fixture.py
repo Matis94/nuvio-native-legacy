@@ -97,6 +97,7 @@ def write(kind, variant, reverse=False):
     samples_by_track = [[p for p in source['packets'] if p['stream_index'] == i] for i in range(4)]
     converted_rpu = single and not single_p7 and variant not in ['p81-p7-rpu', 'p8-zero-p7-rpu']
     rpu = bytearray((root / (kind + ('-output.nal' if converted_rpu else '-input.nal'))).read_bytes())
+    later_fel = (root / 'fel-input.nal').read_bytes() if variant == 'p7-single-mixed' else None
     if variant in ['bad-rpu', 'p81-bad-rpu', 'p8-zero-bad-rpu']:
         rpu[-2] ^= 0x5a
     tracks = []
@@ -113,7 +114,8 @@ def write(kind, variant, reverse=False):
                 prefix = parameter_sets(source['streams'][1]) if 'K' in el['flags'] else b''
                 raw += wrapped_el(prefix + unhex(el['data']))
             if (i == 0 if single else i == 1) and not (variant == 'missing-rpu' and number == 5) and variant != 'p8-zero-no-rpu':
-                raw += len(rpu).to_bytes(4, 'big') + rpu
+                metadata = later_fel if later_fel and number >= 12 else rpu
+                raw += len(metadata).to_bytes(4, 'big') + metadata
             samples.append(raw)
         tracks.append({'stream': stream, 'samples': samples, 'offsets': [0] * len(samples)})
     order = [0, 2, 3] if single and variant not in ['p81-extra-video', 'p8-zero-extra-video'] else ([1, 0, 2, 3] if reverse else [0, 1, 2, 3])
@@ -203,7 +205,7 @@ def write(kind, variant, reverse=False):
 if '--fel-single' in sys.argv[2:]:
     for variant in ['p7-single', 'p7-single-tail', 'p7-single-silent', 'p7-single-no-el', 'dual', 'p81']:
         write('fel', variant)
-    for variant in ['p7-single', 'p7-single-silent']:
+    for variant in ['p7-single', 'p7-single-silent', 'p7-single-mixed']:
         write('mel', variant)
     sys.exit(0)
 

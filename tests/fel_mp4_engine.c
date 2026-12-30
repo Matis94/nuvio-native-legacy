@@ -97,7 +97,7 @@ static void exercise_mel(const char *path,int expect_audio) {
 }
 
 int main(int argc,char **argv) {
-  assert(argc==11 || argc==12);
+  assert(argc==12 || argc==13);
   volatile int cancel=0;
   assert(dts_engine_probe_mp4_fel(argv[1],"",&cancel));
   assert(dts_engine_probe_mp4_fel(argv[2],"",&cancel));
@@ -105,7 +105,7 @@ int main(int argc,char **argv) {
   assert(!dts_engine_probe_mp4_fel(argv[4],"",&cancel));
   assert(!dts_engine_probe_mp4_fel(argv[5],"",&cancel));
   assert(!dts_engine_probe_mp4_fel(argv[6],"",&cancel));
-  if (argc==12) assert(!dts_engine_probe_mp4_fel(argv[11],"",&cancel));
+  if (argc==13) assert(!dts_engine_probe_mp4_fel(argv[12],"",&cancel));
   cancel=1;
   assert(!dts_engine_probe_mp4_fel(argv[1],"",&cancel));
 
@@ -135,5 +135,14 @@ int main(int argc,char **argv) {
   exercise_mel(argv[9],1);
   exercise_mel(argv[10],0);
   puts("PASS MEL MKV and MP4: 4K P8.1 BL and RPU with the same audio");
+  e=dts_engine_create();
+  assert(e);
+  dts_engine_dv(e,1);
+  dts_engine_enable_fel(e,1);
+  check(e,dts_engine_open(e,argv[11],"",-1,0,0));
+  while ((result=dts_engine_next(e,&f))>0) assert(f.kind!=DTS_VIDEO);
+  assert(result<0 && !strcmp(dts_engine_error(e),"SHVC/FEL conversion failed"));
+  dts_engine_destroy(e);
+  puts("PASS MEL introduction followed by FEL does not request P8.1");
   return 0;
 }

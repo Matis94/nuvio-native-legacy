@@ -1,6 +1,22 @@
 //! Small, stateless C bridge to libdovi. No video decoding or frame buffering.
 use dolby_vision::rpu::dovi_rpu::DoviRpu;
+use dolby_vision::rpu::rpu_data_nlq::DoviELType;
 use dolby_vision::rpu::ConversionMode;
+
+/// Confirm MEL from the complete NLQ parameters of a valid Profile 7 RPU.
+/// # Safety
+/// Input must reference `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn nv_dv7_rpu_is_mel(input: *const u8, len: usize) -> i32 {
+    if input.is_null() || !(3..=8192).contains(&len) {
+        return 0;
+    }
+    match DoviRpu::parse_unspec62_nalu(std::slice::from_raw_parts(input, len)) {
+        Ok(rpu) if rpu.dovi_profile == 7 &&
+            matches!(rpu.get_enhancement_layer_type(), Some(DoviELType::MEL)) => 1,
+        _ => 0,
+    }
+}
 
 /// Validate an existing P8 RPU without converting or modifying its metadata.
 /// # Safety
@@ -88,6 +104,19 @@ mod tests {
     use super::*;
     const FEL: &[u8] = include_bytes!("../../../tests/fixtures/dv7/fel_orig.bin");
     const MEL: &[u8] = include_bytes!("../../../tests/fixtures/dv7/mel_orig.bin");
+
+    #[test]
+    fn mel_requires_all_profile_7_residual_components() {
+        let is_mel = |nal: &[u8]| unsafe { nv_dv7_rpu_is_mel(nal.as_ptr(), nal.len()) };
+        assert_eq!(is_mel(MEL), 1);
+        assert_eq!(is_mel(FEL), 0);
+
+        let mut rpu = DoviRpu::parse_unspec62_nalu(MEL).unwrap();
+        let nlq = rpu.rpu_data_mapping.as_mut().unwrap().nlq.as_mut().unwrap();
+        nlq.nlq_offset[0] = 512;
+        rpu.modified = true;
+        assert_eq!(is_mel(&rpu.write_hevc_unspec62_nalu().unwrap()), 0);
+    }
 
     #[test]
     fn p8_validation_leaves_metadata_unchanged() {

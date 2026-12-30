@@ -11,6 +11,7 @@
  * interleaved P7 representation), or a nonzero HEVC layer_id. */
 #ifdef NV_DV7_CONVERSION
 extern ptrdiff_t nv_dv7_rpu(const uint8_t *, size_t, uint8_t *, size_t);
+extern int nv_dv7_rpu_is_mel(const uint8_t *, size_t);
 #ifdef NV_DV7_MAPPING_TEST
 extern ptrdiff_t nv_dv7_rpu_mapping(const uint8_t *, size_t, uint8_t *, size_t, int);
 extern ptrdiff_t nv_dv7_rpu_mapping_report(const uint8_t *,size_t,uint8_t *,size_t,int,uint32_t *);
