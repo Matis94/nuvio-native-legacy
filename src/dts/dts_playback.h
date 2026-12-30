@@ -15,6 +15,7 @@ typedef struct {
 #ifdef NV_DV_FEL
   double video_mbps, fel_el_mbps;
   int video_rate_valid, fel_diagnostics;
+  int fel_mel_fallback; /* This source has switched to the single-layer P8.1 route. */
 #endif
   double start_position; /* Position applied by the latest successful Load. */
   unsigned buffering_ms; /* Worker-managed refill; user pause remains separate. */
@@ -44,7 +45,8 @@ void dts_playback_next_earc(unsigned (*formats)(void));
 /* Main thread: snapshot the P7/recovery opt-in for the next session. */
 void dts_playback_next_p7(int enabled);
 #ifdef NV_DV_FEL
-void dts_playback_next_fel(int enabled);
+enum { DTS_FEL_OFF, DTS_FEL_ON, DTS_FEL_MEL_FALLBACK };
+void dts_playback_next_fel(int mode);
 /* Snapshot the diagnostic setting for the next playback session. */
 void dts_playback_next_fel_diagnostics(int enabled);
 void dts_playback_trace_scene(DtsPlayback *p);

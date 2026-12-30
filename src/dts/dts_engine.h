@@ -4,6 +4,7 @@
 typedef struct DtsEngine DtsEngine;
 /* Recoverable by a fresh native Load/decoder timeline, not a decode failure. */
 #define DTS_ENGINE_TIMESTAMP_DISCONTINUITY "DTS timestamp discontinuity requires reload"
+#define DTS_ENGINE_FEL_MEL "Dolby Vision P7 MEL requires single-layer playback"
 /* Numeric worker-only transport diagnostics, reset on open. No URL or headers
  * are retained here. Short reads exclude the final range at end of content.
  * Counters describe consumed ranges; range_wait_ns sums their HTTP durations,
@@ -77,6 +78,8 @@ void dts_engine_earc(DtsEngine *, unsigned formats);
 #ifdef NV_DV_FEL
 /* Enable the FEL parser relay for a compatible P7 source before opening it. */
 void dts_engine_enable_fel(DtsEngine *, int enabled);
+/* Worker only, before reopening a source whose enhancement was classified as MEL. */
+void dts_engine_fel_mel_fallback(DtsEngine *);
 #ifdef NV_MP4_BD_TEST
 /* Bounded metadata probe. A positive result is revalidated by open. */
 int dts_engine_probe_mp4_fel(const char *url, const char *headers, volatile int *cancel);

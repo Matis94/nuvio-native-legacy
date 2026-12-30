@@ -58,7 +58,7 @@ static void (*native_event)(void *,const char *);
 static void *native_user;
 enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, DV_MAPPING, SUB_FLOOD };
 static int timestampScenario(void) { return scenario>=TIMESTAMP_ONCE && scenario<=TIMESTAMP_CANCEL; }
-struct DtsEngine { DtsMediaInfo info; atomic_int cancelled; unsigned char packet[98304]; int serial, core, dv_audio; double base; int external; };
+struct DtsEngine { DtsMediaInfo info; atomic_int cancelled; unsigned char packet[98304]; int serial, core, dv_audio; double base; int external, fel, mel_fallback; };
 struct DtsPipeline { void (*event)(void *,const char *); void *user; int loaded, completed, running, flushed, audio_ready, video_ready, generation, packets, broken_segment; double target; };
 static void nap(void) { struct timespec t={0,1000000};nanosleep(&t,NULL); }
 static void emit(const char *json) {
@@ -72,7 +72,12 @@ static int last_p7_mapping;
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {assert(e);last_p7_mapping=enabled;}
 #endif
 #ifdef NV_DV_FEL
-void dts_engine_enable_fel(DtsEngine *e,int enabled) { (void)e; (void)enabled; }
+static int mel_fixture;
+void dts_engine_enable_fel(DtsEngine *e,int enabled) { e->fel=enabled; }
+void dts_engine_fel_mel_fallback(DtsEngine *e) {
+ assert(!e->mel_fallback);
+ e->fel=0; e->mel_fallback=1;
+}
 int dts_engine_video_bytes(DtsEngine *e,int64_t start_ns,int64_t end_ns,DtsVideoBytes *bytes) {
  assert(end_ns - start_ns == INT64_C(3000000000));
  assert(start_ns >= (int64_t)(e->base * 1e9));
@@ -113,7 +118,7 @@ void dts_engine_plain_mp4(DtsEngine *e,int on) { (void)e;assert(!on); }
  * here only the session's route (mp4-hdr10-base). */
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return hdr10_fixture; }
 static int p7_conversion_fixture, p7_adapter_requests, audio_adapter_requests;
-int dts_engine_converts_p7(const DtsEngine *e) { return e && p7_conversion_fixture; }
+int dts_engine_converts_p7(const DtsEngine *e) { return e && (p7_conversion_fixture || e->mel_fallback); }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { e->dv_audio=mode; }
 static void fixedInfo(DtsEngine *e) {
  if(e->dv_audio) {
@@ -227,6 +232,12 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
   e->info.audio_stream=-1; e->info.audio_codec[0]=0;
   e->info.channels=e->info.sample_rate=0; e->info.n_tracks=1;
  }
+#ifdef NV_DV_FEL
+ if (mel_fixture) {
+  e->info.dovi_shvc=e->info.dovi_el_present=e->fel;
+  assert(e->info.dovi_profile==8 && (e->fel || e->mel_fallback));
+ }
+#endif
  e->core=core;e->base=target;e->serial=0;return 0;
 }
 int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
@@ -282,6 +293,9 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
  if(handoff_fixture && e->base>0 && prime_failure) { prime_failure=0;return -1; }
  if(scenario==CPU_BUDGET) { fake_wall++;fake_thread_cpu++; }
  pthread_mutex_lock(&fixture);nexts++;pthread_mutex_unlock(&fixture);
+#ifdef NV_DV_FEL
+ if (mel_fixture && (e->fel || mel_fixture==2)) return -1;
+#endif
  if(timestampScenario()) {
   if(scenario==TIMESTAMP_PAUSED && !e->serial && opens==1)
    while(!atomic_load(&timestamp_fault) && !atomic_load(&e->cancelled)) nap();
@@ -340,6 +354,9 @@ int dts_engine_seek(DtsEngine *e,double target) {
 void dts_engine_cancel(DtsEngine *e) { atomic_store(&handoff_cancelled,1);atomic_store(&e->cancelled,1); }
 void dts_engine_destroy(DtsEngine *e) { free(e); }
 const char *dts_engine_error(DtsEngine *e) {
+#ifdef NV_DV_FEL
+ if (mel_fixture) return e->fel ? DTS_ENGINE_FEL_MEL : "fixture P8.1 playback failure";
+#endif
  (void)e;if(timestampScenario()) return (opens>1 && atomic_load(&timestamp_fail_open)) ? "fixture reopen failure" : DTS_ENGINE_TIMESTAMP_DISCONTINUITY;
 return scenario==CORE_RECOVERY || scenario==NO_CORE_FAIL ? "DTS decode fixture failure" : "fixture engine failure";
 }
@@ -506,6 +523,45 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+#ifdef NV_DV_FEL
+ if (!strcmp(argv[1],"mel-fallback") || !strcmp(argv[1],"mel-fallback-fails")) {
+  const int failure=!strcmp(argv[1],"mel-fallback-fails");
+  mel_fixture=failure ? 2 : 1;
+  scenario=SEEK_PREROLL;
+  dts_playback_next_dv(1);
+  dts_playback_next_fel(DTS_FEL_ON);
+  dts_playback_next_p7(0);
+  p=dts_playback_start("fixture://movie",NULL,4,12,0,"window",11,NULL,0,0);
+  assert(p);
+  wait_count(&loads,2);
+  if (failure) {
+   s=wait_status(p,1,0);
+   assert(s.failed && !strcmp(s.error,"fixture P8.1 playback failure"));
+  } else {
+   wait_count(&accepted,2);
+   s=wait_status(p,0,0);
+   assert(s.info.dovi_profile==8 && s.info.dovi_bl_present && s.info.dovi_rpu_present);
+   assert(!s.info.dovi_shvc && !s.info.dovi_el_present);
+   assert(s.info.audio_stream==4 && s.start_position==12);
+  }
+  assert(s.fel_mel_fallback && count(&opens)==2 && count(&p7_adapter_requests)==1);
+  if (!failure) {
+   dts_playback_seek(p,25);
+   wait_count(&loads,3);
+   s=wait_status(p,0,0);
+   assert(s.fel_mel_fallback && !s.info.dovi_shvc && s.start_position==25);
+   dts_playback_audio_at(p,9,26);
+   s=wait_audio_status(p,9);
+   assert(s.fel_mel_fallback && !s.info.dovi_shvc && s.start_position==26);
+  }
+  dts_playback_close(p);
+  assert(count(&creates)==count(&destroys));
+  assert(count(&loads)==(failure ? 2 : 4));
+  puts(failure ? "MEL P8.1 failure stops after one retry" :
+                 "MEL falls back to P8.1 once, preserving position, seek and audio");
+  return 0;
+ }
+#endif
  if(!strcmp(argv[1],"webos5-p7-adapter")) {
   const struct { int major, converted, expect_p7_route; } cases[] = {
    {0, 1, 1}, {0, 0, 0}, {5, 1, 1}, {11, 1, 1},

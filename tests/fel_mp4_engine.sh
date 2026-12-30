@@ -19,6 +19,7 @@ ffmpeg -v error -f lavfi -i color=size=3840x2160:rate=25:duration=0.8 \
 ffprobe -v error -show_streams -show_packets -show_data -of json "$dir/split.mkv" > "$dir/split.json"
 python3 tests/mp4_bd_fixture.py "$dir" --fel-single
 ffmpeg -v error -i "$dir/fel-p7-single.mp4" -map 0 -c copy -strict unofficial "$dir/fel-regression.mkv"
+ffmpeg -v error -i "$dir/mel-p7-single.mp4" -map 0 -c copy -strict unofficial "$dir/mel-regression.mkv"
 
 cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -DNV_DTS_FFMPEG -DNV_DTS_WEBOS_RECOVERY \
  -DNV_DV7_CONVERSION -DNV_MP4_BD_TEST -DNV_DV_FEL -DNV_DV_FIXED_AUDIO_TEST -DNV_DV_TRUEHD_TEST \
@@ -27,7 +28,8 @@ cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -DNV_DTS_FFMPEG -DNV_DTS_WEBOS_RECOVE
  "$dv7/libnuvio_dv7.a" -Wl,--wrap=fopen -lm -pthread -ldl -lz
 
 args=("$dir/fel-p7-single.mp4" "$dir/fel-p7-single-tail.mp4" "$dir/fel-p7-single-silent.mp4"
-      "$dir/fel-dual.mp4" "$dir/fel-p81.mp4" "$dir/fel-regression.mkv" "$dir/fel-p7-single-no-el.mp4")
+      "$dir/fel-dual.mp4" "$dir/fel-p81.mp4" "$dir/fel-regression.mkv" "$dir/fel-p7-single-no-el.mp4"
+      "$dir/mel-regression.mkv" "$dir/mel-p7-single.mp4" "$dir/mel-p7-single-silent.mp4")
 if [[ -n $sample ]]; then args+=("$sample"); fi
 "$dir/test" "${args[@]}"
 NV_TEST_VX_CODEC=1 "$dir/test" "${args[@]}"

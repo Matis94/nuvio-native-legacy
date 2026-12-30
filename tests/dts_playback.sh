@@ -23,6 +23,8 @@ if [[ ${1:-} == webos5-p7-adapter ]]; then
  exit
 fi
 if [[ ${NV_TEST_EARC:-0} == 1 ]];then
+ "$tmp/test" mel-fallback
+ "$tmp/test" mel-fallback-fails
  "$tmp/test" fel-truehd-earc
  "$tmp/test" fel-silent
  "$tmp/test" p8-silent

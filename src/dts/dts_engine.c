@@ -75,6 +75,7 @@ void dts_engine_earc(DtsEngine *e, unsigned formats) { (void)e; (void)formats; }
 #endif
 #ifdef NV_DV_FEL
 void dts_engine_enable_fel(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
+void dts_engine_fel_mel_fallback(DtsEngine *e) { (void)e; }
 #ifdef NV_MP4_BD_TEST
 int dts_engine_probe_mp4_fel(const char *url, const char *headers, volatile int *cancel) {
   (void)url; (void)headers; (void)cancel; return 0;
@@ -323,7 +324,7 @@ struct DtsEngine {
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported, fel_mp4;
 #ifdef NV_DV_FEL
-  int fel_enabled;
+  int fel_enabled, fel_mel_fallback, fel_residual_seen;
   FelShvc *fel_shvc;
   /* The playback window plus decoder read-ahead, in demux order. */
   struct { int64_t pts_ns; size_t bytes, el_bytes; } video_rate_history[2048];
@@ -2328,6 +2329,11 @@ static int engine_feeds_audio(const DtsEngine *e, const AVCodecParameters *ap) {
 void dts_engine_enable_fel(DtsEngine *e, int enabled) {
   if (e) e->fel_enabled = !!enabled;
 }
+void dts_engine_fel_mel_fallback(DtsEngine *e) {
+  e->fel_enabled = 0;
+  e->allow_p7 = 1;
+  e->fel_mel_fallback = 1;
+}
 #endif
 void dts_engine_p7_mapping(DtsEngine *e,int enabled) {
 #ifdef NV_DV7_MAPPING_TEST
@@ -3075,6 +3081,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(e)video_diag_reset(e);
 #endif
   if (!e || !url || !*url) return -1;
+#ifdef NV_DV_FEL
+  if (!e->url || strcmp(e->url,url)) e->fel_residual_seen = 0;
+#endif
   __atomic_store_n(&e->range_live,0,__ATOMIC_RELAXED);
   close_media(e); memset(&e->info,0,sizeof(e->info)); e->error[0]=0;
   e->fel_mp4=0;
@@ -3218,11 +3227,18 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
 #endif
   if(e->info.video_stream<0 || (!external && e->info.audio_stream<0 && !video_only))
     return fail(e,"Selected DTS track or video absent",0);
+#ifdef NV_DV_FEL
+  int single_p7_mp4 = 0;
+#endif
 #ifdef NV_MP4_BD_TEST
 #ifdef NV_DV_FEL
-  e->fel_mp4=e->fel_enabled && mp4_fel_track(e->fmt)==e->info.video_stream;
+  single_p7_mp4 = (e->fel_enabled || e->fel_mel_fallback) &&
+                  mp4_fel_track(e->fmt) == e->info.video_stream;
+  e->fel_mp4 = e->fel_enabled && single_p7_mp4;
+  if (!single_p7_mp4 && mp4_configure(e) < 0) return -1;
+#else
+  if (mp4_configure(e) < 0) return -1;
 #endif
-  if(!e->fel_mp4 && mp4_configure(e)<0)return -1;
 #endif
   AVStream *v=e->fmt->streams[e->info.video_stream]; AVCodecParameters *vp=v->codecpar;
   if(e->plain_mp4 && (vp->codec_id!=AV_CODEC_ID_H264 || !e->fmt->iformat ||
@@ -3305,9 +3321,11 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     }
     /* mp4toannexb preserves HEVC RPU NAL units; no video re-encode occurs. */
   }
+#ifdef NV_DV_FEL
   if(video_only && ((!e->info.dovi_shvc && !e->dv7) ||
-       (!e->fel_mp4 && !(e->fmt->iformat && strstr(e->fmt->iformat->name,"matroska")))))
+       (!single_p7_mp4 && !(e->fmt->iformat && strstr(e->fmt->iformat->name,"matroska")))))
     return fail(e,"Selected DTS track or video absent",0);
+#endif
   e->info.width=vp->width; e->info.height=vp->height;
   snprintf(e->info.video_codec,sizeof(e->info.video_codec),"%s",avcodec_get_name(vp->codec_id));
   e->info.fps_num=v->avg_frame_rate.num; e->info.fps_den=v->avg_frame_rate.den;
@@ -5901,6 +5919,9 @@ static int fel_shvc_input(DtsEngine *e, const DtsFrame *f, int eos) {
     printf("[fel-shvc] converter error status=%d input=%u output=%u reason=%s\n",
            result,e->fel_inputs,e->fel_outputs,reason);
     fflush(stdout);
+    if (result == FELSHVC_UNSUPPORTED && !e->fel_residual_seen &&
+        !strcmp(reason,"minimal enhancement layer (MEL)"))
+      return fail(e,DTS_ENGINE_FEL_MEL,0);
     if (!strcmp(reason,"the layers have no keyframe in common") ||
         !strcmp(reason,"one layer is too far ahead of the other") ||
         !strcmp(reason,"an access unit without enhancement layer")) {
@@ -5931,6 +5952,7 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
   }
   const FelShvcUnit *u = &e->fel_unit;
   if (u->pts < 0) return fail(e,"SHVC/FEL unit without presentation timestamp",0);
+  if (u->fel) e->fel_residual_seen = 1;
   e->fel_ready = 1;
   if (e->fel_prime_target_ns > 0) {
     const double target = e->fel_prime_target_ns / 1e9;

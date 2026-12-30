@@ -160,9 +160,10 @@ static int nativeHudDepth, nativeHudDvProfile;
 static struct { unsigned session; int profile, compatibility, hdr10_base; } nativeHudMkv;
 #endif
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
+static int dvFelMel;  /* Same-source reloads keep the P8.1 fallback. */
 
 static int dvFelSelecionado(void) {
-  return ajustes_dv_fel() && dvSondado && dvMkvPerfil == 7 && dvMkvEl && dvMkvBl && dvMkvRpu;
+  return !dvFelMel && ajustes_dv_fel() && dvSondado && dvMkvPerfil == 7 && dvMkvEl && dvMkvBl && dvMkvRpu;
 }
 static int dvP7ConversaoPedida(void) {
   return nv_dv7_available() && ajustes_dv7() && !ajustes_dv_fel();
@@ -2794,7 +2795,7 @@ static void audioMkvPedidoBombear(void) {
   if(row<0)return;
   audioAtual=row;dvAudioMkvOrd=faixaAudio[row].ordinalMkv;
   dtsModoDv=!semDVForcado && nv_dv7_profile(dvMkvPerfil,dvMkvEl,dvMkvBl,dvMkvRpu) &&
-            nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado());
+            nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelMel || dvFelSelecionado());
   if(dtsModoDv)dvHabilitado=1;
   printf("[audio-mkv] start DTS track=%d ordinal=%d dvProfile=%d dv=%d\n",pedido,dvAudioMkvOrd,dvMkvPerfil,dtsModoDv);fflush(stdout);
   iniciarDts(-1);
@@ -3663,6 +3664,7 @@ void tbq_host_reabrir(double alvo, int audio) {
 #endif
 
 static int tocarFonte(const char *url, int modoTrailer) {
+  dvFelMel = 0;
   extCheckReset();
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
@@ -4914,7 +4916,7 @@ static int dvPronto(void) {
     if (mkvPendente && !fioMkvVivo) video_sondar_mkv_agora();
     return 0;
   }
-  if (dvMkvPerfil && !nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado())) {
+  if (dvMkvPerfil && !nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelMel || dvFelSelecionado())) {
     dvNao=VIDEO_DV_NAO_NATIVE;dvHabilitado=0;return 0;
   }
   if (!nv_dv7_profile(dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu)) {
@@ -4963,7 +4965,7 @@ static int dvPronto(void) {
 #ifdef NV_WEBOS_HLS_TEST
   // HLS can decode and convert TrueHD and other audio the packet path rejects.
   // Only where iniciarDts will actually take the HLS route.
-  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado && !dvFelSelecionado()) return 1;
+  if (hls.enabled && dvMkvPerfil == 7 && !modoLoad && !semDVForcado && !dvFelMel && !dvFelSelecionado()) return 1;
 #endif
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
@@ -4999,6 +5001,18 @@ static int dvPronto(void) {
 // 2.0.0). dtsTentou continua 1, entao nao ha segunda tentativa nesta fonte.
 // Antes o player fechava (log da C9: "playback failed" e logo "saida").
 static void dtsVoltarNativo(const char *motivo) {
+#ifdef NV_DV_FEL
+  if (dvFelMel && !semDVForcado) {
+    /* A generic native reload would select the same failed P8.1 route again. */
+    pararSessao();
+    dtsModoDv = dvHabilitado = 0;
+    dvNao = VIDEO_DV_NAO_FALHOU;
+    snprintf(erroTexto, sizeof erroTexto, "%s", motivo);
+    falhou = 1;
+    ack_publicar();
+    return;
+  }
+#endif
   char lu[sizeof legUrlAtual];
 #ifdef NV_MP4_BD_TEST
   mp4TestStarted=mp4Hdr10Base=0;
@@ -5205,7 +5219,7 @@ static int iniciarDts(int stream) {
   int nativeDv=(dvMkvPerfil==5 || dvMkvPerfil==8) && video_tem_dolby_vision();
   if(!dtsModoDv && !semDVForcado && dvSondado &&
      ((nv_dv7_profile(dvMkvPerfil,dvMkvEl,dvMkvBl,dvMkvRpu) &&
-       nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelSelecionado())) || nativeDv)) {
+       nv_dv7_selected(dvMkvPerfil,ajustes_dv_mkv(),ajustes_dv7() || dvFelMel || dvFelSelecionado())) || nativeDv)) {
     dtsModoDv=1;dvHabilitado=1;dvNao=0;
     printf("[audio-mkv] DTS fallback keeps DV routing profile=%d native=%d\n",dvMkvPerfil,nativeDv);fflush(stdout);
   }
@@ -5239,7 +5253,7 @@ static int iniciarDts(int stream) {
 #if defined(NV_DV_FEL) || defined(NV_WEBOS_HLS_TEST)
   int felRequested=dvFelSelecionado();
 #if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
-  felRequested=felRequested || (mp4FelSelected && ajustes_dv_fel());
+  felRequested=felRequested || (!dvFelMel && mp4FelSelected && ajustes_dv_fel());
 #endif
 #endif
 #ifdef NV_WEBOS_HLS_TEST
@@ -5249,7 +5263,7 @@ static int iniciarDts(int stream) {
   earc_candidate = earcTrueHdAvailable(selected.codec) ||
                    ((earc & DTS_EARC_DTSHD_MA) && nv_audio_mkv_dts(selected.codec));
 #endif
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !felRequested && !earc_candidate) {
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelMel && !felRequested && !earc_candidate) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5329,7 +5343,12 @@ static int iniciarDts(int stream) {
   dts_playback_next_earc(ajustes_lossless_earc() ? earcFormats : NULL);
 #endif
 #ifdef NV_DV_FEL
-  dts_playback_next_fel(dtsModoDv && !semDVForcado && !mp4Plain && felRequested);
+  int felMode = DTS_FEL_OFF;
+  if (dtsModoDv && !semDVForcado && !mp4Plain) {
+    if (dvFelMel) felMode = DTS_FEL_MEL_FALLBACK;
+    else if (felRequested) felMode = DTS_FEL_ON;
+  }
+  dts_playback_next_fel(felMode);
   dts_playback_next_fel_diagnostics(ajustes_fel_diagnostics());
 #endif
 #ifdef NV_DV7_MAPPING_TEST
@@ -5778,6 +5797,10 @@ static void bombearDts(void) {
   memset(&st, 0, sizeof st);
   dts_playback_status(dtsSessao, &st);
 #ifdef NV_DV_FEL
+  if (st.fel_mel_fallback && !dvFelMel) {
+    dvFelMel = 1;
+    memset(felHud, 0, sizeof felHud);
+  }
   felHudMedia.video_mbps = st.video_mbps;
   felHudMedia.fel_el_mbps = st.fel_el_mbps;
   felHudMedia.video_rate_valid = st.video_rate_valid;
@@ -5839,6 +5862,12 @@ static void bombearDts(void) {
       dtsFalhaLogada = 1;
     }
     dtsSaida[0] = 0;
+#ifdef NV_DV_FEL
+    if (dvFelMel && dtsModoDv) {
+      dtsVoltarNativo(st.error);
+      return;
+    }
+#endif
     if (extAtivo) {
       // The other source's audio could not play: back to this source alone,
       // without a DTS or Dolby Vision failure note (those paths were not tried).

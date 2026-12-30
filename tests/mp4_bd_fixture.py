@@ -203,6 +203,8 @@ def write(kind, variant, reverse=False):
 if '--fel-single' in sys.argv[2:]:
     for variant in ['p7-single', 'p7-single-tail', 'p7-single-silent', 'p7-single-no-el', 'dual', 'p81']:
         write('fel', variant)
+    for variant in ['p7-single', 'p7-single-silent']:
+        write('mel', variant)
     sys.exit(0)
 
 

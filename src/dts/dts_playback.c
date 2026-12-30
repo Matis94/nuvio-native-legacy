@@ -1273,6 +1273,34 @@ static void *run(void *user) {
       if (read_started >= 0 && now >= read_started) rate.read_wall += now - read_started;
       if (stopped(p)) break;
       const char *error = r < 0 ? dts_engine_error(p->engine) : "";
+#ifdef NV_DV_FEL
+      if (p->fel_enabled && r < 0 && !strcmp(error, DTS_ENGINE_FEL_MEL)) {
+        /* Reload once at the presentation clock, or the resolved resume point
+         * during preroll. The engine keeps this route on any later reopen. */
+        p->fel_enabled = 0;
+        p->allow_p7 = 1;
+        dts_engine_fel_mel_fallback(p->engine);
+#ifdef NV_DTS_WEBOS_RECOVERY
+        if (network_hold) { network_hold = 0; refillPublish(p, 0, 0); }
+#endif
+        pthread_mutex_lock(&p->lock);
+        target = p->clock_seen ? p->presented : p->preroll_target;
+        p->status.fel_mel_fallback = 1;
+        pthread_mutex_unlock(&p->lock);
+        printf("[fel-shvc] MEL detected; retrying this source as Dolby Vision P8.1 at %.3f s\n", target);
+        fflush(stdout);
+        if (!prepare(p, stream, core, target)) break;
+        stream = dts_engine_info(p->engine)->audio_stream;
+        position = fed_audio = fed_video = target;
+        seek_preroll = video_only || target > 0;
+        seek_audio = seek_video = dv_audio_hold = fast_pending = 0;
+        resetStall(&stall, target);
+        native_unhealthy = 0;
+        cpu_window = clockSeconds(CLOCK_MONOTONIC); cpu_used = 0;
+        rate = (DtsRate){.start = cpu_window};
+        continue;
+      }
+#endif
 #ifdef NV_EARC_TEST
       if (r < 0 && p->earc_active && !strncmp(error, "eARC ", 5)) {
         earc_reload_audio(p, error);
@@ -1662,7 +1690,7 @@ void dts_playback_next_dv_audio(int mode) { dvAudioNext=mode==1 || mode==2 ? mod
 void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
 #ifdef NV_DV_FEL
 static int felNext, felDiagnosticsNext;
-void dts_playback_next_fel(int enabled) { felNext = !!enabled; }
+void dts_playback_next_fel(int mode) { felNext = mode; }
 void dts_playback_next_fel_diagnostics(int enabled) { felDiagnosticsNext = !!enabled; }
 #endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
@@ -1687,7 +1715,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   int plain_mp4=plainMp4Next;plainMp4Next=0;
   int mp4_test=mp4Next;mp4Next=0;
 #ifdef NV_DV_FEL
-  const int fel_enabled = felNext;
+  const int fel_mode = felNext;
   const int fel_diagnostics = felDiagnosticsNext;
   felNext = felDiagnosticsNext = 0;
 #endif
@@ -1730,9 +1758,14 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   p->allow_p7 = p7Next; p7Next = 0;
   dts_engine_allow_p7(p->engine, p->allow_p7);
 #ifdef NV_DV_FEL
-  p->fel_enabled = p->dv && fel_enabled;
+  p->fel_enabled = p->dv && fel_mode == DTS_FEL_ON;
   p->fel_diagnostics = fel_diagnostics;
   dts_engine_enable_fel(p->engine, p->fel_enabled);
+  if (p->dv && fel_mode == DTS_FEL_MEL_FALLBACK) {
+    p->allow_p7 = 1;
+    p->status.fel_mel_fallback = 1;
+    dts_engine_fel_mel_fallback(p->engine);
+  }
 #endif
 #ifdef NV_DV7_MAPPING_TEST
   dts_engine_p7_mapping(p->engine,p->dv && p->allow_p7 && p7_mapping);

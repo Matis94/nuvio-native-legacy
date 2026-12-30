@@ -56,8 +56,48 @@ static void exercise(DtsEngine *e,const char *path,int audio) {
   drain_fel(e,audio,400000000);
 }
 
+static void exercise_mel(const char *path,int expect_audio) {
+  DtsEngine *e=dts_engine_create();
+  assert(e);
+  dts_engine_dv(e,1);
+  dts_engine_enable_fel(e,1);
+  check(e,dts_engine_open(e,path,"",-1,0,0));
+  assert(dts_engine_info(e)->dovi_shvc);
+  DtsFrame f;
+  int result;
+  while ((result=dts_engine_next(e,&f))>0) assert(f.kind!=DTS_VIDEO);
+  assert(result<0 && !strcmp(dts_engine_error(e),DTS_ENGINE_FEL_MEL));
+
+  dts_engine_fel_mel_fallback(e);
+  check(e,dts_engine_open(e,path,"",-1,0,0));
+  check_dv(e);
+  const DtsMediaInfo *info=dts_engine_info(e);
+  assert(info->width==3840 && info->height==2160 && !info->dovi_shvc);
+  int video=0,audio=0;
+  while ((result=dts_engine_next(e,&f))>0) {
+    if (f.kind==DTS_AUDIO) { audio++; continue; }
+    if (f.kind!=DTS_VIDEO) continue;
+    int rpu=0;
+    size_t prefix,at=nv_dv7_start(f.data,f.size,0,&prefix);
+    while (at<f.size) {
+      size_t begin=at+prefix,next_prefix,end=nv_dv7_start(f.data,f.size,begin,&next_prefix);
+      assert(end-begin>=2 && !(f.data[begin]&1) && !(f.data[begin+1]>>3));
+      const unsigned type=(f.data[begin]>>1)&63;
+      assert(type!=63);
+      rpu+=type==62;
+      at=end;
+      prefix=next_prefix;
+    }
+    assert(rpu==1);
+    video++;
+  }
+  check(e,result);
+  assert(video==20 && (audio>0)==expect_audio);
+  dts_engine_destroy(e);
+}
+
 int main(int argc,char **argv) {
-  assert(argc==8 || argc==9);
+  assert(argc==11 || argc==12);
   volatile int cancel=0;
   assert(dts_engine_probe_mp4_fel(argv[1],"",&cancel));
   assert(dts_engine_probe_mp4_fel(argv[2],"",&cancel));
@@ -65,7 +105,7 @@ int main(int argc,char **argv) {
   assert(!dts_engine_probe_mp4_fel(argv[4],"",&cancel));
   assert(!dts_engine_probe_mp4_fel(argv[5],"",&cancel));
   assert(!dts_engine_probe_mp4_fel(argv[6],"",&cancel));
-  if (argc==9) assert(!dts_engine_probe_mp4_fel(argv[8],"",&cancel));
+  if (argc==12) assert(!dts_engine_probe_mp4_fel(argv[11],"",&cancel));
   cancel=1;
   assert(!dts_engine_probe_mp4_fel(argv[1],"",&cancel));
 
@@ -91,5 +131,9 @@ int main(int argc,char **argv) {
   assert(!dts_engine_info(e)->dovi_shvc);
   dts_engine_destroy(e);
   puts("PASS FEL MP4 and MKV: paired layers and RPU after open, forward seek, rewind and resume");
+  exercise_mel(argv[8],1);
+  exercise_mel(argv[9],1);
+  exercise_mel(argv[10],0);
+  puts("PASS MEL MKV and MP4: 4K P8.1 BL and RPU with the same audio");
   return 0;
 }
