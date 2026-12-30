@@ -2466,8 +2466,8 @@ static void extSyncPreparar(void) {
   dts_engine_set_external_open_hook(doaw_fontes_abertas);
   if (!feito) { feito = 1; audioext_match_io(dados_ler, dados_gravar_leve); }
 }
-int video_iniciar(void)      { mkvass_aceitar_imagem(1); extSyncPreparar(); if (dts_playback_enabled()) audioext_definir_sonda(extSondaFaixas); return iniciar(0); }
-int video_iniciar_auto(void) { mkvass_aceitar_imagem(1); extSyncPreparar(); if (dts_playback_enabled()) audioext_definir_sonda(extSondaFaixas); return iniciar(1); }
+int video_iniciar(void)      { mkvass_aceitar_imagem(1); extSyncPreparar(); if (dts_playback_audio_enabled()) audioext_definir_sonda(extSondaFaixas); return iniciar(0); }
+int video_iniciar_auto(void) { mkvass_aceitar_imagem(1); extSyncPreparar(); if (dts_playback_audio_enabled()) audioext_definir_sonda(extSondaFaixas); return iniciar(1); }
 int video_registro_negado(void) { return regNegado; }
 
 /* SLOW-TV RULES for the new subtitle engine (LG port, owner 25/11/2026):
@@ -3286,7 +3286,7 @@ static void extCheckPause(void) {
 
 static int extCheckCanStart(void) {
   return !modoLoad && !falhou && !terminou && audioext_pedido(urlAtual) &&
-         dts_playback_enabled() && dtsLiberadoNestaTv() &&
+         dts_playback_audio_enabled() && dtsLiberadoNestaTv() &&
          (!strncasecmp(audioext_url(), "https://", 8) || !strncasecmp(audioext_url(), "http://", 7));
 }
 
@@ -3687,7 +3687,7 @@ static int tocarFonte(const char *url, int modoTrailer) {
   extPedidoVisto = audioext_pedido_geracao();
   { /* Settings > DTS "Off": no DTS conversion. The converter itself stays
      * available to Dolby Vision (P7/P8 MKV, MP4) with non-DTS audio. */
-    int conversao = dts_playback_enabled() && dtsLiberadoNestaTv();
+    int conversao = dts_playback_audio_enabled() && dtsLiberadoNestaTv();
     /* 2: Off and the TV declares DTS (edidType): DTS goes to it as it is,
      * also on the Dolby Vision path (passed through untouched, experimental). */
     dtsDesligado = ajustes_dts_desligado() ? (dtsTvDts() ? 2 : 1) : 0;
@@ -3697,7 +3697,7 @@ static int tocarFonte(const char *url, int modoTrailer) {
     /* Always on with the converter (owner 27/11): "Dolby Vision P7 to P8.1"
      * decides only how a refused Dolby Vision MP4 plays: P8.1, or HDR10 from
      * its base layer when that setting is off. */
-    mp4TestEnabled=conversao;
+    mp4TestEnabled=conversao && dts_playback_enabled();
 #endif
   }
 #ifdef NV_MP4_BD_TEST
@@ -3911,7 +3911,7 @@ static void extReabrir(void) {
   if (!quer) { extReabrirPend = 0; return; }
   if (!pronto) return;   // the TV player is still loading this source
   extReabrirPend = 0;
-  if (!dts_playback_enabled() || !dtsLiberadoNestaTv()) { audioext_falhou("converter unavailable on this TV"); return; }
+  if (!dts_playback_audio_enabled() || !dtsLiberadoNestaTv()) { audioext_falhou("converter unavailable on this TV"); return; }
   dtsModoDv = 0; extSoAudio = 1;
   pthread_mutex_lock(&audioMkvLock);
   extTvSom = 0;
@@ -4209,7 +4209,7 @@ void video_bombear(void) {
   // branch above and takes the external audio there), the converter plays its
   // picture with the marked source's audio.
   else if (extAudioRequested() && !dvHabilitado && pronto && !dtsNativePending && !dtsTentou &&
-           !modoLoad && urlAtual[0] && dts_playback_enabled() && dtsLiberadoNestaTv()) {
+           !modoLoad && urlAtual[0] && dts_playback_audio_enabled() && dtsLiberadoNestaTv()) {
     dtsModoDv = 0; extSoAudio = 1;
     marco("External audio: converter path requested");
     iniciarDts(-1);

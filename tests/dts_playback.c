@@ -112,7 +112,7 @@ void dts_engine_plain_mp4(DtsEngine *e,int on) { (void)e;assert(!on); }
 /* The HDR10 base layer itself is covered by mp4_bd_engine/mp4_p8_engine;
  * here only the session's route (mp4-hdr10-base). */
 int dts_engine_hdr10_base(DtsEngine *e) { (void)e; return hdr10_fixture; }
-static int p7_conversion_fixture, p7_adapter_requests;
+static int p7_conversion_fixture, p7_adapter_requests, audio_adapter_requests;
 int dts_engine_converts_p7(const DtsEngine *e) { return e && p7_conversion_fixture; }
 void dts_engine_dv_audio(DtsEngine *e,int mode) { e->dv_audio=mode; }
 static void fixedInfo(DtsEngine *e) {
@@ -344,9 +344,15 @@ const char *dts_engine_error(DtsEngine *e) {
 return scenario==CORE_RECOVERY || scenario==NO_CORE_FAIL ? "DTS decode fixture failure" : "fixture engine failure";
 }
 int dts_pipeline_available(int major) { (void)major;return 1; }
+int dts_pipeline_audio_available(void) { return 1; }
 DtsPipeline *dts_pipeline_create(const char *a,const char *w,int m,void (*cb)(void *,const char *),void *u) {
  (void)a;(void)w;(void)m;DtsPipeline *p=calloc(1,sizeof *p);p->event=cb;p->user=u;
  pthread_mutex_lock(&fixture);creates++;p->generation=creates;p->flushed=creates>1;native_event=cb;native_user=u;pthread_mutex_unlock(&fixture);return p;
+}
+DtsPipeline *dts_pipeline_create_audio(const char *a, const char *w, int major,
+                                      void (*cb)(void *, const char *), void *u) {
+ pthread_mutex_lock(&fixture);audio_adapter_requests++;pthread_mutex_unlock(&fixture);
+ return dts_pipeline_create(a,w,major,cb,u);
 }
 DtsPipeline *dts_pipeline_create_p7(const char *a, const char *w, int major,
                                    void (*cb)(void *, const char *), void *u) {
@@ -516,7 +522,21 @@ int main(int argc,char **argv) {
    dts_playback_close(p);
    assert(count(&p7_adapter_requests) == previous + cases[i].expect_p7_route);
   }
-  puts("Only a converted P7 stream requests P7 adapter selection, including in automatic mode");
+  assert(count(&audio_adapter_requests) == 0);
+  p7_conversion_fixture = 0;
+  for (int external = 0; external <= 1; external++) {
+   dts_playback_next_dv(external);
+   if (external)
+    dts_playback_next_external_audio("fixture://other", "", "en", 0);
+   int previous = count(&audio_adapter_requests);
+   p = dts_playback_start("fixture://movie", NULL, 4, 0, 0, "window", 0, NULL, 0, 0);
+   assert(p);
+   s = wait_status(p,0,0);
+   assert(!s.failed);
+   dts_playback_close(p);
+   assert(count(&audio_adapter_requests) == previous + 1);
+  }
+  puts("Converted P7, ordinary Dolby Vision, DTS and external audio select their own adapter paths");
   return 0;
  }
  if(!strcmp(argv[1],"hidden-dts-first") || !strcmp(argv[1],"hidden-dts-second") ||

@@ -157,6 +157,13 @@ int dts_playback_enabled(void) {
   return 0;
 #endif
 }
+int dts_playback_audio_enabled(void) {
+#if defined(NV_WEBOS) && defined(NV_DTS_FFMPEG)
+  return dts_engine_available() && dts_pipeline_audio_available();
+#else
+  return 0;
+#endif
+}
 int dts_playback_webos5_p7_available(const char *exported_window) {
 #if defined(NV_WEBOS) && defined(NV_DTS_FFMPEG) && defined(NV_DV7_CONVERSION)
   return dts_engine_available() && dts_pipeline_webos5_p7_available(exported_window);
@@ -534,6 +541,8 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
 #endif
   if (dts_engine_converts_p7(p->engine))
     p->pipeline = dts_pipeline_create_p7(NV_APP_ID, p->window, p->major, nativeEvent, p);
+  else if (p->external || (!p->dv && !p->plain_mp4))
+    p->pipeline = dts_pipeline_create_audio(NV_APP_ID, p->window, p->major, nativeEvent, p);
   else
     p->pipeline = dts_pipeline_create(NV_APP_ID, p->window, p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }

@@ -35,7 +35,8 @@ char *__wrap_dlerror(void) {
   return error;
 }
 
-static void check(int version, const char *window, char *error, int expect_standard, int expect_compat) {
+static void check(int version, const char *window, char *error, int expect_standard,
+                  int expect_p7_compat, int expect_audio_compat) {
   webos_major = version;
   standard_error = error;
   standard_loads = compat_loads = 0;
@@ -48,12 +49,21 @@ static void check(int version, const char *window, char *error, int expect_stand
   assert(compat_loads == 0);
 
   const int p7_candidate = version == 5 || (version == 0 && *window);
-  assert(!!dts_pipeline_webos5_p7_available(window) == (p7_candidate && (expect_standard || expect_compat)));
+  assert(!!dts_pipeline_webos5_p7_available(window) == (p7_candidate && (expect_standard || expect_p7_compat)));
   pipeline = dts_pipeline_create_p7("app", window, 0, NULL, NULL);
-  assert(!!pipeline == (expect_standard || expect_compat));
+  assert(!!pipeline == (expect_standard || expect_p7_compat));
   dts_pipeline_destroy(pipeline);
   assert(standard_loads == 3 + p7_candidate);
-  assert(compat_loads == 2 * expect_compat);
+  assert(compat_loads == 2 * expect_p7_compat);
+
+  assert(!!dts_pipeline_audio_available() == (expect_standard || expect_audio_compat));
+  assert(compat_loads == 2 * expect_p7_compat + expect_audio_compat);
+  assert(!!dts_pipeline_audio_available() == (expect_standard || expect_audio_compat));
+  assert(compat_loads == 2 * expect_p7_compat + expect_audio_compat);
+  pipeline = dts_pipeline_create_audio("app", window, 0, NULL, NULL);
+  assert(!!pipeline == (expect_standard || expect_audio_compat));
+  dts_pipeline_destroy(pipeline);
+  assert(compat_loads == 2 * (expect_p7_compat + expect_audio_compat));
   assert(!!dts_pipeline_available(0) == expect_standard);
 }
 
@@ -63,16 +73,23 @@ int main(int argc, char **argv) {
   const char *window = "_Window_Id_3";
   assert(argc == 2);
   assert(setenv("NUVIO_DTS_ADAPTER_DIR", argv[1], 1) == 0);
-  check(5, window, missing_version, 0, 1);
-  check(5, window, NULL, 1, 0);
-  check(5, window, other_error, 0, 0);
-  check(6, window, missing_version, 0, 0);
-  check(11, window, NULL, 1, 0);
-  check(11, window, missing_version, 0, 0);
-  check(0, window, missing_version, 0, 1);
-  check(0, window, other_error, 0, 0);
-  check(0, window, NULL, 1, 0);
-  check(0, "", missing_version, 0, 0);
-  puts("Starfish P7 fallback without NYX and standard C5 adapter selection passed");
+  check(5, window, missing_version, 0, 1, 1);
+  check(5, window, NULL, 1, 0, 0);
+  check(5, window, other_error, 0, 0, 0);
+  check(6, window, missing_version, 0, 0, 1);
+  check(6, window, NULL, 1, 0, 0);
+  check(6, window, other_error, 0, 0, 0);
+  check(4, window, missing_version, 0, 0, 0);
+  check(7, window, missing_version, 0, 0, 0);
+  check(8, window, missing_version, 0, 0, 0);
+  for (int version = 9; version <= 11; version++) {
+    check(version, window, NULL, 1, 0, 0);
+    check(version, window, missing_version, 0, 0, 0);
+  }
+  check(0, window, missing_version, 0, 1, 0);
+  check(0, window, other_error, 0, 0, 0);
+  check(0, window, NULL, 1, 0, 0);
+  check(0, "", missing_version, 0, 0, 0);
+  puts("Starfish webOS 5/6 audio fallback, P7 fallback and standard C4/C5 adapter selection passed");
   return 0;
 }

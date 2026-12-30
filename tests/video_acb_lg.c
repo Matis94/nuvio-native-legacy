@@ -14,6 +14,7 @@ int mkv_dts_kind(int numero) { (void)numero; return 0; }
 void dts_engine_forget_final(const char *u, const char *h) { (void)u; (void)h; }
 /* External audio: the hold-OK menu's track reader (unused here). */
 int dts_playback_enabled(void) { return 0; }
+int dts_playback_audio_enabled(void) { return 0; }
 int dts_engine_probe_audio(const char *u, const char *h, DtsTrack *t, int m) { (void)u; (void)h; (void)t; (void)m; return -1; }
 #undef nanosleep
 
