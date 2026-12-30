@@ -6703,6 +6703,15 @@ static float blocoX(const LegBloco *bl, int i, float x0, int alinha) {
   float w = (float)bl->cor[i].w;
   return alinha == 0 ? x0 : alinha == 1 ? x0 - w * .5f : x0 - w;
 }
+#ifdef NV_WEBOS
+static int legendaNaFaixaPreta(GfxRect caixa) {
+  if (!comVideo || mini || janAtiva || encolhe < 0.999f || faixas_estilo_topo()) return 0;
+  PlrRect imagem = aspectoVisivel(aspecto);
+  float fimImagem = imagem.y + imagem.h;
+  return (imagem.y > 0.5f && caixa.y < imagem.y) ||
+         (fimImagem < NV_TELA_H - 0.5f && caixa.y + caixa.h > fimImagem);
+}
+#endif
 // Owner 14/11/2026: the subtitle fades as ONE picture (Stremio, CSS opacity
 // on the subtitle element): border and text composed at 1 in a group, the
 // group drawn once with the opacity. The background box stays as it was.
@@ -6726,14 +6735,28 @@ static void desenharBloco(const LegBloco *bl, float x0, float y, float alpha, in
     if (!i || x - m < caixa.x) { if (i) caixa.w += caixa.x - (x - m); caixa.x = x - m; }
     if (x + bl->cor[i].w + m + 6.0f > caixa.x + caixa.w) caixa.w = x + bl->cor[i].w + m + 6.0f - caixa.x;
   }
-  a = gfx_grupo_comecar(&grupo, caixa, alpha) ? 1.0f : alpha;
+  int agrupar = 1;
+#ifdef NV_WEBOS
+  // The bars and text belong to the full-window overlay. Draw bar captions
+  // straight into that overlay, using the same path as fully opaque text.
+  agrupar = !legendaNaFaixaPreta(caixa);
+  if (!agrupar && alpha > 0.0f && alpha < 0.999f) {
+    static int logou;
+    if (!logou) {
+      printf("[legenda] desenho direto na faixa preta (alpha=%.3f)\n", alpha);
+      logou = 1;
+    }
+  }
+#endif
+  int agrupado = agrupar && gfx_grupo_comecar(&grupo, caixa, alpha);
+  a = agrupado ? 1.0f : alpha;
   for (i = 0; i < bl->n; i++) {
     TxtLinha l = bl->cor[i];
     float x = blocoX(bl, i, x0, alinha);
     txt_desenhar_borda(bl->borda[i], x, y, legEstilo.borda, m, a);
     txt_desenhar_alpha(l, x, y, a); y += l.h + 5;
   }
-  gfx_grupo_terminar(&grupo, alpha);
+  if (agrupado) gfx_grupo_terminar(&grupo, alpha);
 }
 
 // LIMPA o texto que o AVPlay entrega no onsubtitlechange (#122): SRT vem com
