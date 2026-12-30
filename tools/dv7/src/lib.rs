@@ -99,6 +99,73 @@ pub unsafe extern "C" fn nv_dv7_rpu_mapping_report(
     }
 }
 
+#[repr(C)]
+pub struct Hdr10PlusLevels {
+    peak_tenth_nits: u32,
+    average_tenth_nits: u32,
+    mastering_max_nits: u16,
+    mastering_min_ten_thousandths: u16,
+    max_cll: u16,
+    max_fall: u16,
+}
+
+fn luminance_to_pq(nits: f64) -> u16 {
+    let y = (nits.clamp(0.0, 10_000.0) / 10_000.0).powf(2610.0 / 16384.0);
+    (((3424.0 / 4096.0 + 2413.0 / 128.0 * y) / (1.0 + 2392.0 / 128.0 * y))
+        .powf(2523.0 / 32.0) * 4095.0).round() as u16
+}
+
+/// Encode one single-layer Profile 8.1 RPU for an existing HDR10 picture.
+/// # Safety
+/// The input must be readable and must not overlap the writable output.
+#[no_mangle]
+pub unsafe extern "C" fn nv_hdr10plus_dv81_rpu(
+    levels: *const Hdr10PlusLevels, refresh: i32, output: *mut u8, capacity: usize,
+) -> isize {
+    use dolby_vision::rpu::extension_metadata::blocks::{
+        ExtMetadataBlock, ExtMetadataBlockLevel1, ExtMetadataBlockLevel6,
+    };
+    use dolby_vision::rpu::generate::GenerateConfig;
+
+    let Some(levels) = levels.as_ref() else { return -1 };
+    if output.is_null() || levels.peak_tenth_nits > 100_000 ||
+        levels.average_tenth_nits > 100_000
+    {
+        return -1;
+    }
+    let peak = if levels.mastering_max_nits == 0 { 1000 } else { levels.mastering_max_nits };
+    let source_max = luminance_to_pq(f64::from(peak)).max(2081);
+    let source_min = luminance_to_pq(f64::from(levels.mastering_min_ten_thousandths) / 10_000.0);
+    let max_pq = luminance_to_pq(f64::from(levels.peak_tenth_nits) / 10.0).clamp(2081, source_max);
+    let avg_pq = luminance_to_pq(f64::from(levels.average_tenth_nits) / 10.0);
+    let mut config = GenerateConfig {
+        source_min_pq: Some(source_min.min(source_max)),
+        source_max_pq: Some(source_max),
+        level6: Some(ExtMetadataBlockLevel6 {
+            max_display_mastering_luminance: peak.min(10_000),
+            min_display_mastering_luminance: levels.mastering_min_ten_thousandths.min(10_000),
+            max_content_light_level: levels.max_cll.min(10_000),
+            max_frame_average_light_level: levels.max_fall.min(10_000),
+        }),
+        ..GenerateConfig::default()
+    };
+    config.default_metadata_blocks.push(ExtMetadataBlock::Level1(
+        ExtMetadataBlockLevel1::from_stats_cm_version(0, max_pq, avg_pq, config.cm_version),
+    ));
+    let result = (|| {
+        let mut rpu = DoviRpu::profile81_config(&config).ok()?;
+        rpu.vdr_dm_data.as_mut()?.set_scene_cut(refresh != 0);
+        rpu.write_hevc_unspec62_nalu().ok()
+    })();
+    match result {
+        Some(bytes) if bytes.len() <= capacity => {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
+            bytes.len() as isize
+        }
+        _ => -1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +183,37 @@ mod tests {
         nlq.nlq_offset[0] = 512;
         rpu.modified = true;
         assert_eq!(is_mel(&rpu.write_hevc_unspec62_nalu().unwrap()), 0);
+    }
+
+    #[test]
+    fn hdr10plus_generates_single_layer_profile_81_with_bounded_luminance() {
+        let levels = Hdr10PlusLevels {
+            peak_tenth_nits: 12_000,
+            average_tenth_nits: 650,
+            mastering_max_nits: 1000,
+            mastering_min_ten_thousandths: 1,
+            max_cll: 950,
+            max_fall: 250,
+        };
+        use dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock;
+        let mut bytes = [0; 1024];
+        for refresh in [0, 1] {
+            let count = unsafe { nv_hdr10plus_dv81_rpu(&levels, refresh, bytes.as_mut_ptr(), bytes.len()) };
+            assert!(count > 0);
+            let rpu = DoviRpu::parse_unspec62_nalu(&bytes[..count as usize]).unwrap();
+            assert_eq!(rpu.dovi_profile, 8);
+            assert!(rpu.el_type.is_none());
+            assert!(rpu.header.disable_residual_flag);
+            let dm = rpu.vdr_dm_data.unwrap();
+            assert_eq!(dm.scene_refresh_flag, refresh as u64);
+            let Some(ExtMetadataBlock::Level1(l1)) = dm.get_block(1) else { panic!("missing L1") };
+            assert_eq!(l1.max_pq, dm.source_max_pq);
+            assert!(l1.avg_pq < l1.max_pq);
+            let Some(ExtMetadataBlock::Level6(l6)) = dm.get_block(6) else { panic!("missing L6") };
+            assert_eq!(l6.max_content_light_level, 950);
+            assert_eq!(l6.max_frame_average_light_level, 250);
+        }
+        assert_eq!(unsafe { nv_hdr10plus_dv81_rpu(&levels, 0, bytes.as_mut_ptr(), 1) }, -1);
     }
 
     #[test]

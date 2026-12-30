@@ -793,6 +793,7 @@ typedef enum {
   AJ_DV_FEL, // device-local, off by default
   AJ_LOSSLESS_EARC, // device-local, off by default
   AJ_FEL_DIAGNOSTICS, // device-local, off by default
+  AJ_HDR10PLUS_DV81, // device-local, off by default
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2008,6 +2009,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Dolby Vision FEL (experimental)", V_LIGA, 2),
   ESC("Lossless eARC passthrough (experimental)", V_LIGA, 2),
   ESC("Detailed FEL diagnostics", V_LIGA, 2),
+  ESC("HDR10+ to Dolby Vision (experimental)", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2386,6 +2388,7 @@ static const char *CHAVE[] = {
   "dolbyVisionFelLocal",
   "losslessEarcLocal",
   "felDiagnosticsLocal",
+  "hdr10plusDv81Local",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4186,6 +4189,9 @@ int ajustes_dts_tpk_modo(void) {
 }
 int ajustes_dv_mkv(void)              { return lig(AJ_DV_MKV); }
 int ajustes_dv7(void) { return lig(AJ_DV7); }
+#ifdef NV_HDR10PLUS_DV81
+int ajustes_hdr10plus_dv81(void) { return lig(AJ_HDR10PLUS_DV81); }
+#endif
 int ajustes_fel_diagnostics(void) {
 #if defined(NV_DV_FEL) && defined(NV_WEBOS) && defined(NV_DV7_CONVERSION)
   return lig(AJ_FEL_DIAGNOSTICS);
@@ -6588,6 +6594,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DTS_AC3:        /* o conversor de DTS e desta TV */
     case AJ_WEBOS_HLS_DTS: case AJ_WEBOS_HLS_DV7: case AJ_WEBOS_HLS_MODE: case AJ_WEBOS_HLS_TS:
     case AJ_DV_MKV:         /* o demux e o decoder sao desta TV */
+    case AJ_HDR10PLUS_DV81:
     case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: case AJ_EXT_AUDIO_BUFOR:
     case AJ_HIST_CONTA: case AJ_SOCIAL: /* por perfil desta TV (perfilLocal); o web nao tem */
@@ -6689,6 +6696,7 @@ static int soNaTv(int op) {
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
     case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
+    case AJ_HDR10PLUS_DV81:
     case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_DV_MKV: case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_UPDATE_NOTIFICATIONS: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS: case AJ_REMEMBER_PROFILE:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: case AJ_EXT_AUDIO_BUFOR:
     case AJ_WEBOS_HLS_DTS: case AJ_WEBOS_HLS_DV7: case AJ_WEBOS_HLS_MODE: case AJ_WEBOS_HLS_TS:
@@ -8670,6 +8678,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_WEBOS_HLS_MODE: return "Use HLS fMP4 or MPEG-TS for the DTS and Dolby Vision P7 conversions. HLS outputs Dolby Digital (AC-3). Can help on some devices. Use only if you have issues. Reopen the video to apply.";
     case AJ_LOSSLESS_EARC: return "Sends Dolby TrueHD (including Atmos) and DTS-HD Master Audio to a compatible soundbar or receiver in their original format. Enable eARC Support and set Digital Sound Output to Pass Through in your TV settings. Reopen the video to apply.";
     case AJ_DV_FEL: return "Play Dolby Vision Profile 7 FEL from compatible 4K MKV files. Reopen the video to apply.";
+    case AJ_HDR10PLUS_DV81: return "Converts HDR10+ dynamic metadata to Dolby Vision 8.1 during playback without re-encoding the video. Reopen the video to apply this setting.";
     case AJ_DV7: return "Converte MKV e MP4 Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
     case AJ_DV_AUDIO_FIXO: return "Original audio may reload video when switching formats. AAC stereo / Dolby Digital 5.1 converts supported tracks for smoother switching. Conversion does not preserve lossless audio or Atmos/DTS:X metadata. Reopen the video to apply.";
     case AJ_MP4_BD_TEST: return "Helps play compatible Dolby Vision MP4 files that fail to open normally. Off by default. Reopen the video to apply.";
@@ -11484,6 +11493,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LEG_CONTORNO_COR:
     case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA:
     case AJ_QUALIDADE: case AJ_DV: case AJ_ATMOS: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
+    case AJ_HDR10PLUS_DV81:
     case AJ_DV_MKV: case AJ_WEBOS_HLS_MODE: case AJ_WEBOS_HLS_TS:
     case AJ_LEG_FORCADA:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO:

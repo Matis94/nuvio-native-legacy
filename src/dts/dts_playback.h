@@ -39,6 +39,9 @@ int dts_playback_webos5_p7_available(const char *exported_window);
  * Vision one (AC-3/E-AC-3 passthrough, larger direct ranges, starvation
  * fallback). Consumed by that start. */
 void dts_playback_next_dv(int enabled);
+#ifdef NV_HDR10PLUS_DV81
+void dts_playback_next_hdr10plus(int enabled);
+#endif
 #ifdef NV_EARC_TEST
 void dts_playback_next_earc(unsigned (*formats)(void));
 #endif

@@ -97,6 +97,11 @@ void dts_engine_mp4_test(DtsEngine *, int enabled);
  * (base layer only): the playback leaves its Dolby Vision route. */
 int  dts_engine_hdr10_base(DtsEngine *);
 int  dts_engine_converts_p7(const DtsEngine *);
+#ifdef NV_HDR10PLUS_DV81
+int  dts_engine_probe_hdr10plus(const char *url, const char *headers, volatile int *cancel);
+void dts_engine_enable_hdr10plus(DtsEngine *e, int enabled);
+int  dts_engine_prepare_hdr10plus(DtsEngine *e, double target);
+#endif
 /* Open and seek return 0 on success, negative on error. */
 int dts_engine_open(DtsEngine *, const char *url, const char *headers,
                     int audio_stream, int core_only, double start_seconds);

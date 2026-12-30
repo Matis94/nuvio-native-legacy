@@ -3298,6 +3298,10 @@ static int extAudioRequested(void) {
   return !extCheckActive && audioext_pedido(urlAtual);
 }
 
+#ifdef NV_HDR10PLUS_DV81
+#include "video_hdr10plus.inc"
+#endif
+
 static void extCheckStart(int startup) {
   extCheckDropJob();
   extCheck = (NvExtAudioStart){ SDL_GetTicks(), NV_EXTAUDIO_OPENING };
@@ -3668,6 +3672,11 @@ void tbq_host_reabrir(double alvo, int audio) {
 
 static int tocarFonte(const char *url, int modoTrailer) {
   dvFelMel = 0;
+#ifdef NV_HDR10PLUS_DV81
+  hdr10plusDropProbe();
+  hdr10plusChecked = hdr10plusReady = hdr10plusActive = 0;
+  hdr10plusEnabled = ajustes_hdr10plus_dv81();
+#endif
   extCheckReset();
   fundoZerar();
   tbq_tocar(); tbqSegura = -1;
@@ -4212,6 +4221,15 @@ void video_bombear(void) {
     dtsModoDv = 1; extSoAudio = 0;
     iniciarDts(-1);
   }
+#ifdef NV_HDR10PLUS_DV81
+  else if (hdr10plusProbeReady() && !bindAtivo()) {
+    hdr10plusActive = 1;
+    dtsModoDv = dvHabilitado = 1;
+    dvNao = 0;
+    extSoAudio = 0;
+    iniciarDts(-1);
+  }
+#endif
   // Audio from another source (test): once the TV player has loaded this one
   // and the Dolby Vision probe has ruled it out (a DV source goes through the
   // branch above and takes the external audio there), the converter plays its
@@ -4765,6 +4783,10 @@ static void pararSessaoRota(int keepHls) {
   /* Invalidate native callbacks before closing the DTS worker. A closing
    * pipeline must not queue an error for the replacement source. */
   __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
+#ifdef NV_HDR10PLUS_DV81
+  hdr10plusDropProbe();
+  if (!hdr10plusActive) hdr10plusChecked = hdr10plusReady = 0;
+#endif
 #if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
   if (mp4FelJob) mp4FelDropProbe();
 #endif
@@ -5020,6 +5042,13 @@ static void dtsVoltarNativo(const char *motivo) {
   }
 #endif
   char lu[sizeof legUrlAtual];
+#ifdef NV_HDR10PLUS_DV81
+  if (hdr10plusActive) {
+    hdr10plusActive = hdr10plusReady = 0;
+    printf("[hdr10plus-dv81] returning to native HDR10 at %.3f\n", posSeg);
+    fflush(stdout);
+  }
+#endif
 #ifdef NV_MP4_BD_TEST
   mp4TestStarted=mp4Hdr10Base=0;
   mp4PlainPending=0;
@@ -5269,7 +5298,11 @@ static int iniciarDts(int stream) {
   earc_candidate = earcTrueHdAvailable(selected.codec) ||
                    ((earc & DTS_EARC_DTSHD_MA) && nv_audio_mkv_dts(selected.codec));
 #endif
-  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelMel && !felRequested && !earc_candidate) {
+  if (hls.enabled && !modoLoad && !semDVForcado && !mp4Plain && !dvFelMel && !felRequested && !earc_candidate
+#ifdef NV_HDR10PLUS_DV81
+      && !hdr10plusActive
+#endif
+     ) {
     int external = extAudioRequested();
     int dv7 = dtsModoDv && dvMkvPerfil == 7 && ajustes_dv7();
     int ownDts = (a || trocada) && nv_audio_mkv_dts(selected.codec);
@@ -5343,6 +5376,9 @@ static int iniciarDts(int stream) {
   dts_playback_next_dv(dtsModoDv || mp4Hdr10Base);
 #else
   dts_playback_next_dv(dtsModoDv);
+#endif
+#ifdef NV_HDR10PLUS_DV81
+  dts_playback_next_hdr10plus(hdr10plusActive && dtsModoDv);
 #endif
 #ifdef NV_EARC_TEST
   earcProbe();

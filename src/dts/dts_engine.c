@@ -166,6 +166,9 @@ int dts_engine_external_replace(DtsEngine *e,const char *u,const char *h,const c
 #include <libavutil/opt.h>
 #include <libavutil/dovi_meta.h>
 #include <libswresample/swresample.h>
+#ifdef NV_HDR10PLUS_DV81
+#include "hdr10plus_dv81.h"
+#endif
 #ifdef NV_DV_FEL
 #include "third_party/felshvc/felshvc.h"
 #include <dlfcn.h>
@@ -323,6 +326,10 @@ struct DtsEngine {
 #endif
   AVPacket *in, *out;
   int allow_p7, dv7, preserve_p7_mapping, mapping_reported, fel_mp4;
+#ifdef NV_HDR10PLUS_DV81
+  int hdr10plus_enabled;
+  NvHdr10PlusState hdr10plus;
+#endif
 #ifdef NV_DV_FEL
   int fel_enabled, fel_mel_fallback, fel_residual_seen;
   FelShvc *fel_shvc;
@@ -2109,6 +2116,9 @@ static void close_media(DtsEngine *e) {
   avcodec_free_context(&e->dec); avcodec_free_context(&e->enc);
   av_bsf_free(&e->bsf); swr_free(&e->swr); av_audio_fifo_free(e->fifo); e->fifo=NULL;
   nv_hevc_annexb_close(&e->hevc_annexb);
+#ifdef NV_HDR10PLUS_DV81
+  e->hdr10plus = (NvHdr10PlusState){0};
+#endif
   av_freep(&e->dv7_buffer); e->dv7_capacity=0; e->dv7=0; e->mapping_reported=0; e->neg_audio_logged=0;
 #ifdef NV_MP4_BD_TEST
   e->mp4_p8_compat_verified=0; e->hdr10_base=0;
@@ -3190,7 +3200,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     return fail(e,"Finite VOD duration required",0);
   e->info.audio_stream=e->info.video_stream=-1;
   int external=dts_engine_external_active(e), unlisted=0;
-#ifdef NV_DV_FEL
+#if defined(NV_DV_FEL) || defined(NV_HDR10PLUS_DV81)
   unsigned audio_tracks = 0;
 #endif
   for(unsigned i=0;i<e->fmt->nb_streams;i++) {
@@ -3200,7 +3210,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
       return fail(e,"Encrypted media is unsupported",0);
     if(p->codec_type==AVMEDIA_TYPE_VIDEO && e->info.video_stream<0 && !(s->disposition&AV_DISPOSITION_ATTACHED_PIC))
       e->info.video_stream=i;
-#ifdef NV_DV_FEL
+#if defined(NV_DV_FEL) || defined(NV_HDR10PLUS_DV81)
     if(p->codec_type==AVMEDIA_TYPE_AUDIO) ++audio_tracks;
 #endif
     /* Dolby Vision path: AC-3/E-AC-3 normally pass through; the fixed-output
@@ -3224,6 +3234,13 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   int video_only = 0;
 #ifdef NV_DV_FEL
   video_only = !external && audio == -1 && (e->fel_enabled || e->allow_p7) && audio_tracks == 0;
+#endif
+#ifdef NV_HDR10PLUS_DV81
+  if (e->hdr10plus_enabled) {
+    if (e->info.video_stream < 0 || nv_hdr10plus_track(e->fmt) != e->info.video_stream)
+      return fail(e, "HDR10+ requires a single compatible HDR10 HEVC track", 0);
+    if (!external && audio == -1 && audio_tracks == 0) video_only = 1;
+  }
 #endif
   if(e->info.video_stream<0 || (!external && e->info.audio_stream<0 && !video_only))
     return fail(e,"Selected DTS track or video absent",0);
@@ -3322,7 +3339,11 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     /* mp4toannexb preserves HEVC RPU NAL units; no video re-encode occurs. */
   }
 #ifdef NV_DV_FEL
-  if(video_only && ((!e->info.dovi_shvc && !e->dv7) ||
+  if(video_only &&
+#ifdef NV_HDR10PLUS_DV81
+     !e->hdr10plus_enabled &&
+#endif
+     ((!e->info.dovi_shvc && !e->dv7) ||
        (!single_p7_mp4 && !(e->fmt->iformat && strstr(e->fmt->iformat->name,"matroska")))))
     return fail(e,"Selected DTS track or video absent",0);
 #endif
@@ -3355,6 +3376,9 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(video_only) {
     e->info.video_only=1;
     e->passthrough=1;
+#ifdef NV_HDR10PLUS_DV81
+    if (e->hdr10plus_enabled) return configure_packet_reader(e,start,"Video packet allocation");
+#endif
     printf("[dv7] video-only input confirmed: audio streams=0 mode=%s\n",
            e->info.dovi_shvc ? "SHVC/FEL" : "P8.1");
     fflush(stdout);
@@ -6028,6 +6052,75 @@ static int fel_shvc_output(DtsEngine *e, DtsFrame *f) {
 }
 #endif
 
+#ifdef NV_HDR10PLUS_DV81
+#include "hdr10plus_probe.inc"
+
+void dts_engine_enable_hdr10plus(DtsEngine *e, int enabled) {
+  if (e) e->hdr10plus_enabled = !!enabled;
+}
+
+int dts_engine_prepare_hdr10plus(DtsEngine *e, double target) {
+  if (!e->hdr10plus_enabled || e->hdr10plus.rpu_size) return 1;
+  if (!nv_hdr10plus_prime(e->fmt, e->info.video_stream, &e->hdr10plus))
+    return fail(e, "No usable HDR10+ metadata near the playback start", 0);
+  if (dts_engine_seek(e, target) < 0) return -1;
+  e->info.dovi_profile = 8;
+  e->info.dovi_level = 6;
+  e->info.dovi_bl_compatibility_id = 1;
+  e->info.dovi_bl_present = e->info.dovi_rpu_present = 1;
+  snprintf(e->info.hdr, sizeof e->info.hdr, "DolbyVision");
+  printf("[hdr10plus-dv81] verified RPU=%zu bytes, initial position %.3f\n", e->hdr10plus.rpu_size, target);
+  fflush(stdout);
+  return 1;
+}
+
+static int hdr10plus_video(DtsEngine *e, DtsFrame *frame) {
+  NvHdr10PlusState *state = &e->hdr10plus;
+  NvHdr10PlusLevels levels = state->levels;
+  NvHdr10PlusAccessUnit unit;
+  if (!nv_hdr10plus_scan(frame->data, frame->size, 0, &levels, &unit) || unit.native_dv)
+    return fail(e, "HDR10+ conversion found incompatible HEVC or native Dolby Vision", 0);
+  if (!unit.picture) return 1;
+
+  /* Keep the stream's mastering values stable after Starfish opens it. */
+  NvHdr10PlusLevels updated = state->levels;
+  if (unit.dynamic) {
+    updated.peak_tenth_nits = levels.peak_tenth_nits;
+    updated.average_tenth_nits = levels.average_tenth_nits;
+  }
+  if (memcmp(&updated, &state->levels, sizeof updated) || state->refresh != state->generated_refresh) {
+    uint8_t bytes[sizeof state->rpu];
+    const ptrdiff_t count = nv_hdr10plus_dv81_rpu(&updated, state->refresh, bytes, sizeof bytes);
+    if (count > 0) {
+      memcpy(state->rpu, bytes, (size_t)count);
+      state->rpu_size = (size_t)count;
+      state->levels = updated;
+      state->generated_refresh = state->refresh;
+    }
+  }
+
+  /* Feed retries use these same bytes until the worker asks for another frame. */
+  const size_t extra = 4 + state->rpu_size;
+  av_fast_malloc(&e->dv7_buffer, &e->dv7_capacity, frame->size + extra);
+  if (!e->dv7_buffer) return fail(e, "HDR10+ RPU packet allocation", AVERROR(ENOMEM));
+  uint8_t *out = e->dv7_buffer;
+  memcpy(out, frame->data, unit.rpu_offset);
+  memcpy(out + unit.rpu_offset, "\0\0\0\1", 4);
+  memcpy(out + unit.rpu_offset + 4, state->rpu, state->rpu_size);
+  memcpy(out + unit.rpu_offset + extra, frame->data + unit.rpu_offset, frame->size - unit.rpu_offset);
+  size_t size = frame->size + extra;
+  if (unit.hdr10plus_sei) {
+    NvHevcSeiReport removed;
+    if (nv_hevc_sei_filter(out, size, &size, &removed) != 1)
+      return fail(e, "HDR10+ SEI could not be separated from the video packet", 0);
+  }
+  frame->data = out;
+  frame->size = size;
+  state->refresh = 0;
+  return 1;
+}
+#endif
+
 int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   int result;
 #ifdef NV_DV_FEL
@@ -6080,6 +6173,12 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     if (shvc && (result==0 || (result==1 && f->kind==DTS_VIDEO))) {
       if (fel_shvc_input(e,f,result==0)<0) { result=-1; break; }
       continue;
+    }
+#endif
+#ifdef NV_HDR10PLUS_DV81
+    if (result == 1 && e->hdr10plus.rpu_size && f->kind == DTS_VIDEO) {
+      result = hdr10plus_video(e, f);
+      break;
     }
 #endif
     if(result!=1 || !e->dv7 || f->kind!=DTS_VIDEO) break;
@@ -6182,6 +6281,9 @@ int dts_engine_seek(DtsEngine *e,double seconds) {
       fflush(stdout);
     } }
   if(r<0) return fail(e,"Container seek",r);
+#ifdef NV_HDR10PLUS_DV81
+  if (e->hdr10plus.rpu_size) e->hdr10plus.refresh = 1;
+#endif
 #ifdef NV_DV_FEL
   reset_video_rate(e);
   if (e->info.dovi_shvc) {

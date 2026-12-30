@@ -505,6 +505,12 @@ static int prepareModePrimed(DtsPlayback *p, int stream, int core, double target
              reused?"source-seeked":"source-opened",(opened - began) * 1000);
     nativeEvent(p, event);
   }
+#ifdef NV_HDR10PLUS_DV81
+  if (dts_engine_prepare_hdr10plus(p->engine, target) < 0) {
+    fail(p, dts_engine_error(p->engine));
+    return 0;
+  }
+#endif
   int supported_dv = info && (info->dovi_profile == 5 || info->dovi_profile == 8);
   if (p->dv && !supported_dv) {
     fail(p,"Dolby Vision configuration absent or unsupported");return 0;
@@ -1695,6 +1701,10 @@ void dts_playback_next_fel_diagnostics(int enabled) { felDiagnosticsNext = !!ena
 #endif
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
+#ifdef NV_HDR10PLUS_DV81
+static int hdr10plusNext;
+void dts_playback_next_hdr10plus(int enabled) { hdr10plusNext = !!enabled; }
+#endif
 #ifdef NV_EARC_TEST
 static unsigned (*earcNext)(void);
 void dts_playback_next_earc(unsigned (*formats)(void)) { earcNext = formats; }
@@ -1709,6 +1719,10 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
 #ifdef NV_EARC_TEST
   unsigned (*earc_formats)(void) = earcNext;
   earcNext = NULL;
+#endif
+#ifdef NV_HDR10PLUS_DV81
+  const int hdr10plus = hdr10plusNext;
+  hdr10plusNext = 0;
 #endif
   double resume_pct=resumePctNext;resumePctNext=0;
   int dv_audio=dvAudioNext;dvAudioNext=0;
@@ -1745,6 +1759,9 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   p->seamless=seamlessNext;seamlessNext=0;
   p->dv = dvNext; dvNext = 0;
   dts_engine_dv(p->engine, p->dv);
+#ifdef NV_HDR10PLUS_DV81
+  dts_engine_enable_hdr10plus(p->engine, p->dv && hdr10plus);
+#endif
   dts_engine_dv_audio(p->engine,p->dv && p->seamless ? dv_audio : 0);
   {
     int compiled=0;
