@@ -163,6 +163,7 @@ int dts_engine_external_replace(DtsEngine *e,const char *u,const char *h,const c
 #include <libavcodec/avcodec.h>
 #include <libavcodec/bsf.h>
 #include <libavutil/audio_fifo.h>
+#include <libavutil/intreadwrite.h>
 #include <libavutil/opt.h>
 #include <libavutil/dovi_meta.h>
 #include <libswresample/swresample.h>
@@ -277,6 +278,8 @@ struct DtsEngine {
   int64_t fx_req;            /* restart the read at this offset (-1: none) */
   int64_t fx_from;           /* where the current read started (read-ahead grows from it) */
   int64_t fx_p8_history, fx_read_pos; /* Verified P8 MP4: retain bytes behind the actual reader. */
+  uint8_t *avi_donor_header; /* Pinned only while opening an indexed AVI for external audio. */
+  int avi_donor_header_size;
   uint64_t fx_resolved_ms;   /* last time the final address was dropped for the add-on's */
   /* Audio of another version (parent set): a wait of the reader that lasts
    * too long reconnects at the same place (xs_tries at xs_at, a fresh link
@@ -1488,6 +1491,15 @@ static int read_fluxo_pending(void *opaque,uint8_t *dst,int n,int pending_fd) {
       pthread_cond_broadcast(&e->range_wake);         /* room for the stream */
       pthread_mutex_unlock(&e->range_lock);
       return (int)k;
+    }
+    if(e->avi_donor_header && e->pos>=0 && e->pos<e->avi_donor_header_size) {
+      int k=e->avi_donor_header_size-(int)e->pos;
+      if(k>n)k=n;
+      memcpy(dst,e->avi_donor_header+e->pos,(size_t)k);
+      e->pos+=k;
+      xs_leave(e);
+      pthread_mutex_unlock(&e->range_lock);
+      return k;
     }
     if(e->fx_req<0 && e->fx_eof && e->pos>=e->fx_hi) { xs_leave(e); pthread_mutex_unlock(&e->range_lock); return AVERROR_EOF; }
     if(e->fx_req<0 && e->fx_err) {
@@ -2713,13 +2725,15 @@ static int ext_convertible(const DtsEngine *e,const AVCodecParameters *p) {
 static int ext_rank(const DtsEngine *e,const AVCodecParameters *p) {
   return ext_usable(e,p)?2:ext_convertible(e,p)?1:0;
 }
+static int open_demux(DtsEngine *e,const char *url,const char *headers,int audio_donor);
+
 int dts_engine_check_external(DtsEngine *e,const char *url,const char *headers,
                               double picture_seconds,int fresh) {
   if(!e) return NV_EXTAUDIO_CHECK_FAILED;
   e->fx_mib=DTS_ENGINE_EXTERNAL_RING_MIB;
   e->remember_final=!fresh;
   e->verify_final=1;
-  if(dts_engine_open_demux(e,url,headers)<0) return NV_EXTAUDIO_CHECK_FAILED;
+  if(open_demux(e,url,headers,1)<0) return NV_EXTAUDIO_CHECK_FAILED;
 
   double seconds=e->fmt->duration/(double)AV_TIME_BASE;
   /* Known long titles use the converter's duration rule. Before the picture
@@ -2760,7 +2774,7 @@ int dts_engine_probe_audio(const char *url,const char *headers,DtsTrack *out,int
   int n=-1;
   if(!x) return -1;
   x->fx_mib=DTS_ENGINE_EXTERNAL_RING_MIB; x->remember_final=1;
-  if(dts_engine_open_demux(x,url,headers)==0) {
+  if(open_demux(x,url,headers,1)==0) {
     n=0;
     /* Under two minutes: no version of a film or an episode, the debrid
      * service's placeholder clip (owner's log 13/11: a 30 s AAC clip served
@@ -2937,7 +2951,7 @@ static int configure_external(DtsEngine *e,double start) {
   printf("[ext-audio] opening second source ringMiB=%d offsetMs=%lld langs=%s\n",
     x->fx_mib,(long long)(e->ext_offset_ns/1000000),e->ext_langs[0]?e->ext_langs:"-");
   fflush(stdout);
-  if(dts_engine_open_demux(x,e->ext_url,e->ext_headers)<0) {
+  if(open_demux(x,e->ext_url,e->ext_headers,1)<0) {
     snprintf(e->error,sizeof e->error,"External audio: %.120s",x->error[0]?x->error:"open failed");
     return -1;
   }
@@ -3422,11 +3436,58 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   if(configure_audio(e,core,0)<0) return -1;
   return dts_engine_seek(e,target);
 }
-/* Samsung remux (src/dts/dts_remux.c): only the container over the ranged
- * reader. No stream info probe (MKV and MP4 headers carry what the remux needs,
- * and probing would download seconds of 4K video before the first byte goes
- * out), no codec, no track choice: the caller reads dts_engine_avformat(). */
-int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
+#define AVI_DONOR_HEADER_BYTES (64 * 1024)
+#define AVI_DONOR_TAIL_BYTES ((uint64_t)DTS_ENGINE_EXTERNAL_RING_MIB * 1024 * 1024)
+/* OpenDML stores a superindex in LIST hdrl / LIST strl. FFmpeg reads its
+ * entries back at the head after visiting each subordinate index near EOF. */
+static int avi_has_tail_index(const uint8_t *data,size_t size,int level,uint64_t total) {
+  while(size>=8) {
+    uint32_t type=AV_RL32(data), length=AV_RL32(data+4);
+    data+=8; size-=8;
+    size_t available=length<size?length:size;
+    if(level<2 && type==MKTAG('L','I','S','T') && available>=4 &&
+       AV_RL32(data)==(level==0?MKTAG('h','d','r','l'):MKTAG('s','t','r','l'))) {
+      if(avi_has_tail_index(data+4,available-4,level+1,total))return 1;
+    } else if(level==2 && type==MKTAG('i','n','d','x') && available>=40 &&
+              AV_RL16(data)==4 && data[2]==0 && data[3]==0 && AV_RL32(data+4)>0) {
+      uint64_t offset=AV_RL64(data+24);
+      if(offset>=AVI_DONOR_TAIL_BYTES && offset<total && total-offset<=AVI_DONOR_TAIL_BYTES)return 1;
+    }
+    uint64_t padded=(uint64_t)length+(length&1u);
+    if(padded>size)break;
+    data+=(size_t)padded; size-=(size_t)padded;
+  }
+  return 0;
+}
+
+static int cache_avi_donor_header(DtsEngine *e) {
+  unsigned char riff[12];
+  int got=avio_read(e->io,riff,sizeof riff);
+  int64_t at=avio_seek(e->io,0,SEEK_SET);
+  if(at<0)return (int)at;
+  if(got!=(int)sizeof riff || memcmp(riff,"RIFF",4) || memcmp(riff+8,"AVI ",4))return 0;
+
+  pthread_mutex_lock(&e->range_lock);
+  int64_t total=e->total;
+  pthread_mutex_unlock(&e->range_lock);
+  if(total<=(int64_t)AVI_DONOR_TAIL_BYTES)return 0;
+
+  uint8_t *header=malloc(AVI_DONOR_HEADER_BYTES);
+  if(!header)return 0;
+  got=avio_read(e->io,header,AVI_DONOR_HEADER_BYTES);
+  at=avio_seek(e->io,0,SEEK_SET);
+  if(at>=0 && got>12 && avi_has_tail_index(header+12,(size_t)got-12,0,(uint64_t)total)) {
+    e->avi_donor_header=header;
+    e->avi_donor_header_size=got;
+    return 0;
+  }
+  free(header);
+  return at<0?(int)at:0;
+}
+
+/* Open the container without decoding. AVI donors can keep a separate copy of
+ * their header so an OpenDML index read does not evict the remote tail. */
+static int open_demux(DtsEngine *e,const char *url,const char *headers,int audio_donor) {
   if (!e || !url || !*url) return -1;
   __atomic_store_n(&e->range_live,0,__ATOMIC_RELAXED);
   close_media(e); memset(&e->info,0,sizeof(e->info)); e->error[0]=0;
@@ -3448,12 +3509,17 @@ int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
   if (!e->io) { av_free(buffer); return fail(e,"IO allocation",0); }
   e->fmt->pb=e->io; e->fmt->flags|=AVFMT_FLAG_CUSTOM_IO;
   e->fmt->interrupt_callback=(AVIOInterruptCB){cancelled,e};
+  if(audio_donor) {
+    int r=cache_avi_donor_header(e);
+    if(r<0)return fail(e,"Container open",r);
+  }
   AVDictionary *opts=NULL;
   /* The other version may also be an AVI or a TS (small releases with a dub
    * or a voice-over; owner, 07/11). */
   av_dict_set(&opts,"format_whitelist","matroska,webm,mov,avi,mpegts",0);
   av_dict_set(&opts,"probesize","1048576",0);
   int r=avformat_open_input(&e->fmt,NULL,NULL,&opts); av_dict_free(&opts);
+  free(e->avi_donor_header); e->avi_donor_header=NULL; e->avi_donor_header_size=0;
   if(r<0) return fail(e,"Container open",r);
   /* TS declares its tracks without their parameters (channels, rate) and no
    * duration: a short probe of its packets fills both. */
@@ -3476,6 +3542,10 @@ int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
   e->info.duration_ns=av_rescale_q(e->fmt->duration,AV_TIME_BASE_Q,NS);
   e->info.start_ns=e->fmt->start_time==AV_NOPTS_VALUE?0:av_rescale_q(e->fmt->start_time,AV_TIME_BASE_Q,NS);
   return 0;
+}
+/* Remux callers only need the container headers via dts_engine_avformat(). */
+int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
+  return open_demux(e,url,headers,0);
 }
 void *dts_engine_avformat(DtsEngine *e) { return e?e->fmt:NULL; }
 #ifdef NV_WEBOS_HLS_TEST
@@ -3826,7 +3896,7 @@ static int match_capture(struct MatchJob *j,double from,double seconds,MatchSide
   pthread_mutex_lock(&j->lock);
   int cancel=j->cancel; if(!cancel) j->holder=h;
   pthread_mutex_unlock(&j->lock);
-  if(!cancel && dts_engine_open_demux(c,j->url,j->headers)==0 && (unsigned)j->stream<c->fmt->nb_streams) {
+  if(!cancel && open_demux(c,j->url,j->headers,1)==0 && (unsigned)j->stream<c->fmt->nb_streams) {
     for(unsigned i=0;i<c->fmt->nb_streams;i++) if((int)i!=j->stream) c->fmt->streams[i]->discard=AVDISCARD_ALL;
     h->ext_stream=j->stream;
     AVStream *st=c->fmt->streams[j->stream];
