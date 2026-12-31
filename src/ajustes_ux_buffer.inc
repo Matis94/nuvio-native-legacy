@@ -1,18 +1,21 @@
 /* The selected buffer row owns the inspector. Its choice list uses a draft
  * until OK, while the switches save immediately. */
-static const struct { const char *label, *icon, *help; } ajBufferLinhas[UX_BUFFER_LINHAS] = {
+static const struct { const char *label, *icon, *help, *compactHelp; } ajBufferLinhas[UX_BUFFER_LINHAS] = {
   { "Buffer size", "aj_database",
-    "How much video the app keeps ahead. Applies from the next video." },
+    "How much video the app keeps ahead. Applies from the next video.",
+    "How much video to keep ahead. Applies from the next video." },
   { "TV player connections", "aj_monitor",
-    "HTTP downloads for the TV player. 2–4 use parallel downloads. With Automatic, they request a 64 MiB buffer." },
+    "HTTP downloads for the TV player. 2–4 use parallel downloads. With Automatic, they request a 64 MiB buffer.",
+    "2–4 parallel HTTP downloads. Automatic requests 64 MiB." },
   { "DTS and Dolby Vision conversion connections", "aj_layers",
-    "HTTP downloads for DTS, TrueHD and Dolby Vision conversion. 1 uses a continuous request. 2–4 download in parallel." },
+    "HTTP downloads for DTS, TrueHD and Dolby Vision conversion. 1 uses a continuous request. 2–4 download in parallel.",
+    "1 continuous HTTP request. 2–4 parallel downloads." },
   { "Buffer data", "aj_download",
-    "Shows buffer information alongside the playback controls." },
+    "Shows buffer information alongside the playback controls.", NULL },
   { "Playback HUD", "aj_monitor-play",
-    "Shows video, audio, buffer, CPU and memory information during playback." },
+    "Shows video, audio, buffer, CPU and memory information during playback.", NULL },
   { "Green button shows HUD on screen", NULL,
-    "Press the green button during playback to show or hide the Playback HUD." }
+    "Press the green button during playback to show or hide the Playback HUD.", NULL }
 };
 
 static void ajBufferValor(int op, int valor, char *texto, size_t cap) {
@@ -90,30 +93,38 @@ static void ajBufferOpcoes(GfxRect r, int op) {
 }
 
 static void ajBufferDiagrama(int linha, int valor, GfxRect r) {
-  int op = uxBufferOps[linha];
-  float mid = r.x + r.w * 0.5f;
-  float mw = fminf(r.w * 0.53f, 260.0f), mx = mid - mw * 0.5f;
+  int op = uxBufferOps[linha], compacto = r.h < 92.0f;
+  char texto[64];
+  ajBufferValor(op, valor, texto, sizeof texto);
+  TxtLinha t = ajTxt(TXT_G20B, texto);
+  float area = compacto ? r.w - t.w - 24.0f : r.w;
+  float mid = r.x + area * 0.5f;
+  float mw = fminf(area * 0.53f, 260.0f), mx = mid - mw * 0.5f;
+  float topo = compacto ? r.y + (r.h - 48.0f) * 0.5f : r.y;
+  float escala = compacto ? 0.75f : 1.0f;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_cor(r, 14.0f / r.h, 0, 0, 0, 0.23f);
   if (op == AJ_BUFFER) {
-    ajIcone("aj_memory-stick", mid - 16, r.y + 8, 32, 0.92f);
-    gfx_cor((GfxRect){mx, r.y + 48, mw, 7}, 0.5f, 1, 1, 1, 0.12f);
+    float lado = 32.0f * escala;
+    ajIcone("aj_memory-stick", mid - lado * 0.5f, topo + 8.0f * escala, lado, 0.92f);
+    float cy = topo + 48.0f * escala;
+    gfx_cor((GfxRect){mx, cy, mw, 7}, 0.5f, 1, 1, 1, 0.12f);
     float fracao = valor == 0 ? 0.5f : (float)(1 << valor) / 8.0f;
-    gfx_cor((GfxRect){mx, r.y + 48, mw * fracao, 7}, 0.5f, ar, ag, ab, 1);
+    gfx_cor((GfxRect){mx, cy, mw * fracao, 7}, 0.5f, ar, ag, ab, 1);
   } else {
-    ajIcone("aj_cloud", mx - 48, r.y + 20, 32, 0.92f);
-    ajIcone(ajBufferLinhas[linha].icon, mx + mw + 16, r.y + 20, 32, 0.92f);
+    float lado = 32.0f * escala, cy = topo + 20.0f * escala;
+    ajIcone("aj_cloud", mx - 48.0f * escala, cy, lado, 0.92f);
+    ajIcone(ajBufferLinhas[linha].icon, mx + mw + 16.0f * escala, cy, lado, 0.92f);
     for (int i = 0; i < 4; i++) {
-      GfxRect faixa = {mx, r.y + 16 + 12 * i, mw, 4};
+      GfxRect faixa = {mx, topo + (16.0f + 12.0f * i) * escala, mw, 4};
       if (i <= valor) gfx_cor(faixa, 0.5f, ar, ag, ab, 1);
       else gfx_cor(faixa, 0.5f, 1, 1, 1, 0.12f);
     }
   }
-  char texto[64];
-  ajBufferValor(op, valor, texto, sizeof texto);
-  TxtLinha t = ajTxt(TXT_G20B, texto);
-  txt_desenhar(t, mid - t.w * 0.5f, r.y + 64);
+  float tx = compacto ? r.x + r.w - t.w - 14.0f : mid - t.w * 0.5f;
+  float ty = compacto ? r.y + (r.h - t.h) * 0.5f : r.y + 64.0f;
+  txt_desenhar(t, tx, ty);
 }
 
 static void ajBufferControle(float x, float y, float alpha) {
@@ -125,27 +136,52 @@ static void ajBufferControle(float x, float y, float alpha) {
   gfx_cor((GfxRect){x + 10, y + 5, 8, 8}, 0.5f, 0.31f, 0.91f, 0.42f, 1);
 }
 
+static void ajBufferInspetorEscolha(int linha, GfxRect r) {
+  int op = uxBufferOps[linha];
+  const char *titulo = ajBufferLinhas[linha].label, *ajuda = ajBufferLinhas[linha].help;
+  const float tituloVao = 10.0f, ajudaVao = 12.0f, diagramaMin = 48.0f, diagramaVao = 8.0f;
+  // Reserve room for every choice before spending height on the diagram.
+  float livre = r.h - nValores(op) * 36.0f - tituloVao - ajudaVao;
+  TxtEstilo estiloTitulo = TXT_V2_36B, estiloAjuda = TXT_V2_24;
+  float linhaTitulo = 41.0f, linhaAjuda = 30.0f;
+  float textos = ajBloco(estiloTitulo, titulo, 0, 0, r.w, linhaTitulo, 0, 3) +
+                 ajBloco(estiloAjuda, ajuda, 0, 0, r.w, linhaAjuda, 0, 3);
+  if (livre - textos < diagramaMin + diagramaVao) {
+    estiloTitulo = TXT_G26B;
+    estiloAjuda = TXT_G19M;
+    if (ajBufferLinhas[linha].compactHelp) ajuda = ajBufferLinhas[linha].compactHelp;
+    linhaTitulo = 32.0f;
+    linhaAjuda = 24.0f;
+    textos = ajBloco(estiloTitulo, titulo, 0, 0, r.w, linhaTitulo, 0, 3) +
+             ajBloco(estiloAjuda, ajuda, 0, 0, r.w, linhaAjuda, 0, 3);
+  }
+  float y = r.y, fim = r.y + r.h;
+  float h = fminf(92.0f, livre - textos - diagramaVao);
+  if (h >= diagramaMin) {
+    int atual = uxBufferEscolhendo ? uxPendente : uxValorAtual(op);
+    ajBufferDiagrama(linha, atual, (GfxRect){r.x, y, r.w, h});
+    y += h + diagramaVao;
+  }
+  y += ajBloco(estiloTitulo, titulo, r.x, y, r.w, linhaTitulo, 1, 3) + tituloVao;
+  y += ajBloco(estiloAjuda, ajuda, r.x, y, r.w, linhaAjuda, 0.8f, 3) + ajudaVao;
+  if (fim - y >= 80.0f) ajBufferOpcoes((GfxRect){r.x, y, r.w, fim - y}, op);
+}
+
 static void ajBufferInspetor(GfxRect r) {
   const int linha = uxBufferLinha, op = uxBufferOps[linha];
   const float pad = 22.0f;
   float x = r.x + pad, y = r.y + pad, w = r.w - 2 * pad, fim = r.y + r.h - pad;
-  int escolher = !ehInterruptor(op);
-  if (escolher && r.h >= 390.0f) {
-    int atual = uxBufferEscolhendo ? uxPendente : uxValorAtual(op);
-    ajBufferDiagrama(linha, atual, (GfxRect){x, y, w, 92});
-    y += 104.0f;
+  if (!ehInterruptor(op)) {
+    ajBufferInspetorEscolha(linha, (GfxRect){x, y, w, fim - y});
+    return;
   }
   y += ajBloco(TXT_V2_36B, ajBufferLinhas[linha].label, x, y, w, 41.0f, 1, 3) + 10;
-  if (!escolher) {
-    float h = fminf((w - 14.0f) * 9.0f / 32.0f + 32.0f, fim - y - 100.0f);
-    if (h >= 100.0f) {
-      ajBufferComparar(op, (GfxRect){x, y, w, h});
-      y += h + 16.0f;
-    }
+  float h = fminf((w - 14.0f) * 9.0f / 32.0f + 32.0f, fim - y - 100.0f);
+  if (h >= 100.0f) {
+    ajBufferComparar(op, (GfxRect){x, y, w, h});
+    y += h + 16.0f;
   }
-  y += ajBloco(TXT_V2_24, ajBufferLinhas[linha].help, x, y, w, 30.0f, 0.8f, 3) + 12;
-  if (escolher && fim - y >= 80.0f)
-    ajBufferOpcoes((GfxRect){x, y, w, fim - y}, op);
+  ajBloco(TXT_V2_24, ajBufferLinhas[linha].help, x, y, w, 30.0f, 0.8f, 3);
 }
 
 static void aj2EditorBuffer(GfxRect m) {
