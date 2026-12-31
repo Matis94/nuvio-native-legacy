@@ -23,6 +23,7 @@ extern "C" {
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sound/asound.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -293,10 +294,18 @@ class EarcAudio {
       {"luna://com.webos.service.audio/UMI/unregister",
        {luna_reply<AudioCall::Unregister>, nullptr, nullptr, 0, 1, 0}},
     };
-    static std::mutex lock;
+    // This also runs during teardown on adapters with an older C++ runtime.
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     auto &request = requests[static_cast<unsigned>(method)];
-    std::lock_guard<std::mutex> guard(lock);
+    const int lock_error = pthread_mutex_lock(&lock);
+    if (lock_error) {
+      std::printf("[earc-diag] LG audio call skipped method=%s lock_error=%d\n",
+                  audio_method(method), lock_error);
+      std::fflush(stdout);
+      return;
+    }
     const int result = api->luna(request.uri, payload, &request.context);
+    pthread_mutex_unlock(&lock);
     std::printf("[earc-diag] LG audio call method=%s helper_result=%d\n", audio_method(method), result);
     std::fflush(stdout);
   }
