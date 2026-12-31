@@ -22,13 +22,12 @@ static void ajBufferValor(int op, int valor, char *texto, size_t cap) {
   else snprintf(texto, cap, "%s", valor == 0 ? "On" : "Off");
 }
 
-static TxtLinha ajBufferTexto(const char *s, float w, int foco) {
-  int cor = foco ? ajTinta() : 243;
-  TxtLinha t = txt_linha(TXT_G26B, s, cor, cor, cor, 255);
+static TxtLinha ajBufferTexto(const char *s, float w) {
+  TxtLinha t = ajTxt(TXT_G26B, s);
   if (t.w <= w) return t;
-  t = txt_linha(TXT_V2_24, s, cor, cor, cor, 255);
+  t = ajTxt(TXT_V2_24, s);
   if (t.w <= w) return t;
-  return txt_linha_corta(TXT_G19M, s, cor, cor, cor, 255, w);
+  return ajTxtC(TXT_G19M, s, w);
 }
 
 static void ajBufferComparar(int op, GfxRect r) {
@@ -38,15 +37,20 @@ static void ajBufferComparar(int op, GfxRect r) {
   snprintf(arte, sizeof arte, "%s/buffer-preview.jpg", uxDirArte);
   for (int i = 0; i < 2; i++) {
     GfxRect frame = { r.x + i * (w + gap), r.y, w, h };
-    gfx_cor(frame, 12.0f / h, 0.08f, 0.13f, 0.22f, 1);
+    ajNeutro(frame, 12.0f, 0.05f, AJ_CHIP_SOL, 1);
     if (uxDirArte[0]) ajImg(arte, frame, 12.0f, 1);
     gfx_anel(frame, 12.0f / h, 1, 1, 1, 1, 0.30f);
     if (op == AJ_BUFFER_DADOS) {
       GfxRect bar = { frame.x + 8, frame.y + h - 40, w - 16, 32 };
-      gfx_cor(bar, 0.16f, 0.02f, 0.04f, 0.07f, 0.9f);
-      gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, bar.w - 16, 3 }, 0, 0.54f, 0.66f, 0.74f, 0.6f);
-      gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, (bar.w - 16) * 0.4f, 3 }, 0, 0.43f, 0.82f, 0.97f, 1);
-      if (i) txt_desenhar(ajTxtC(TXT_G14B, "Buffer: 8.0 s", bar.w - 16), bar.x + 8, bar.y + 1);
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(bar, 0.16f, 0, 0, 0, 0.9f);
+      gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, bar.w - 16, 3 }, 0, 1, 1, 1, 0.26f);
+      gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, (bar.w - 16) * 0.4f, 3 }, 0, ar, ag, ab, 1);
+      if (i) {
+        TxtLinha t = ajTxtC(TXT_G14B, "Buffer: 96 / 128 MiB", bar.w - 16);
+        txt_desenhar(t, bar.x + bar.w - 8 - t.w, bar.y + 19 - t.h);
+      }
     } else if (i) {
       static const char *const dados[] = {
         "Video  3840×2160", "Audio  Dolby Atmos", "Buffer  8.0 s", "CPU  14%  ·  RAM  180 MB"
@@ -54,7 +58,7 @@ static void ajBufferComparar(int op, GfxRect r) {
       float pw = fminf(w - 16, 236.0f);
       float hh = h >= 124.0f ? 113.0f : 32.0f;
       GfxRect hud = { frame.x + 8, frame.y + 8, pw, hh };
-      gfx_cor(hud, 7.0f / hud.h, 0.02f, 0.04f, 0.08f, 0.9f);
+      gfx_cor(hud, 7.0f / hud.h, 0, 0, 0, 0.9f);
       txt_desenhar(ajTxtC(TXT_G16B, "Playback", pw - 16), hud.x + 8, hud.y + 5);
       if (h >= 124.0f)
         for (int j = 0; j < 4; j++)
@@ -71,17 +75,15 @@ static void ajBufferOpcoes(GfxRect r, int op) {
   for (int i = 0; i < n; i++) {
     GfxRect row = { r.x, r.y + i * h, r.w, h - 3.0f };
     int foco = uxBufferEscolhendo && i == uxPendente;
-    if (foco) ajPilulaAcento(row, 10.0f, 1);
-    else if (i == salvo) gfx_cor(row, 10.0f / row.h, 1, 1, 1, 0.09f);
+    if (foco) ajFocoLinha(row, 10.0f, 1, 1);
+    else if (i == salvo) gfx_anel(row, 10.0f / row.h, 1, 1, 1, 1, 0.12f);
     char valor[64];
     ajBufferValor(op, i, valor, sizeof valor);
-    TxtLinha t = ajBufferTexto(valor, row.w - 62, foco);
+    TxtLinha t = ajBufferTexto(valor, row.w - 62);
     txt_desenhar_alpha(t, row.x + 14, row.y + (row.h - t.h) * 0.5f,
                        uxBufferEscolhendo || i == salvo ? 1 : 0.70f);
-    if (i == salvo) {
-      if (foco) ajIconeT("aj_check", row.x + row.w - 36, row.y + (row.h - 22) * 0.5f, 22, 1);
-      else ajIcone("aj_check", row.x + row.w - 36, row.y + (row.h - 22) * 0.5f, 22, 1);
-    }
+    if (i == salvo)
+      ajIcone("aj_check", row.x + row.w - 36, row.y + (row.h - 22) * 0.5f, 22, foco ? 1 : 0.75f);
     if (ajPontEditor && uxBufferEscolhendo)
       ponteiro_alvo(row.x, row.y, row.w, row.h, ajPontBufferValor, ajPontBufferSalvar, i, 0);
   }
@@ -114,12 +116,12 @@ static void ajBufferDiagrama(int linha, int valor, GfxRect r) {
   txt_desenhar(t, mid - t.w * 0.5f, r.y + 64);
 }
 
-static void ajBufferControle(float x, float y, int foco) {
-  float tinta = foco ? ajTinta() / 255.0f : 0.95f;
-  gfx_anel((GfxRect){x + 3, y - 19, 22, 38}, 0.21f, 2.0f, tinta, tinta, tinta, 1);
+static void ajBufferControle(float x, float y, float alpha) {
+  const float tinta = 0.95f;
+  gfx_anel((GfxRect){x + 3, y - 19, 22, 38}, 0.21f, 2.0f, tinta, tinta, tinta, alpha);
   for (int i = 0; i < 4; i++)
     gfx_cor((GfxRect){x + 8 + (i % 2) * 8, y - 10 + (i / 2) * 7, 4, 4},
-            0.5f, tinta, tinta, tinta, 1);
+            0.5f, tinta, tinta, tinta, alpha);
   gfx_cor((GfxRect){x + 10, y + 5, 8, 8}, 0.5f, 0.31f, 0.91f, 0.42f, 1);
 }
 
@@ -161,10 +163,10 @@ static void aj2EditorBuffer(GfxRect m) {
   GfxRect lista = {x, y, lw, lh};
   GfxRect inspetor = lado ? (GfxRect){x + lw + gap, y, w - lw - gap, h}
                           : (GfxRect){x, y + lh + gap, w, h - lh - gap};
-  gfx_cor(lista, 18.0f / lista.h, 0.067f, 0.10f, 0.14f, 0.97f);
-  gfx_anel(lista, 18.0f / lista.h, 1, 1, 1, 1, 0.14f);
-  gfx_cor(inspetor, 18.0f / inspetor.h, 0.067f, 0.10f, 0.14f, 0.97f);
-  gfx_anel(inspetor, 18.0f / inspetor.h, 1, 1, 1, 1, 0.14f);
+  ajNeutro(lista, 18.0f, 0.04f, 0.106f, 0.110f, 0.129f, 1);
+  gfx_anel(lista, 18.0f / lista.h, 1, 1, 1, 1, 0.12f);
+  ajNeutro(inspetor, 18.0f, 0.04f, 0.106f, 0.110f, 0.129f, 1);
+  gfx_anel(inspetor, 18.0f / inspetor.h, 1, 1, 1, 1, 0.12f);
   for (int i = 0; i < UX_BUFFER_LINHAS; i++) {
     if (!uxBufferLinhaVisivel(i)) continue;
     int op = uxBufferOps[i], ativo = i == uxBufferLinha && !uxRodape;
@@ -172,21 +174,21 @@ static void aj2EditorBuffer(GfxRect m) {
     float passo = lh / n;
     GfxRect row = {x + 4, y + pos * passo + 3, lw - 8, passo - 6};
     pos++;
-    if (foco) ajPilulaAcento(row, 12.0f, 1);
-    else if (ativo) gfx_cor(row, 12.0f / row.h, 1, 1, 1, 0.10f);
+    if (foco) ajFocoLinha(row, 12.0f, 1, 1);
+    else if (ativo) gfx_anel(row, 12.0f / row.h, 1, 1, 1, 1, 0.24f);
     if (pos < n) gfx_cor((GfxRect){x + 16, y + pos * passo, lw - 32, 1}, 0, 1, 1, 1, 0.11f);
 
     float cy = row.y + row.h * 0.5f;
     const char *icon = ajBufferLinhas[i].icon;
-    if (op == AJ_PLAYBACK_HUD_GREEN) ajBufferControle(row.x + 16, cy, foco);
-    else if (foco) ajIconeT(icon, row.x + 16, cy - 14, 28, 1);
-    else ajIcone(icon, row.x + 16, cy - 14, 28, 0.88f);
+    float alpha = foco ? 1 : 0.88f;
+    if (op == AJ_PLAYBACK_HUD_GREEN) ajBufferControle(row.x + 16, cy, alpha);
+    else ajIcone(icon, row.x + 16, cy - 14, 28, alpha);
 
     char valor[64];
     if (uxBufferConexao(op)) snprintf(valor, sizeof valor, "%d", uxValorAtual(op) + 1);
     else ajBufferValor(op, uxValorAtual(op), valor, sizeof valor);
-    TxtLinha v = foco ? ajTxtT(TXT_V2_24, valor) : ajTxt(TXT_V2_24, valor);
-    TxtLinha t = ajBufferTexto(ajBufferLinhas[i].label, row.w - v.w - 94.0f, foco);
+    TxtLinha v = ajTxt(TXT_V2_24, valor);
+    TxtLinha t = ajBufferTexto(ajBufferLinhas[i].label, row.w - v.w - 94.0f);
     txt_desenhar(t, row.x + 58, cy - t.h * 0.5f);
     txt_desenhar_alpha(v, row.x + row.w - 18 - v.w, cy - v.h * 0.5f, foco ? 1 : 0.82f);
     if (ajPontEditor && !uxBufferEscolhendo)

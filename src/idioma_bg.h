@@ -5471,6 +5471,7 @@
   T("Tamanho das miniaturas feitas neste aparelho. Automático mantém o perfil recomendado. Vale no próximo vídeo; resoluções maiores usam mais recursos.", "Size of thumbnails generated on this device. Auto keeps the recommended profile. Applies to the next video; higher resolutions use more resources."),
   T("Tamanho de arquivo que toca sem parar nesta TV", "Размер на файла, който се възпроизвежда без спиране на този телевизор"),
   T("Tamanho do buffer", "Размер на буфера"),
+  T("Tamanho do buffer e Playback HUD", "Размер на буфера и Playback HUD"),
   T("Tamanho do cartaz", "Размер на плаката"),
   T("Tamanho do destaque", ""),
   T("Tamanho dos ajustes", "Размер на настройките"),

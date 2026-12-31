@@ -7522,6 +7522,7 @@ static const char *rotuloNovo(int op) {
   }
 }
 static const char *rotuloOpcao(int op) {
+  if (op == AJ_BUFFER && uxBufferDadosDisponivel()) return "Tamanho do buffer e Playback HUD";
   if (op == AJ_WEBOS_HLS_MODE) {
     static char hls[96];
     snprintf(hls, sizeof hls, "HLS (%s)", i18n("experimental"));

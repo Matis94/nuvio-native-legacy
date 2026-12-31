@@ -5471,6 +5471,7 @@
   T("Tamanho das miniaturas feitas neste aparelho. Automático mantém o perfil recomendado. Vale no próximo vídeo; resoluções maiores usam mais recursos.", "Size of thumbnails generated on this device. Auto keeps the recommended profile. Applies to the next video; higher resolutions use more resources."),
   T("Tamanho de arquivo que toca sem parar nesta TV", "Rozmiar pliku, który odtwarza się bez zatrzymań na tym telewizorze"),
   T("Tamanho do buffer", "Rozmiar bufora"),
+  T("Tamanho do buffer e Playback HUD", "Rozmiar bufora i Playback HUD"),
   T("Tamanho do cartaz", "Rozmiar plakatu"),
   T("Tamanho do destaque", ""),
   T("Tamanho dos ajustes", "Rozmiar ustawień"),

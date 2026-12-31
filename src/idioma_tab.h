@@ -5470,6 +5470,7 @@
   { "Tamanho das miniaturas feitas neste aparelho. Automático mantém o perfil recomendado. Vale no próximo vídeo; resoluções maiores usam mais recursos.", "Size of thumbnails generated on this device. Auto keeps the recommended profile. Applies to the next video; higher resolutions use more resources." },
   { "Tamanho de arquivo que toca sem parar nesta TV", "File size that plays without stopping on this TV" },
   { "Tamanho do buffer", "Buffer size" },
+  { "Tamanho do buffer e Playback HUD", "Buffer size and Playback HUD" },
   { "Tamanho do cartaz", "Poster size" },
   { "Tamanho do destaque", "Hero size" },
   { "Tamanho dos ajustes", "Settings size" },

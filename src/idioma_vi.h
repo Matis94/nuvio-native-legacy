@@ -5471,6 +5471,7 @@
   T("Tamanho das miniaturas feitas neste aparelho. Automático mantém o perfil recomendado. Vale no próximo vídeo; resoluções maiores usam mais recursos.", "Size of thumbnails generated on this device. Auto keeps the recommended profile. Applies to the next video; higher resolutions use more resources."),
   T("Tamanho de arquivo que toca sem parar nesta TV", "Dung lượng tệp phát không ngắt quãng trên TV này"),
   T("Tamanho do buffer", "Kích thước bộ đệm"),
+  T("Tamanho do buffer e Playback HUD", "Kích thước bộ đệm và Playback HUD"),
   T("Tamanho do cartaz", "Kích thước poster"),
   T("Tamanho do destaque", ""),
   T("Tamanho dos ajustes", "Kích thước cài đặt"),
