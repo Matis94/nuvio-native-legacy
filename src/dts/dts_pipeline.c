@@ -191,7 +191,9 @@ int dts_pipeline_load(DtsPipeline *p, const DtsMediaInfo *m, double t) {
 #ifdef NV_EARC_TEST
 int dts_pipeline_earc_available(int major) {
   const DtsAdapter *api;
-  if (major < 10) return 0;
+  /* Playback passes 0 for automatic adapter selection. Use the actual OS for the eARC gate. */
+  const int webos_major = major ? major : nv_webos_major();
+  if (webos_major < 10) return 0;
   void *library = open_adapter(major, &api, ADAPTER_STANDARD_ONLY);
   if (!library) return 0;
   int (*probe)(void);
