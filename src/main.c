@@ -1944,8 +1944,7 @@ int main(int argc, char **argv) {
     while (SDL_PollEvent(&e)) {
       NV_PASSO("evento (tecla/janela)");
 #ifdef NV_SUBTITLE_FB_DIAG
-      if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym == SDLK_DOWN)
-        player_subtitle_fb_down(SDL_GetTicks());
+      player_subtitle_fb_event(&e);
 #endif
 #if defined(NV_ANDROID) && defined(NV_TOUCH_UI)
       if (android_toque_cancelado(&e)) {

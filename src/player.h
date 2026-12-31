@@ -220,7 +220,7 @@ void player_evento(const SDL_Event *e);
 void player_atualizar(float dt, Uint32 agora);
 void player_desenhar(Uint32 agora);
 #ifdef NV_SUBTITLE_FB_DIAG
-void player_subtitle_fb_down(Uint32 agora);
+void player_subtitle_fb_event(const SDL_Event *evento);
 void player_subtitle_fb_present(Uint32 agora);
 #endif
 int  player_quer_sair(void);  // 1 assim que o Back foi apertado

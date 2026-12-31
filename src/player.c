@@ -6729,34 +6729,61 @@ static SubtitleFbSample subFb, subFbHistory[3];
 static unsigned char subFbBefore[SUB_FB_W * SUB_FB_H][4];
 static unsigned char subFbAfter[SUB_FB_W * SUB_FB_H][4];
 static GLint subFbViewport[4];
-static Uint32 subFbLast, subFbDown;
-static int subFbHaveLast, subFbPending, subFbReady, subFbPost, subFbCount;
-static const Uint32 subFbDelays[] = {0, 250, 750};
+static Uint32 subFbLast, subFbEventTick, subFbLastPost;
+static int subFbHaveLast, subFbReady, subFbPost, subFbCount;
+typedef struct {
+  const char *name;
+  Uint32 timeout;
+  int count;
+  Uint32 delays[7];
+} SubtitleFbTrigger;
+static const SubtitleFbTrigger subFbDown = { "down", 1600, 3, {0, 250, 750} };
+// Subtitles may have a long gap when focus changes. Keep sampling for the
+// following dialogue, and avoid reading a burst of nearly identical frames.
+static const SubtitleFbTrigger subFbLost = { "focus-lost", 18000, 7, {0, 500, 1500, 3000, 6000, 10000, 14000} };
+static const SubtitleFbTrigger subFbGained = { "focus-gained", 18000, 7, {0, 500, 1500, 3000, 6000, 10000, 14000} };
+static const SubtitleFbTrigger *subFbTrigger;
 
 static int subtitleFbActive(void) {
   return aberto && comVideo && !mini && !janAtiva && encolhe >= 0.999f;
 }
 
-static void subtitleFbLog(const char *phase, const SubtitleFbSample *s, Uint32 key) {
-  printf("[sub-fb] %s keyMs=%u frameMs=%u pos=%.3f osd=%d generation=%u "
+static void subtitleFbLog(const char *phase, const SubtitleFbSample *s) {
+  printf("[sub-fb] %s trigger=%s eventMs=%u frameMs=%u pos=%.3f osd=%d generation=%u "
          "textY=%.1f textH=%.1f barY=%.1f alpha=%.2f sampling=%d,%d,%d,%d barRows=%d "
          "pictureDraw=%u barDraw=%u finalValid=%d pictureKept=%u barKept=%u\n",
-         phase, key, s->tick, s->pos, s->osd, s->generation,
+         phase, subFbTrigger->name, subFbEventTick, s->tick, s->pos, s->osd, s->generation,
          s->subtitle_y, s->subtitle_h, s->bar_y, s->alpha,
          s->x, s->y, s->w, s->h, s->bar_rows, s->changed[0], s->changed[1],
          s->final_valid, s->kept[0], s->kept[1]);
 }
 
-void player_subtitle_fb_down(Uint32 now) {
-  if (!subtitleFbActive()) return;
-  subFbDown = now;
+static void subtitleFbFinish(const char *reason) {
+  printf("[sub-fb] end trigger=%s eventMs=%u samples=%d reason=%s pos=%.3f osd=%d\n",
+         subFbTrigger->name, subFbEventTick, subFbPost, reason, video_pos(), visivel);
+  subFbTrigger = NULL;
+  fflush(stdout);
+}
+
+void player_subtitle_fb_event(const SDL_Event *event) {
+  const SubtitleFbTrigger *trigger = NULL;
+  if (event->type == SDL_KEYDOWN && !event->key.repeat && event->key.keysym.sym == SDLK_DOWN)
+    trigger = &subFbDown;
+  else if (event->type == SDL_WINDOWEVENT) {
+    if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) trigger = &subFbLost;
+    if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) trigger = &subFbGained;
+  }
+  if (!trigger || !subtitleFbActive()) return;
+  if (subFbTrigger) subtitleFbFinish("next-event");
+  Uint32 now = SDL_GetTicks();
+  subFbTrigger = trigger;
+  subFbEventTick = now;
   subFbPost = 0;
-  subFbPending = 1;
-  printf("[sub-fb] down keyMs=%u pos=%.3f osd=%d\n", now, video_pos(), visivel);
+  printf("[sub-fb] event trigger=%s eventMs=%u pos=%.3f osd=%d\n", trigger->name, now, video_pos(), visivel);
   unsigned generation = legenda_geracao();
   for (int i = 0; i < subFbCount; i++) {
     const SubtitleFbSample *s = &subFbHistory[i];
-    if (now - s->tick <= 4000 && s->generation == generation) subtitleFbLog("before", s, now);
+    if (now - s->tick <= 4000 && s->generation == generation) subtitleFbLog("before", s);
   }
   fflush(stdout);
 }
@@ -6764,8 +6791,11 @@ void player_subtitle_fb_down(Uint32 now) {
 static int subtitleFbBegin(GfxRect rect, float alpha) {
   if (subFbReady || alpha <= 0.0f || !subtitleFbActive()) return 0;
   Uint32 now = SDL_GetTicks();
-  if (subFbPending && now - subFbDown < subFbDelays[subFbPost]) return 0;
-  if (!subFbPending && (subFbHaveLast && now - subFbLast < 600)) return 0;
+  if (subFbTrigger) {
+    Uint32 elapsed = now - subFbEventTick;
+    if (elapsed < subFbTrigger->delays[subFbPost] || elapsed > subFbTrigger->timeout ||
+        (subFbPost && now - subFbLastPost < 200)) return 0;
+  } else if (subFbHaveLast && now - subFbLast < 600) return 0;
   PlrRect video = aspectoVisivel(aspecto);
   float bar = video.y + video.h;
   if (bar >= NV_TELA_H - 0.5f || video.h < 1.f) return 0;
@@ -6825,18 +6855,14 @@ void player_subtitle_fb_present(Uint32 now) {
       subFbCount--;
     }
     subFbHistory[subFbCount++] = subFb;
-    if (subFbPending) {
-      subtitleFbLog("after", &subFb, subFbDown);
-      subFbPost++;
-      if (subFbPost == (int)(sizeof subFbDelays / sizeof subFbDelays[0])) subFbPending = 0;
+    if (subFbTrigger) {
+      subtitleFbLog("after", &subFb);
+      subFbLastPost = subFb.tick;
+      if (++subFbPost == subFbTrigger->count) subtitleFbFinish("complete");
       fflush(stdout);
     }
   }
-  if (subFbPending && now - subFbDown > 1600) {
-    printf("[sub-fb] after-end keyMs=%u samples=%d pos=%.3f osd=%d\n", subFbDown, subFbPost, video_pos(), visivel);
-    subFbPending = 0;
-    fflush(stdout);
-  }
+  if (subFbTrigger && now - subFbEventTick > subFbTrigger->timeout) subtitleFbFinish("timeout");
 }
 #endif
 // Owner 14/11/2026: the subtitle fades as ONE picture (Stremio, CSS opacity
