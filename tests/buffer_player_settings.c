@@ -9,11 +9,15 @@ void avisos_tv_linha(char *line,size_t cap,char *model,size_t model_cap) {
 }
 static void key(SDL_Keycode k) { assert(uxEvento(k)); }
 static void open_buffer(void) { uxAbrirEditor(AJ_BUFFER);assert(uxEditor==1); }
-static void switch_row(void) {
-  for(int i=uxPendente;i<nValores(AJ_BUFFER)-1;i++)key(SDLK_DOWN);
-  key(SDLK_DOWN);assert(uxBufferDadosFoco==4);
-  key(SDLK_DOWN);assert(uxBufferDadosFoco==5);
-  key(SDLK_DOWN);assert(uxBufferDadosFoco==1);
+static void focus_row(int row) {
+  while (uxBufferLinha < row) key(SDLK_DOWN);
+  while (uxBufferLinha > row) key(SDLK_UP);
+  assert(!uxRodape && !uxBufferEscolhendo && uxBufferLinha == row);
+}
+static void choose(int choice) {
+  assert(uxBufferEscolhendo);
+  while (uxPendente < choice) key(SDLK_DOWN);
+  while (uxPendente > choice) key(SDLK_UP);
 }
 int main(void) {
   char dir[]="/tmp/nuvio-buffer-settings-XXXXXX";assert(mkdtemp(dir));
@@ -28,7 +32,6 @@ int main(void) {
   assert(AJ_SHOW_SKIP_CREDITS==AJ_SHOW_SKIP_RECAP+1);
   assert(AJ_EXT_AUDIO==AJ_SHOW_SKIP_CREDITS+1);
   assert(AJ_EXT_AUDIO_BUFOR==AJ_EXT_AUDIO_ORDEM+1);
-  assert(AJ_N==AJ_ANIMESKIP_ID+1);
   assert(!strcmp(CHAVE[AJ_REMEMBER_PROFILE],"rememberLastProfileLocal"));
   assert(ajustes_escopo(AJ_REMEMBER_PROFILE)==ESC_TV && !dePerfil(AJ_REMEMBER_PROFILE));
   assert(!ajustePortavel(AJ_REMEMBER_PROFILE) && !ajusteAparelho(AJ_REMEMBER_PROFILE));
@@ -76,95 +79,96 @@ int main(void) {
   assert(definirValorDireto(AJ_BUFFER_NATIVE_CONNECTIONS,0));
   assert(definirValorDireto(AJ_BUFFER_CONVERSION_CONNECTIONS,1));
   assert(!ajustes_buffer_conversion_stream());
-  // Both selectors belong to Buffer size, with no duplicate category rows.
-  for(unsigned i=0;i<sizeof TELA/sizeof *TELA;i++)
-    assert(TELA[i].tipo!=IT_OPC || !uxBufferConexao(TELA[i].op));
-  for(int row=4;row<=5;row++)for(int choice=0;choice<4;choice++) {
-    int op=row==4?AJ_BUFFER_NATIVE_CONNECTIONS:AJ_BUFFER_CONVERSION_CONNECTIONS;
-    open_buffer();ajPontEdValor(2,0);ajPontBufferConexaoAbrir(row,0);
-    assert(uxBufferPai.ativo && uxOp==op && uxBufferPai.pendente==2);
-    while(uxPendente<choice)key(SDLK_DOWN);
-    while(uxPendente>choice)key(SDLK_UP);
-    key(SDLK_RETURN);
-    assert(uxEditor==1 && uxOp==AJ_BUFFER && uxBufferDadosFoco==row && uxPendente==2 && !uxBufferPai.ativo);
-    assert(valor[op]==choice && ajustes_buffer_preset()==0);
-    assert(uxDiferente(AJ_BUFFER)==(ajustes_buffer_native_connections()!=1 || ajustes_buffer_conversion_connections()!=1));
-    key(SDLK_ESCAPE);ajustes_dir(dir);assert(valor[op]==choice);
+  // Every selector opens on its saved value, commits only on OK and returns to the same row.
+  for (int row = 0; row < 3; row++) {
+    int op = uxBufferOps[row];
+    for (int value = 0; value < 4; value++) {
+      open_buffer(); focus_row(row); key(SDLK_RETURN);
+      int saved = valor[op];
+      assert(uxBufferEscolhendo && uxPendente == saved);
+      choose(value);
+      assert(valor[op] == saved);
+      key(SDLK_RETURN);
+      assert(uxEditor == 1 && uxOp == AJ_BUFFER && uxBufferLinha == row && !uxBufferEscolhendo);
+      assert(valor[op] == value);
+      key(SDLK_AC_BACK);
+      ajustes_dir(dir); assert(valor[op] == value);
+    }
+    open_buffer(); focus_row(row); key(SDLK_RETURN);
+    choose(0); key(SDLK_AC_BACK);
+    assert(uxEditor && uxBufferLinha == row && !uxBufferEscolhendo && valor[op] == 3);
+    key(SDLK_AC_BACK); assert(!uxEditor);
   }
-  // Canceling a child preserves its saved value and the parent's size draft.
-  open_buffer();ajPontEdValor(1,0);ajPontBufferConexaoAbrir(4,0);
-  key(SDLK_UP);key(SDLK_ESCAPE);
-  assert(uxOp==AJ_BUFFER && uxPendente==1 && uxBufferDadosFoco==4 && ajustes_buffer_native_connections()==4);
-  key(SDLK_UP);assert(!uxBufferDadosFoco && uxPendente==1);
-  key(SDLK_ESCAPE);assert(!uxEditor && !uxBufferPai.ativo && ajustes_buffer_preset()==0);
-  // A failed child save remains on the child. Back returns without saving it.
-  open_buffer();ajPontEdValor(2,0);ajPontBufferConexaoAbrir(5,0);key(SDLK_UP);
-  char goodDir[sizeof dirAjustes];memcpy(goodDir,dirAjustes,sizeof goodDir);
-  snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");key(SDLK_RETURN);
-  assert(uxBufferPai.ativo && uxOp==AJ_BUFFER_CONVERSION_CONNECTIONS && ajustes_buffer_conversion_connections()==4);
-  memcpy(dirAjustes,goodDir,sizeof goodDir);key(SDLK_ESCAPE);
-  assert(uxOp==AJ_BUFFER && uxPendente==2 && uxBufferDadosFoco==5);
-  // Restore on a child restores only its own connections, then returns.
-  ajPontBufferConexaoAbrir(4,0);key(SDLK_RIGHT);key(SDLK_RETURN);key(SDLK_LEFT);key(SDLK_RETURN);
-  assert(uxOp==AJ_BUFFER && uxBufferDadosFoco==4 && uxPendente==2);
-  assert(ajustes_buffer_native_connections()==1 && ajustes_buffer_conversion_connections()==4);
-  ajPontBufferConexaoAbrir(5,0);key(SDLK_RIGHT);key(SDLK_RETURN);key(SDLK_LEFT);key(SDLK_RETURN);
-  assert(uxOp==AJ_BUFFER && uxBufferDadosFoco==5 && uxPendente==2);
-  assert(ajustes_buffer_native_connections()==1 && ajustes_buffer_conversion_connections()==1);
-  key(SDLK_ESCAPE);
-  assert(!uxDiferente(AJ_BUFFER));
 
-  assert(AJ_BUFFER_DADOS==AJ_MP4_BD_TEST-3 && ajustes_escopo(AJ_BUFFER_DADOS)==ESC_TV);
-  assert(!ajustePortavel(AJ_BUFFER_DADOS) && !ajusteAparelho(AJ_BUFFER_DADOS));
+  // The pointer follows the same selection and commit path for both connection menus.
+  open_buffer();
+  ajPontBufferAtivar(1, 0); assert(uxBufferLinha == 1 && uxBufferEscolhendo);
+  ajPontBufferValor(1, 0); assert(uxPendente == 1 && ajustes_buffer_native_connections() == 4);
+  ajPontBufferSalvar(1, 0); assert(!uxBufferEscolhendo && ajustes_buffer_native_connections() == 2);
+  assert(ajustes_buffer_conversion_connections() == 4 && ajustes_buffer_preset() == 3);
+  ajPontBufferAtivar(2, 0); ajPontBufferSalvar(0, 0);
+  assert(ajustes_buffer_conversion_stream() && ajustes_buffer_preset() == 3);
+  key(SDLK_AC_BACK);
+
+  char goodDir[sizeof dirAjustes];
+  memcpy(goodDir, dirAjustes, sizeof goodDir);
+  for (int row = 0; row < 3; row++) {
+    int op = uxBufferOps[row], saved = valor[op];
+    open_buffer(); focus_row(row); key(SDLK_RETURN); choose(saved == 0 ? 1 : 0);
+    snprintf(dirAjustes, sizeof dirAjustes, "/dev/null/not-a-directory");
+    key(SDLK_RETURN);
+    assert(uxEditor && uxBufferEscolhendo && uxBufferLinha == row && valor[op] == saved);
+    memcpy(dirAjustes, goodDir, sizeof goodDir);
+    key(SDLK_AC_BACK); key(SDLK_AC_BACK);
+  }
+
+  assert(AJ_BUFFER_DADOS == AJ_MP4_BD_TEST - 3);
+  assert(!strcmp(CHAVE[AJ_PLAYBACK_HUD], "playbackHudLocal"));
+  assert(!strcmp(CHAVE[AJ_PLAYBACK_HUD_GREEN], "playbackHudGreenShortcutLocal"));
+  open_buffer(); focus_row(3);
+  for (int row = 3; row < UX_BUFFER_LINHAS; row++) {
+    int op = uxBufferOps[row];
+    assert(uxBufferLinha == row && !lig(op));
+    assert(ajustes_escopo(op) == ESC_TV && !ajustePortavel(op) && !ajusteAparelho(op));
+    key(SDLK_RETURN); assert(uxEditor && !uxBufferEscolhendo && lig(op));
+    ajustes_dir(dir); assert(lig(op));
+    key(SDLK_DOWN);
+  }
+  assert(uxRodape && uxBufferLinha == 5);
+  key(SDLK_UP); assert(!uxRodape && uxBufferLinha == 5);
+  ajPontBufferAtivar(4, 0); assert(!ajustes_playback_hud() && ajustes_playback_hud_green());
+  ajPontBufferAtivar(4, 0); assert(ajustes_playback_hud());
+  focus_row(5); key(SDLK_DOWN); key(SDLK_RETURN);
+  assert(uxRestaurar && !uxConfirmar);
+  key(SDLK_AC_BACK); assert(!uxRestaurar && ajustes_playback_hud());
+  key(SDLK_RETURN); key(SDLK_LEFT);
+  snprintf(dirAjustes, sizeof dirAjustes, "/dev/null/not-a-directory");
+  key(SDLK_RETURN);
+  assert(uxEditor && uxRestaurar && ajustes_buffer_preset() == 3 && ajustes_buffer_dados());
+  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
+  assert(ajustes_buffer_native_connections() == 2 && ajustes_buffer_conversion_connections() == 1);
+  memcpy(dirAjustes, goodDir, sizeof goodDir); key(SDLK_RETURN);
+  assert(!uxEditor && !uxDiferente(AJ_BUFFER));
+  assert(!ajustes_buffer_dados() && !ajustes_playback_hud() && !ajustes_playback_hud_green());
+
+  for (int row = 3; row < UX_BUFFER_LINHAS; row++) {
+    open_buffer(); focus_row(row);
+    snprintf(dirAjustes, sizeof dirAjustes, "/dev/null/not-a-directory");
+    key(SDLK_RETURN); assert(!lig(uxBufferOps[row]));
+    assert(!ajustes_playback_hud_alternar() && !ajustes_playback_hud());
+    memcpy(dirAjustes, goodDir, sizeof goodDir); key(SDLK_AC_BACK);
+  }
+
+  // An upgrade keeps the other buffer options and ignores the two obsolete keys.
+  char legado[512];
+  snprintf(legado, sizeof legado, "%s 2\n%s 0\n%s 3\n%s 2\nramOverlayLocal 0\nramGreenShortcutLocal 0\n",
+           CHAVE[AJ_BUFFER], CHAVE[AJ_BUFFER_DADOS], CHAVE[AJ_BUFFER_NATIVE_CONNECTIONS],
+           CHAVE[AJ_BUFFER_CONVERSION_CONNECTIONS]);
+  assert(dados_gravar("ajustes.txt", legado));
+  ajustes_dir(dir);
+  assert(ajustes_buffer_preset() == 2 && ajustes_buffer_dados());
+  assert(ajustes_buffer_native_connections() == 4 && ajustes_buffer_conversion_connections() == 3);
   assert(!ajustes_playback_hud() && !ajustes_playback_hud_green());
-  assert(ajustes_escopo(AJ_PLAYBACK_HUD)==ESC_TV && ajustes_escopo(AJ_PLAYBACK_HUD_GREEN)==ESC_TV);
-  assert(!ajustePortavel(AJ_PLAYBACK_HUD) && !ajustePortavel(AJ_PLAYBACK_HUD_GREEN));
-  assert(!ajusteAparelho(AJ_PLAYBACK_HUD) && !ajusteAparelho(AJ_PLAYBACK_HUD_GREEN));
-  // Independent persistent switches share one row, navigated left/right.
-  open_buffer();switch_row();key(SDLK_RIGHT);assert(uxBufferDadosFoco==2);
-  key(SDLK_RETURN);assert(ajustes_playback_hud() && !ajustes_playback_hud_green());
-  key(SDLK_RIGHT);assert(uxBufferDadosFoco==3);key(SDLK_RETURN);
-  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
-  key(SDLK_ESCAPE);valor[AJ_PLAYBACK_HUD]=valor[AJ_PLAYBACK_HUD_GREEN]=1;ajustes_dir(dir);
-  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
-  open_buffer();ajPontRamAlternar(3,0);assert(!ajustes_playback_hud_green() && ajustes_playback_hud());
-  ajPontRamAlternar(2,0);assert(!ajustes_playback_hud());key(SDLK_ESCAPE);
-  int before=ajustes_buffer_preset();
-  open_buffer();switch_row();key(SDLK_RETURN);
-  assert(uxEditor && uxPendente==3 && uxBufferDados==0 && ajustes_buffer_dados());
-  // ON is already persisted before leaving the editor, without Confirm.
-  key(SDLK_ESCAPE);assert(!uxEditor && ajustes_buffer_dados() && ajustes_buffer_preset()==before);
-  valor[AJ_BUFFER_DADOS]=1;ajustes_dir(dir);assert(ajustes_buffer_dados());
-  // Mouse OFF also saves immediately; canceling a size change keeps OFF.
-  open_buffer();ajPontBufferAlternar(0,0);ajPontEdValor(2,0);
-  assert(!uxBufferDadosFoco && uxPendente==2 && !ajustes_buffer_dados());
-  switch_row();key(SDLK_RIGHT);assert(uxBufferDadosFoco==2);
-  key(SDLK_DOWN);assert(uxRodape==1 && !uxBufferDadosFoco);
-  key(SDLK_UP);assert(uxBufferDadosFoco==1 && !uxRodape);
-  key(SDLK_ESCAPE);
-  assert(!uxEditor && !ajustes_buffer_dados() && ajustes_buffer_preset()==before);
-  valor[AJ_BUFFER_DADOS]=0;ajustes_dir(dir);assert(!ajustes_buffer_dados());
-  // OK toggles immediately; left/right moves between the three switches.
-  open_buffer();switch_row();key(SDLK_RETURN);assert(ajustes_buffer_dados());
-  key(SDLK_RETURN);assert(!ajustes_buffer_dados());
-  key(SDLK_RETURN);assert(ajustes_buffer_dados());
-  ajPontEdValor(2,0);key(SDLK_RETURN);
-  assert(!uxEditor && ajustes_buffer_dados() && ajustes_buffer_preset()==2);
-  // One confirmation restores size, connections and diagnostic defaults.
-  assert(definirValorDireto(AJ_BUFFER_NATIVE_CONNECTIONS,2));
-  assert(definirValorDireto(AJ_BUFFER_CONVERSION_CONNECTIONS,2));
-  open_buffer();ajPontRamAlternar(2,0);ajPontRamAlternar(3,0);
-  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
-  memcpy(goodDir,dirAjustes,sizeof goodDir);
-  snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");
-  uxRestaurar=1;uxAplicar();
-  assert(uxEditor && ajustes_buffer_preset()==2 && ajustes_buffer_dados());
-  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
-  assert(ajustes_buffer_native_connections()==3 && ajustes_buffer_conversion_connections()==3);
-  memcpy(dirAjustes,goodDir,sizeof goodDir);
-  uxRestaurar=1;uxAplicar();
-  assert(!uxEditor && !ajustes_buffer_dados() && !ajustes_playback_hud() && !ajustes_playback_hud_green() && ajustes_buffer_preset()==0);
-  assert(ajustes_buffer_native_connections()==1 && ajustes_buffer_conversion_connections()==1);
   // "Dolby Vision audio output" is gone (owner 27/11): no row, always the original audio.
   valor[AJ_DV_AUDIO_FIXO]=1;assert(ajustes_dv_audio_fixo()==0 && foraDestaPlataforma(AJ_DV_AUDIO_FIXO));
   valor[AJ_DV_AUDIO_FIXO]=0;
@@ -176,22 +180,7 @@ int main(void) {
     valor[AJ_DV7]=0;assert(ajustes_mp4_bd_test());
     valor[AJ_DV7]=antes; }
 #endif
-  // A failed immediate save restores the visible and live toggle state.
-  open_buffer();switch_row();
-  char saved[sizeof dirAjustes];memcpy(saved,dirAjustes,sizeof saved);
-  snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");key(SDLK_RETURN);
-  assert(uxEditor && uxBufferDados==1 && !ajustes_buffer_dados() && ajustes_buffer_preset()==0);
-  ajPontRamAlternar(2,0);ajPontRamAlternar(3,0);
-  assert(!ajustes_playback_hud() && !ajustes_playback_hud_green());
-  assert(!ajustes_playback_hud_alternar() && !ajustes_playback_hud());
-  ajPontBufferDados(0,0);
-  // Failing to save a size cannot affect an already saved ON toggle.
-  memcpy(dirAjustes,saved,sizeof saved);key(SDLK_RETURN);assert(ajustes_buffer_dados());
-  snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");uxPendente=3;uxAplicar();
-  assert(uxEditor && ajustes_buffer_dados() && ajustes_buffer_preset()==0);
-  memcpy(dirAjustes,saved,sizeof saved);uxCancelar();
-  valor[AJ_BUFFER_DADOS]=1;ajustes_dir(dir);assert(ajustes_buffer_dados());
   SDL_Quit();
-  puts("PASS buffer data chooser: immediate remote/mouse ON/OFF, persistence without Confirm, independent size/cancel, restore and write failure rollback");
+  puts("PASS Buffer settings: six rows, remote and pointer selection, persistence, legacy keys, restore, and write failure rollback");
   return 0;
 }

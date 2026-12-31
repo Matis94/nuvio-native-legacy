@@ -2981,8 +2981,12 @@ static int uxVoltarOp = -1;
 void ajustes_voltar_de_lista(int plugins) { uxVoltarOp = plugins ? AJ_PLUGINS : AJ_ADDONS; }
 static int uxDifs[AJ_N], uxNDifs, uxDifFoco;
 static int uxEditor, uxOp, uxPendente, uxOriginal, uxRodape;
-static int uxBufferDados, uxBufferDadosFoco;
-static struct { int ativo, pendente, original, foco; } uxBufferPai;
+static int uxBufferLinha, uxBufferEscolhendo;
+static const int uxBufferOps[] = {
+  AJ_BUFFER, AJ_BUFFER_NATIVE_CONNECTIONS, AJ_BUFFER_CONVERSION_CONNECTIONS,
+  AJ_BUFFER_DADOS, AJ_PLAYBACK_HUD, AJ_PLAYBACK_HUD_GREEN
+};
+#define UX_BUFFER_LINHAS ((int)(sizeof uxBufferOps / sizeof *uxBufferOps))
 static int uxBufferConexoesDisponivel(void) {
 #ifdef NV_WEBOS
   return 1;
@@ -2993,15 +2997,20 @@ static int uxBufferConexoesDisponivel(void) {
 static int uxBufferConexao(int op) {
   return op==AJ_BUFFER_NATIVE_CONNECTIONS || op==AJ_BUFFER_CONVERSION_CONNECTIONS;
 }
-static const char *uxBufferNome(int op) {
-  return op==AJ_BUFFER_NATIVE_CONNECTIONS?"Native player":"DTS/TrueHD and DV7";
-}
 static int uxBufferDadosDisponivel(void) {
 #ifdef NV_HTTP_BUFFER_DIAG
   return 1;
 #else
   return 0;
 #endif
+}
+static int uxBufferPainel(void) {
+  return uxOp == AJ_BUFFER && (uxBufferConexoesDisponivel() || uxBufferDadosDisponivel());
+}
+static int uxBufferLinhaVisivel(int linha) {
+  int op = uxBufferOps[linha];
+  if (op == AJ_BUFFER) return 1;
+  return uxBufferConexao(op) ? uxBufferConexoesDisponivel() : uxBufferDadosDisponivel();
 }
 static GuiaCategoria *uxCategorias;
 static unsigned char *uxCategoriasAbertura;
