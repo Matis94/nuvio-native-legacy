@@ -18,8 +18,12 @@ static const struct { const char *label, *icon, *help, *compactHelp; } ajBufferL
     "Press the green button during playback to show or hide the Playback HUD.", NULL }
 };
 
+static int ajBufferPresetMiB(int preset) {
+  return 32 << (preset ? preset : 1);
+}
+
 static void ajBufferValor(int op, int valor, char *texto, size_t cap) {
-  if (op == AJ_BUFFER && valor > 0) snprintf(texto, cap, "%d MiB", 32 << valor);
+  if (op == AJ_BUFFER && valor > 0) snprintf(texto, cap, "%d MiB", ajBufferPresetMiB(valor));
   else if (op == AJ_BUFFER) snprintf(texto, cap, "Automatic");
   else if (uxBufferConexao(op)) snprintf(texto, cap, "%d", valor + 1);
   else snprintf(texto, cap, "%s", valor == 0 ? "On" : "Off");
@@ -31,6 +35,36 @@ static TxtLinha ajBufferTexto(const char *s, float w) {
   t = ajTxt(TXT_V2_24, s);
   if (t.w <= w) return t;
   return ajTxtC(TXT_G19M, s, w);
+}
+
+static void ajBufferHudPreview(GfxRect frame) {
+  static const struct { const char *label, *value; } rows[] = {
+    { "Picture", "3840 × 2160" },
+    { "Dolby Vision", "Profile 8.1" },
+    { "Video format", "HEVC · 10-bit" },
+    { "Video bitrate", "48.6 Mb/s" },
+    { "Audio", "Dolby Atmos" },
+    { "Buffer ahead", "8.0 s" },
+    { "CPU / RAM", "14% · 180 MiB" },
+  };
+  const float pad = 8.0f, width = 236.0f, firstRow = 25.0f, rowHeight = 17.0f;
+  const int count = sizeof rows / sizeof *rows;
+  const float height = firstRow + count * rowHeight + 4.0f;
+  // Fit the whole overlay into both the standard and compact thumbnails.
+  float scale = fminf(1.0f, fminf((frame.w - 2 * pad) / width, (frame.h - 2 * pad) / height));
+  if (scale <= 0.0f) return;
+  float previousScale = gfx_escala();
+  gfx_escala_sair(previousScale * scale);
+  GfxRect hud = { (frame.x + pad) / scale, (frame.y + pad) / scale, width, height };
+  gfx_cor(hud, 7.0f / hud.h, 0, 0, 0, 0.9f);
+  txt_desenhar(ajTxt(TXT_G16B, "Playback"), hud.x + pad, hud.y + 5.0f);
+  const float valueX = 108.0f, gap = 6.0f;
+  for (int i = 0; i < count; i++) {
+    float y = hud.y + firstRow + i * rowHeight;
+    txt_desenhar(ajTxtC(TXT_G14B, rows[i].label, valueX - pad - gap), hud.x + pad, y);
+    txt_desenhar(ajTxtC(TXT_G14B, rows[i].value, hud.w - valueX - pad), hud.x + valueX, y);
+  }
+  gfx_escala_sair(previousScale);
 }
 
 static void ajBufferComparar(int op, GfxRect r) {
@@ -51,21 +85,14 @@ static void ajBufferComparar(int op, GfxRect r) {
       gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, bar.w - 16, 3 }, 0, 1, 1, 1, 0.26f);
       gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, (bar.w - 16) * 0.4f, 3 }, 0, ar, ag, ab, 1);
       if (i) {
-        TxtLinha t = ajTxtC(TXT_G14B, "Buffer: 96 / 128 MiB", bar.w - 16);
+        const int mib = ajBufferPresetMiB(ajustes_buffer_preset());
+        char buffer[48];
+        snprintf(buffer, sizeof buffer, "Buffer: %d / %d MiB", mib * 3 / 4, mib);
+        TxtLinha t = ajTxtC(TXT_G14B, buffer, bar.w - 16);
         txt_desenhar(t, bar.x + bar.w - 8 - t.w, bar.y + 19 - t.h);
       }
     } else if (i) {
-      static const char *const dados[] = {
-        "Video  3840×2160", "Audio  Dolby Atmos", "Buffer  8.0 s", "CPU  14%  ·  RAM  180 MB"
-      };
-      float pw = fminf(w - 16, 236.0f);
-      float hh = h >= 124.0f ? 113.0f : 32.0f;
-      GfxRect hud = { frame.x + 8, frame.y + 8, pw, hh };
-      gfx_cor(hud, 7.0f / hud.h, 0, 0, 0, 0.9f);
-      txt_desenhar(ajTxtC(TXT_G16B, "Playback", pw - 16), hud.x + 8, hud.y + 5);
-      if (h >= 124.0f)
-        for (int j = 0; j < 4; j++)
-          txt_desenhar(ajTxtC(TXT_G14B, dados[j], pw - 16), hud.x + 8, hud.y + 29 + j * 19);
+      ajBufferHudPreview(frame);
     }
     TxtLinha state = ajTxt(TXT_V2_24, i ? "On" : "Off");
     txt_desenhar(state, frame.x + (w - state.w) * 0.5f, frame.y + h + 5);
