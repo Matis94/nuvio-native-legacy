@@ -6073,7 +6073,8 @@ static void bombearDts(void) {
     } else if (st.info.earc_codec) {
       snprintf(dtsSaida, sizeof dtsSaida, "%s · eARC",
                st.info.earc_codec == DTS_EARC_TRUEHD ? "TrueHD" : "DTS-HD MA");
-      dtsEstado = VIDEO_DTS_NATIVO;
+      /* The HUD reports the eARC format. Keep the native DTS toast out of this route. */
+      dtsEstado = VIDEO_DTS_NENHUM;
 #ifdef NV_DV_FEL
       snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s",
                st.info.earc_codec == DTS_EARC_TRUEHD ? "TrueHD/eARC" : "DTS-HD MA/eARC");

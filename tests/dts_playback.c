@@ -59,7 +59,14 @@ static void *native_user;
 enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, DV_MAPPING, SUB_FLOOD };
 static int timestampScenario(void) { return scenario>=TIMESTAMP_ONCE && scenario<=TIMESTAMP_CANCEL; }
 struct DtsEngine { DtsMediaInfo info; atomic_int cancelled; unsigned char packet[98304]; int serial, core, dv_audio; double base; int external, fel, mel_fallback; };
-struct DtsPipeline { void (*event)(void *,const char *); void *user; int loaded, completed, running, flushed, audio_ready, video_ready, generation, packets, broken_segment; double target; };
+struct DtsPipeline {
+ void (*event)(void *,const char *); void *user;
+ int loaded, completed, running, flushed, audio_ready, video_ready, generation, packets, broken_segment;
+ double target;
+#ifdef NV_EARC_TEST
+ int earc_codec, earc_bursts;
+#endif
+};
 static void nap(void) { struct timespec t={0,1000000};nanosleep(&t,NULL); }
 static void emit(const char *json) {
  void (*cb)(void *,const char *);void *u;
@@ -322,6 +329,9 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   f->pts_ns=((e->serial+1)/2)*INT64_C(100000000);
  }
  if(scenario==SEEK_PREROLL || scenario>=NATIVE_STALL) f->kind=e->serial%2?DTS_AUDIO:DTS_VIDEO;
+#ifdef NV_EARC_TEST
+ if (truehd_fixture && test_dts_off) f->kind=e->serial%2?DTS_AUDIO:DTS_VIDEO;
+#endif
  if(scenario==SEEK_SEGMENT) {
   f->kind=e->serial%2?DTS_VIDEO:DTS_AUDIO;
   if(f->kind==DTS_VIDEO) { f->size=95000;f->stream_index=0; }
@@ -378,10 +388,17 @@ DtsPipeline *dts_pipeline_create_p7(const char *a, const char *w, int major,
 }
 int dts_pipeline_load(DtsPipeline *p,const DtsMediaInfo *m,double t) {
  (void)m; if(p->loaded) return 0;p->loaded=1;p->target=t;
+#ifdef NV_EARC_TEST
+ p->earc_codec=m->earc_codec;
+#endif
  pthread_mutex_lock(&fixture);loads++;last_load_target=t;pthread_mutex_unlock(&fixture);return 1;
 }
 int dts_pipeline_feed(DtsPipeline *p,const DtsFrame *f) {
  assert(p->loaded);int refused=0;
+#ifdef NV_EARC_TEST
+ /* The eARC startup queue cannot reach the ordinary two-second A/V hold. */
+ if (p->earc_codec && !p->running && f->kind==DTS_AUDIO && ++p->earc_bursts>3) return -1;
+#endif
  if (silent_dv_fixture) assert(f->kind == DTS_VIDEO);
 #ifdef DTS_REFILL_FIXTURE
  if(!p->running && atomic_load(&refill_limit_pts)>0 && f->pts_ns>atomic_load(&refill_limit_pts)) {
@@ -1036,14 +1053,19 @@ int main(int argc,char **argv) {
  if(!strcmp(argv[1],"fel-truehd-earc")) {
   scenario=DV_MAPPING;truehd_fixture=1;test_dts_off=1;
   dts_playback_next_dv(1);dts_playback_next_fel(1);dts_playback_next_earc(receiverFormats);
+  dts_playback_next_seamless(1);
   p=start(0,4,NULL,0,0);s=wait_status(p,0,0);
   assert(s.info.audio_stream==4 && s.info.dovi_profile==8 && !s.info.earc_codec);
+  wait_count(&plays,1);
   dts_playback_audio_at(p,9,2);wait_count(&loads,2);
   s=wait_audio_status(p,4);
   assert(s.info.dovi_profile==8 && !s.info.earc_codec);
+  wait_count(&plays,2);
   atomic_store(&receiver_formats,DTS_EARC_TRUEHD);
   dts_playback_audio_at(p,9,3);s=wait_audio_status(p,9);
   assert(s.info.dovi_profile==8 && s.info.earc_codec==DTS_EARC_TRUEHD);
+  wait_count(&plays,3);
+  assert(count(&loads)==3);
   atomic_store(&receiver_formats,0);
   s=wait_audio_status(p,4);
   assert(s.info.dovi_profile==8 && !s.info.earc_codec);

@@ -712,11 +712,11 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
 #ifdef NV_EARC_TEST
   if (p->earc && f->kind == DTS_AUDIO) {
-    if (!p->earc->enqueue(*f)) {
-      p->error = "eARC startup queue exhausted";
-      return -1;
-    }
-    return 1;
+    const int queued = p->earc->enqueue(*f);
+    /* Once video starts, the worker can pump eARC before retrying this packet. */
+    if (queued > 0 || (queued == 0 && p->play_issued)) return queued;
+    p->error = queued == 0 ? "eARC startup queue exhausted before video Play" : "eARC audio packet rejected";
+    return -1;
   }
 #endif
 #ifdef NV_DV_FEL

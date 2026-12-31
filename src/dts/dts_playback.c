@@ -1217,7 +1217,12 @@ static void *run(void *user) {
                             p->dv && p->seamless ? &primed : NULL,audio_prepared)) break;
       stream = dts_engine_info(p->engine)->audio_stream;
       fast_pending=0;
-      dv_audio_hold=p->dv && p->seamless;hold_since=clockSeconds(CLOCK_MONOTONIC);hold_target=target;
+      dv_audio_hold=p->dv && p->seamless;
+#ifdef NV_EARC_TEST
+      /* The eARC queue needs the running Starfish clock before it can drain. */
+      if (p->earc_active) dv_audio_hold=0;
+#endif
+      hold_since=clockSeconds(CLOCK_MONOTONIC);hold_target=target;
       if(dv_audio_hold)nativeEvent(p,"{\"dtsStage\":{\"name\":\"dv-audio-hold-start\"}}");
       position = preroll = presented = target; complete = clock_seen = 0;
       fed_audio = fed_video = target;

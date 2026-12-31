@@ -384,13 +384,15 @@ public:
     } catch (const std::bad_alloc &) { return false; }
   }
 
-  bool enqueue(const DtsFrame &f) {
-    if (end_requested || f.pts_ns < 0 || f.duration_ns < 0 || f.size > queue_limit - bytes) return false;
+  /* Match the adapter Feed result: queued, temporarily full, or failed. */
+  int enqueue(const DtsFrame &f) {
+    if (end_requested || f.pts_ns < 0 || f.duration_ns < 0 || f.size > queue_limit) return -1;
+    if (f.size > queue_limit - bytes) return 0;
     try {
       queue.push_back({std::vector<uint8_t>(f.data, f.data + f.size), uint64_t(f.pts_ns), uint64_t(f.duration_ns)});
-    } catch (const std::bad_alloc &) { return false; }
+    } catch (const std::bad_alloc &) { return -1; }
     bytes += f.size;
-    return true;
+    return 1;
   }
 
   void eos() { end_requested = true; }
