@@ -108,6 +108,7 @@
 #include "descoberta.h"
 #include "trakt.h"
 #include "player.h"
+#include "webos_bx_bars.h"
 #include "assperf.h"
 #include "telalead.h"
 #include "retomamorna.h"
@@ -1431,7 +1432,13 @@ int main(int argc, char **argv) {
                sub, info->version.major, info->version.minor, info->version.patch);
       } else {
         arranque_etapa("wayland set_opaque_region");
-      if (marshal && sup) { marshal(sup, 4, NULL); printf("superficie nao-opaca\n"); }
+      if (marshal && sup) {
+        marshal(sup, 4, NULL);
+        printf("superficie nao-opaca\n");
+#ifdef NV_WEBOS_BX_OPAQUE_BARS
+        webos_bx_bars_init(wl, campos[0], sup);
+#endif
+      }
       else printf("sem wayland: video nao vai aparecer\n");
       }
     }
@@ -2437,6 +2444,9 @@ int main(int argc, char **argv) {
 #ifdef NV_SUBTITLE_FB_DIAG
     player_subtitle_fb_present(SDL_GetTicks());
 #endif
+#ifdef NV_WEBOS_BX_OPAQUE_BARS
+    webos_bx_bars_present(win);
+#endif
     SDL_GL_SwapWindow(win);
     SOURCEPERF_SWAP_END(playerClockUi, player_aberto(), player_carregando());
 #ifndef __EMSCRIPTEN__
@@ -2816,6 +2826,9 @@ int main(int argc, char **argv) {
   tex_encerrar();
   txt_encerrar();
   gfx_encerrar();
+#ifdef NV_WEBOS_BX_OPAQUE_BARS
+  webos_bx_bars_shutdown();
+#endif
   SDL_GL_DeleteContext(ctx);
   SDL_DestroyWindow(win);
   IMG_Quit();

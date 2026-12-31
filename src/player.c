@@ -27,6 +27,7 @@
 #include "mediaurl.h"
 #include "horafmt.h"
 #include "player.h"
+#include "webos_bx_bars.h"
 #include "intro_skip_gate.h"
 // The intro auto-skip's refusal hold and one retry (#21): the targets that say
 // when a seek was refused (video_busca_falhas). LG since 03/12/2026; Android
@@ -8150,6 +8151,11 @@ void player_desenhar(Uint32 agora) {
       if (furo.w > 0.0f && furo.h > 0.0f) {
         if (recuado) gfx_furo_raio(furo, 22.0f / furo.h);
         else gfx_furo(furo);
+#ifdef NV_WEBOS_BX_OPAQUE_BARS
+        if (!recuado && !mini && comVideo && video_tocando() && gfx_opacidade_grupo >= 0.999f &&
+            r.x <= 0.5f && r.w >= NV_TELA_W - 0.5f && r.y > 1.f && r.y + r.h < NV_TELA_H - 1.f)
+          webos_bx_bars_mark(r.y / NV_TELA_H, (r.y + r.h) / NV_TELA_H);
+#endif
 #ifdef NV_TPK
         if (!recuado) capaReabertura(furo, c, agora);
 #endif
