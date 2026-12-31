@@ -15,6 +15,7 @@ enum { DTS_FRAME_SHVC_REFERENCE = 1, DTS_FRAME_SHVC_KEY = 2 };
 typedef struct {
   int stream_index, stream_id, kind, channels, forced;
   char codec[24], language[16], title[64];
+  int eac3_atmos;
 } DtsTrack;
 typedef struct {
   char video_codec[16], audio_codec[16], hdr[24];

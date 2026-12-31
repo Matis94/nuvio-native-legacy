@@ -37,6 +37,16 @@ int main(void) {
   t(NULL, 6, 1, "");
   if (strcmp(audioinfo_canais(7), "6.1")) { puts("FALHOU 6.1"); falhas++; }
   { char p[6]; audioinfo_texto("A_EAC3", 6, 1, p, sizeof p); if (strlen(p) >= sizeof p) { puts("FALHOU truncar"); falhas++; } }
+  {
+    char label[48] = "E-AC-3 5.1";
+    if (audioinfo_eac3_atmos_label("eac3", 6, 0, label, sizeof label) ||
+        strcmp(label, "E-AC-3 5.1")) falhas++;
+    if (!audioinfo_eac3_atmos_label("eac3", 6, 1, label, sizeof label) ||
+        strcmp(label, "Dolby Atmos \xc2\xb7 E-AC-3 5.1")) falhas++;
+    if (!audioinfo_eac3_atmos_label("audio/eac3-joc", 8, 0, label, sizeof label) ||
+        strcmp(label, "Dolby Atmos \xc2\xb7 E-AC-3 7.1")) falhas++;
+    if (audioinfo_eac3_atmos_label("truehd", 8, 1, label, sizeof label)) falhas++;
+  }
   puts(falhas ? "audioinfo: FALHOU" : "audioinfo: ok");
   return falhas != 0;
 }

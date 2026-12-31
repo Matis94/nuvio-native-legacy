@@ -20,6 +20,9 @@ const char *audioinfo_canais(int canais);
 // 1 se o codec e Atmos por si so (mime "audio/eac3-joc").
 int audioinfo_codec_atmos(const char *codec);
 
+// Audio menu label for E-AC-3 with confirmed Dolby Atmos. Leaves out untouched otherwise.
+int audioinfo_eac3_atmos_label(const char *codec, int canais, int atmos, char *out, size_t n);
+
 // "<codec> <canais>[ Atmos]". `atmos` soma ao que o codec ja diz. Devolve o
 // comprimento escrito; 0 (e out vazio) quando o codec e desconhecido.
 int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n);

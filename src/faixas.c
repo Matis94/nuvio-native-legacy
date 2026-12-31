@@ -23,6 +23,7 @@
 #include "linguas.h"
 #include "video_faixa_rotulo.h"
 #include "audioescolha.h"
+#include "audioinfo.h"
 #include "plrui.h"
 #include "plrilha.h"
 #include "legendasui.h"
@@ -2613,6 +2614,7 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
   else if (!col) {
     const VideoFaixa *f = video_audio(i);
     partirRotulo(f ? f->rotulo : "", nome, sizeof nome, sub, sizeof sub);
+    if (f) audioinfo_eac3_atmos_label(f->codec, f->canais, f->atmos, sub, sizeof sub);
     idioma = f ? f->idioma : NULL;
   } else if (i == 0) {
     snprintf(nome, sizeof nome, "%s", i18n("Nenhuma"));

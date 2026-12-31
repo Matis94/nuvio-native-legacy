@@ -1503,7 +1503,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
             size_t k = 0; m += 13;
             while (*m && *m != '"' && k + 1 < sizeof imm) imm[k++] = *m++;
             imm[k] = 0;
-            if (!strcasecmp(imm, "ATMOS")) vidAtmos = 1;
+            f->atmos = !strcasecmp(imm, "ATMOS");
+            if (f->atmos) vidAtmos = 1;
           } }
         { double c3 = numeroDe(o, "\"channels\":");
           if (c3 == 6) snprintf(ch, sizeof ch, "5.1");
@@ -5999,6 +6000,7 @@ static void bombearDts(void) {
           !ling_tem_nome(f->idioma) && ling_tem_nome(audioext_idioma()))
         snprintf(f->idioma, sizeof f->idioma, "%.7s", audioext_idioma());
       if (t->kind == DTS_AUDIO) {
+        f->atmos = t->eac3_atmos;
         /* Language on top, readable codec line below ("DTS 5.1"); FLAC keeps
          * the file's track name ("Commentary by ...") — idiomaRotulo above. */
         char sub[40];

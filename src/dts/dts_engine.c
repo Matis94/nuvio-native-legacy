@@ -3255,6 +3255,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     if(kind && e->info.n_tracks<(kind==DTS_SUBTITLE?DTS_TRACK_MAX-DTS_TRACK_AUDIO_RESERVE:DTS_TRACK_MAX)) {
       DtsTrack *t=&e->info.tracks[e->info.n_tracks++]; t->kind=kind; t->stream_index=i; t->stream_id=s->id;
       t->channels=p->ch_layout.nb_channels; t->forced=!!(s->disposition&AV_DISPOSITION_FORCED);
+      t->eac3_atmos = p->codec_id == AV_CODEC_ID_EAC3 && p->profile == AV_PROFILE_EAC3_DDP_ATMOS;
       snprintf(t->codec,sizeof(t->codec),"%s",avcodec_get_name(p->codec_id));
       copy_metadata(t->language,sizeof(t->language),s->metadata,"language");
       copy_metadata(t->title,sizeof(t->title),s->metadata,"title");

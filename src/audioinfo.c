@@ -52,6 +52,14 @@ const char *audioinfo_canais(int n) {
 
 int audioinfo_codec_atmos(const char *c) { return c && !strncasecmp(c, "audio/eac3-joc", 14); }
 
+int audioinfo_eac3_atmos_label(const char *codec, int canais, int atmos, char *out, size_t n) {
+  if (!out || !n || strcmp(audioinfo_codec(codec), "E-AC-3") ||
+      !(atmos || audioinfo_codec_atmos(codec))) return 0;
+  const char *ch = audioinfo_canais(canais);
+  snprintf(out, n, "Dolby Atmos \xc2\xb7 E-AC-3%s%s", ch[0] ? " " : "", ch);
+  return 1;
+}
+
 int audioinfo_texto(const char *codec, int canais, int atmos, char *out, size_t n) {
   const char *nome = audioinfo_codec(codec), *ch = audioinfo_canais(canais);
   int w;

@@ -454,6 +454,7 @@ typedef struct {
   // Nome ORIGINAL da legenda, quando o container/player informa. Separado do
   // rotulo para a folha mostra-lo abaixo do idioma sem mudar a memoria da faixa.
   char nome[128];
+  int atmos;         // confirmed by the player or the demuxer
 } VideoFaixa;
 
 // Identity used by candidates and manual audio memory, separate from selectTrack.
