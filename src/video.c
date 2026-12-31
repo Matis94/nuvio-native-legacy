@@ -840,6 +840,9 @@ static int       semDVForcado;
 // quadro e reprocessar o JSON no desenho seria desperdicio.
 static VideoFaixa faixaAudio[NV_FAIXA_MAX], faixaLeg[NV_FAIXA_MAX];
 static int nAudio, nLeg, audioAtual, legAtual = -1;
+// uMS can report Atmos before sourceInfo or only after a track is selected.
+static unsigned nativeAtmosSession;
+static signed char nativeTrackAtmos[NV_FAIXA_MAX]; // 0 unknown, -1 none, 1 Atmos
 
 // Afirmacao de DV da fonte escolhida. Setada por video_definir_dv ANTES do
 // tocar, porque o video_tocar zera vidDV ao comecar uma sessao nova.
@@ -1375,6 +1378,43 @@ void video_ass_leituras(int *n, int *fora, long *somaMs, int *maxMs) {
 }
 
 static void dvSilenciarTv(void);
+
+static void nativeAudioInfo(const char *payload, unsigned session) {
+  if (dtsSessao) return;
+#ifdef NV_WEBOS_HLS_TEST
+  if (hlsAtivo()) return;
+#endif
+  const char *info = js_valor_raiz_em(payload, NULL, "audioInfo");
+  if (!info || *info != '{') return;
+  const char *end = js_fim(info);
+  if (!end) return;
+  char immersive[16];
+  if (!js_texto(info, end, "immersive", immersive, sizeof immersive)) return;
+  const int atmos = !strcasecmp(immersive, "ATMOS");
+  if (!atmos && strcasecmp(immersive, "none")) return;
+  const double track = js_num(info, end, "track", -1);
+  if (!(track >= 0 && track < NV_FAIXA_MAX) || track != (int)track) return;
+
+  pthread_mutex_lock(&audioMkvLock);
+  if (nativeAtmosSession != session) {
+    memset(nativeTrackAtmos, 0, sizeof nativeTrackAtmos);
+    nativeAtmosSession = session;
+  }
+  nativeTrackAtmos[(int)track] = atmos ? 1 : -1;
+  vidAtmos = 0;
+  for (int i = 0; i < nAudio; i++) {
+    VideoFaixa *f = &faixaAudio[i];
+    if (f->numero == (int)track && f->atmos != atmos) {
+      f->atmos = atmos;
+      char detail[40];
+      if (audioinfo_texto(f->codec, f->canais, atmos, detail, sizeof detail))
+        idiomaRotulo(f->rotulo, sizeof f->rotulo, f->idioma, detail);
+    }
+    if (f->atmos) vidAtmos = 1;
+  }
+  pthread_mutex_unlock(&audioMkvLock);
+}
+
 static int eventoPayload(const char *p, unsigned minhaSessao) {
   if (minhaSessao != sessao) return 1;
   if (!p) return 1;
@@ -1425,6 +1465,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     bufferandoUniu = 0;
     nv_seek_ok(&seekRetry);
   }
+  if (strstr(p, "\"audioInfo\"")) nativeAudioInfo(p, minhaSessao);
+
   if (strstr(p, "sourceInfo")) {
 #if defined(NV_MP4_BD_TEST) && defined(NV_DV_FEL)
     if (!dtsSessao) {
@@ -1503,9 +1545,10 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
             size_t k = 0; m += 13;
             while (*m && *m != '"' && k + 1 < sizeof imm) imm[k++] = *m++;
             imm[k] = 0;
-            f->atmos = !strcasecmp(imm, "ATMOS");
-            if (f->atmos) vidAtmos = 1;
           } }
+        const int report = !dtsSessao && nativeAtmosSession == minhaSessao ? nativeTrackAtmos[nAudio] : 0;
+        f->atmos = report ? report > 0 : !strcasecmp(imm, "ATMOS");
+        if (f->atmos) vidAtmos = 1;
         { double c3 = numeroDe(o, "\"channels\":");
           if (c3 == 6) snprintf(ch, sizeof ch, "5.1");
           else if (c3 == 8) snprintf(ch, sizeof ch, "7.1");
@@ -1518,15 +1561,15 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         // #293: com o codec conhecido a linha de baixo e "E-AC-3 5.1 Atmos";
         // sem ele, o que sempre foi ("Atmos 5.1" / "5.1").
         { char ai[40];
-          if (audioinfo_texto(cod, f->canais, !strcasecmp(imm, "ATMOS"), ai, sizeof ai))
+          if (audioinfo_texto(cod, f->canais, f->atmos, ai, sizeof ai))
             snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s",
                      f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa"), ai);
           else
             snprintf(f->rotulo, sizeof f->rotulo, "%s%s%s%s%s",
                      f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa"),
-                     imm[0] ? "  \xc2\xb7  " : (ch[0] ? "  \xc2\xb7  " : ""),
-                     imm[0] ? "Atmos" : "",
-                     (imm[0] && ch[0]) ? " " : "", ch); }
+                     (f->atmos || ch[0]) ? "  \xc2\xb7  " : "",
+                     f->atmos ? "Atmos" : "",
+                     (f->atmos && ch[0]) ? " " : "", ch); }
         nAudio++;
         o = js_prox(fo);
       }
@@ -5683,6 +5726,7 @@ void video_fel_hud(VideoHudInfo *out) {
     if (track) {
       snprintf(out->audio, sizeof out->audio, "%s", track->codec);
       out->channels = track->canais;
+      out->audio_atmos = track->atmos;
     }
 #ifdef NV_WEBOS_HLS_TEST
     if (hlsAtivo()) {
@@ -5958,6 +6002,7 @@ static void bombearDts(void) {
     snprintf(felHudMedia.codec, sizeof felHudMedia.codec, "%s", st.info.video_codec);
     felHudMedia.channels = st.info.channels;
     felHudMedia.audio_hz = st.info.sample_rate;
+    felHudMedia.audio_atmos = 0;
     snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s", st.info.audio_codec);
 #endif
     vidW = st.info.width; vidH = st.info.height;
@@ -5979,7 +6024,12 @@ static void bombearDts(void) {
       if (t->kind == DTS_AUDIO && extAtivo && t->stream_index < DTS_ENGINE_EXTERNAL_STREAM) continue;
       if (t->kind == DTS_AUDIO && nAudio < NV_FAIXA_MAX) {
         f = &faixaAudio[nAudio];
-        if (t->stream_index == st.info.audio_stream) audioAtual = nAudio;
+        if (t->stream_index == st.info.audio_stream) {
+          audioAtual = nAudio;
+#ifdef NV_DV_FEL
+          felHudMedia.audio_atmos = t->eac3_atmos;
+#endif
+        }
         memset(f, 0, sizeof *f); f->numero = nAudio++;
       } else if (t->kind == DTS_SUBTITLE && nLeg < NV_FAIXA_MAX) {
         f = &faixaLeg[nLeg];

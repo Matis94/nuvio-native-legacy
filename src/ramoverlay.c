@@ -6,6 +6,7 @@
 #include <stdio.h>
 #if defined(NV_WEBOS) && defined(NV_DV_FEL)
 #include "video.h"
+#include "audioinfo.h"
 #include <math.h>
 #include <string.h>
 #include <strings.h>
@@ -173,15 +174,16 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   else snprintf(hud->format, sizeof hud->format, "%s", codec);
 
   if (info->audio[0]) {
-    const char *audio = codec_name(info->audio);
-    size_t len = 0;
-    snprintf(hud->audio, sizeof hud->audio, "%s", audio);
-    if (info->channels > 0) {
-      len = strlen(hud->audio);
-      snprintf(hud->audio + len, sizeof hud->audio - len, " · %d ch", info->channels);
+    if (!audioinfo_eac3_atmos_label(info->audio, info->channels, info->audio_atmos,
+                                    hud->audio, sizeof hud->audio)) {
+      snprintf(hud->audio, sizeof hud->audio, "%s", codec_name(info->audio));
+      if (info->channels > 0) {
+        size_t len = strlen(hud->audio);
+        snprintf(hud->audio + len, sizeof hud->audio - len, " · %d ch", info->channels);
+      }
     }
     if (info->audio_hz > 0) {
-      len = strlen(hud->audio);
+      size_t len = strlen(hud->audio);
       snprintf(hud->audio + len, sizeof hud->audio - len, " · %.1f kHz", info->audio_hz / 1000.0);
     }
   }
