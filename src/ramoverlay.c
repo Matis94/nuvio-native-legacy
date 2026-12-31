@@ -179,7 +179,8 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
       audioinfo_texto(info->audio, info->channels, 0, hud->audio, sizeof hud->audio);
     } else if (!audioinfo_eac3_atmos_label(info->audio, info->channels, info->audio_atmos,
                                            hud->audio, sizeof hud->audio)) {
-      snprintf(hud->audio, sizeof hud->audio, "%s", codec_name(info->audio));
+      snprintf(hud->audio, sizeof hud->audio, "%s",
+               !strcmp(audio, "FLAC") ? audio : codec_name(info->audio));
       if (info->channels > 0) {
         size_t len = strlen(hud->audio);
         snprintf(hud->audio + len, sizeof hud->audio - len, " · %d ch", info->channels);
