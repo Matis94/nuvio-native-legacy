@@ -1435,8 +1435,8 @@ int main(int argc, char **argv) {
       if (marshal && sup) {
         marshal(sup, 4, NULL);
         printf("superficie nao-opaca\n");
-#ifdef NV_WEBOS_BX_OPAQUE_BARS
-        webos_bx_bars_init(wl, campos[0], sup);
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
+        webos_bx_bars_init(marshal, sup);
 #endif
       }
       else printf("sem wayland: video nao vai aparecer\n");
@@ -1450,6 +1450,9 @@ int main(int argc, char **argv) {
 #if NV_ARRANQUE_REDE
   if (!ctx) {
     printf("[arranque] SDL_GL_CreateContext falhou: %s\n", SDL_GetError()); fflush(stdout);
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
+    webos_bx_bars_shutdown();
+#endif
     ctx = nv_contexto_simples(&win, windowTitle, pedeW, pedeH, flags);
     if (!ctx && pedeW == 3840 && ajustes_ampliar_app())
       ctx = nv_contexto_simples(&win, windowTitle, (int)NV_TELA_W, (int)NV_TELA_H, flags);
@@ -2444,7 +2447,7 @@ int main(int argc, char **argv) {
 #ifdef NV_SUBTITLE_FB_DIAG
     player_subtitle_fb_present(SDL_GetTicks());
 #endif
-#ifdef NV_WEBOS_BX_OPAQUE_BARS
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
     webos_bx_bars_present(win);
 #endif
     SDL_GL_SwapWindow(win);
@@ -2826,7 +2829,7 @@ int main(int argc, char **argv) {
   tex_encerrar();
   txt_encerrar();
   gfx_encerrar();
-#ifdef NV_WEBOS_BX_OPAQUE_BARS
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
   webos_bx_bars_shutdown();
 #endif
   SDL_GL_DeleteContext(ctx);

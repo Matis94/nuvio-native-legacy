@@ -6736,13 +6736,13 @@ typedef struct {
   const char *name;
   Uint32 timeout;
   int count;
-  Uint32 delays[7];
+  Uint32 delays[3];
 } SubtitleFbTrigger;
 static const SubtitleFbTrigger subFbDown = { "down", 1600, 3, {0, 250, 750} };
-// Subtitles may have a long gap when focus changes. Keep sampling for the
-// following dialogue, and avoid reading a burst of nearly identical frames.
-static const SubtitleFbTrigger subFbLost = { "focus-lost", 18000, 7, {0, 500, 1500, 3000, 6000, 10000, 14000} };
-static const SubtitleFbTrigger subFbGained = { "focus-gained", 18000, 7, {0, 500, 1500, 3000, 6000, 10000, 14000} };
+// Focus events sample visible captions throughout the full window, at most
+// once per second. A zero count selects this schedule instead of fixed delays.
+static const SubtitleFbTrigger subFbLost = { .name = "focus-lost", .timeout = 45000 };
+static const SubtitleFbTrigger subFbGained = { .name = "focus-gained", .timeout = 45000 };
 static const SubtitleFbTrigger *subFbTrigger;
 
 static int subtitleFbActive(void) {
@@ -6794,8 +6794,11 @@ static int subtitleFbBegin(GfxRect rect, float alpha) {
   Uint32 now = SDL_GetTicks();
   if (subFbTrigger) {
     Uint32 elapsed = now - subFbEventTick;
-    if (elapsed < subFbTrigger->delays[subFbPost] || elapsed > subFbTrigger->timeout ||
-        (subFbPost && now - subFbLastPost < 200)) return 0;
+    if (elapsed > subFbTrigger->timeout) return 0;
+    if (subFbTrigger->count) {
+      if (elapsed < subFbTrigger->delays[subFbPost] ||
+          (subFbPost && now - subFbLastPost < 200)) return 0;
+    } else if (subFbPost && now - subFbLastPost < 1000) return 0;
   } else if (subFbHaveLast && now - subFbLast < 600) return 0;
   PlrRect video = aspectoVisivel(aspecto);
   float bar = video.y + video.h;
@@ -6859,7 +6862,8 @@ void player_subtitle_fb_present(Uint32 now) {
     if (subFbTrigger) {
       subtitleFbLog("after", &subFb);
       subFbLastPost = subFb.tick;
-      if (++subFbPost == subFbTrigger->count) subtitleFbFinish("complete");
+      subFbPost++;
+      if (subFbPost == subFbTrigger->count) subtitleFbFinish("complete");
       fflush(stdout);
     }
   }
@@ -8151,10 +8155,11 @@ void player_desenhar(Uint32 agora) {
       if (furo.w > 0.0f && furo.h > 0.0f) {
         if (recuado) gfx_furo_raio(furo, 22.0f / furo.h);
         else gfx_furo(furo);
-#ifdef NV_WEBOS_BX_OPAQUE_BARS
-        if (!recuado && !mini && comVideo && video_tocando() && gfx_opacidade_grupo >= 0.999f &&
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
+        if (webos_bx_bars_enabled() && !recuado && !mini && comVideo && video_tocando() &&
+            gfx_opacidade_grupo >= 0.999f &&
             r.x <= 0.5f && r.w >= NV_TELA_W - 0.5f && r.y > 1.f && r.y + r.h < NV_TELA_H - 1.f)
-          webos_bx_bars_mark(r.y / NV_TELA_H, (r.y + r.h) / NV_TELA_H);
+          webos_bx_bars_mark((r.y + r.h) / NV_TELA_H);
 #endif
 #ifdef NV_TPK
         if (!recuado) capaReabertura(furo, c, agora);
