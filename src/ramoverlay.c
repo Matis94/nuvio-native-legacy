@@ -174,8 +174,11 @@ static void hud_sample(PlaybackHud *hud, const VideoHudInfo *info) {
   else snprintf(hud->format, sizeof hud->format, "%s", codec);
 
   if (info->audio[0]) {
-    if (!audioinfo_eac3_atmos_label(info->audio, info->channels, info->audio_atmos,
-                                    hud->audio, sizeof hud->audio)) {
+    const char *audio = audioinfo_codec(info->audio);
+    if (!strncmp(audio, "DTS", 3) && !strstr(info->audio, "/eARC")) {
+      audioinfo_texto(info->audio, info->channels, 0, hud->audio, sizeof hud->audio);
+    } else if (!audioinfo_eac3_atmos_label(info->audio, info->channels, info->audio_atmos,
+                                           hud->audio, sizeof hud->audio)) {
       snprintf(hud->audio, sizeof hud->audio, "%s", codec_name(info->audio));
       if (info->channels > 0) {
         size_t len = strlen(hud->audio);

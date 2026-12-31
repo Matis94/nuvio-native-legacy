@@ -5724,8 +5724,9 @@ void video_fel_hud(VideoHudInfo *out) {
     snprintf(out->codec, sizeof out->codec, "%s", vidCodec);
     const VideoFaixa *track = video_audio(video_audio_atual());
     if (track) {
-      snprintf(out->audio, sizeof out->audio, "%s", track->codec);
+      snprintf(out->audio, sizeof out->audio, "%s", track->dts_hd_ma ? "DTS-HD MA" : track->codec);
       out->channels = track->canais;
+      if (track->dts_hd_ma && !out->channels) out->channels = track->dts_hd_channels;
       out->audio_atmos = track->atmos;
     }
 #ifdef NV_WEBOS_HLS_TEST
@@ -6003,7 +6004,8 @@ static void bombearDts(void) {
     felHudMedia.channels = st.info.channels;
     felHudMedia.audio_hz = st.info.sample_rate;
     felHudMedia.audio_atmos = 0;
-    snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s", st.info.audio_codec);
+    snprintf(felHudMedia.audio, sizeof felHudMedia.audio, "%s",
+             st.info.native_dts_hd_ma ? "DTS-HD MA" : st.info.audio_codec);
 #endif
     vidW = st.info.width; vidH = st.info.height;
     vidTaxa = st.info.fps_den ? st.info.fps_num / st.info.fps_den : 30;

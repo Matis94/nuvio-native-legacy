@@ -81,6 +81,8 @@ int main(void) {
     assert(!strcmp(list[1].rotulo,"English  \xc2\xb7  DTS 5.1"));
     assert(!strcmp(list[2].rotulo,"Spanish  \xc2\xb7  AC-3 5.1"));
     assert(list[0].numero==0 && list[1].numero==1 && !strcmp(list[0].codec,"dts"));
+    assert(list[0].dts_hd_ma && list[0].dts_hd_channels==6);
+    assert(!list[1].dts_hd_ma && !list[2].dts_hd_ma);
     assert(nv_audio_mkv_rotular(list,3,h8,3)==0);   // idempotent
     // The TV left one DTS row out: which file track the other is can't be told.
     { NvAudioMkvTrack amb[]={{2,6,"A_DTS","en","x",3},{3,6,"A_DTS","en","x",1}};
@@ -88,5 +90,11 @@ int main(void) {
       snprintf(list[0].rotulo,sizeof list[0].rotulo,"English  \xc2\xb7  DTS 5.1");
       assert(nv_audio_mkv_rotular(list,1,amb,2)==0);
       assert(!strcmp(list[0].rotulo,"English  \xc2\xb7  DTS 5.1")); } }
+  { NvAudioMkvTrack ma={2,8,"A_DTS","en","Original",3};
+    list[0]=native("dts","en",0,0);
+    snprintf(list[0].rotulo,sizeof list[0].rotulo,"English  \xc2\xb7  DTS");
+    assert(nv_audio_mkv_rotular(list,1,&ma,1)==1);
+    assert(list[0].dts_hd_ma && list[0].dts_hd_channels==8 && list[0].canais==0);
+    assert(!strcmp(list[0].rotulo,"English  \xc2\xb7  DTS-HD MA 7.1")); }
   puts("PASS missing MKV DTS: two repeated DTS + four FLAC, stable native indices, exact identities, refresh, ambiguity, single-track and capacity");
 }

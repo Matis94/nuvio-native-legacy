@@ -23,6 +23,8 @@ static inline void nv_audio_mkv_rotulo_hd(VideoFaixa *f, const NvAudioMkvTrack *
   char ai[40];
   if (m->dts_kind < 2 || !audioinfo_texto(nv_audio_mkv_rotulo_codec(m), f->canais ? f->canais : m->canais,
                                           strstr(f->rotulo, "Atmos") != NULL, ai, sizeof ai)) return;
+  f->dts_hd_ma = m->dts_kind == 3;
+  f->dts_hd_channels = m->canais;
   /* The TV's line is "<language>  ·  DTS 5.1": the language part (already
    * translated) stays, the codec part after the separator is replaced. */
   char *sep = strstr(f->rotulo, "  \xc2\xb7  ");

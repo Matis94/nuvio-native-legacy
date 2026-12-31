@@ -2616,6 +2616,7 @@ static int configure_audio(DtsEngine *e,int core,double start) {
   /* DTS off and the TV decodes DTS (dts_off 2, tv.model.edidType): on the
    * Dolby Vision path the DTS stream goes to the TV untouched (experimental). */
   int dts_native=ap->codec_id==AV_CODEC_ID_DTS && e->dv && e->dts_off==2 && !fixed;
+  e->info.native_dts_hd_ma = dts_native && ap->profile == AV_PROFILE_DTS_HD_MA;
   e->passthrough=(ap->codec_id!=AV_CODEC_ID_DTS || dts_native) &&
     !(e->dv && nv_dts_truehd_codec(avcodec_get_name(ap->codec_id))) && !fixed;
 #ifdef NV_EARC_TEST
@@ -3066,6 +3067,7 @@ static int configure_external(DtsEngine *e,double start) {
   /* Following another cut switches the encoder to this file's audio in the
    * scenes the other lacks: the conversion path. */
   int follow=e->fw_on && abs(e->ext_cut_s)>10;
+  e->info.native_dts_hd_ma = 0;
   if(!ext_usable(e,ap) || ext_k(e)!=1.0 || follow) {
     /* A DTS track the TV would take as it is still needs the conversion for
      * another speed or another cut (nothing else stretches or splices it). */
@@ -3086,6 +3088,7 @@ static int configure_external(DtsEngine *e,double start) {
     e->info.sample_rate=ap->sample_rate>0?ap->sample_rate:48000;
     snprintf(e->info.audio_codec,sizeof e->info.audio_codec,"%s",avcodec_get_name(ap->codec_id));
     if(ap->codec_id==AV_CODEC_ID_DTS) {
+      e->info.native_dts_hd_ma = ap->profile == AV_PROFILE_DTS_HD_MA;
       printf("[ext-audio] DTS off, the TV decodes DTS: the other version's DTS goes to the TV as it is ch=%d rate=%d profile=%d\n",
              e->info.channels,e->info.sample_rate,ap->profile);
       fflush(stdout);

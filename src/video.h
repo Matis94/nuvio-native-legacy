@@ -455,6 +455,7 @@ typedef struct {
   // rotulo para a folha mostra-lo abaixo do idioma sem mudar a memoria da faixa.
   char nome[128];
   int atmos;         // confirmed by the player or the demuxer
+  int dts_hd_ma, dts_hd_channels; // metadata from the matching MKV track
 } VideoFaixa;
 
 // Identity used by candidates and manual audio memory, separate from selectTrack.
