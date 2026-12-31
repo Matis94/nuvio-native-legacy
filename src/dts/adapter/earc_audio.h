@@ -164,7 +164,7 @@ class EarcAudio {
   uint64_t last_base = UINT64_MAX;
   std::chrono::steady_clock::time_point deadline;
 
-  static std::vector<unsigned> converters() {
+  static std::vector<unsigned> converters(const char *phase) {
     std::vector<unsigned> result;
     DIR *dir = opendir("/proc/aaudio/instances");
     if (!dir) {
@@ -182,39 +182,59 @@ class EarcAudio {
       if (!std::strstr(target, "/srcbin/") && !std::strstr(target, "/srcbin")) continue;
       char *end = nullptr;
       const unsigned long uid = std::strtoul(entry->d_name, &end, 16);
-      if (end != entry->d_name && !*end && uid <= UINT32_MAX) result.push_back(unsigned(uid));
+      if (end != entry->d_name && !*end && uid && uid <= UINT32_MAX) {
+        result.push_back(unsigned(uid));
+        std::printf("[earc-diag] converter phase=%s id=%08x path=%s\n", phase, unsigned(uid), target);
+      }
     }
     closedir(dir);
     return result;
   }
 
+  static bool lg_g3() {
+    std::FILE *file = std::fopen("/var/run/nyx/device_info.json", "rb");
+    if (!file) return false;
+    char json[4096];
+    const size_t size = std::fread(json, 1, sizeof json - 1, file);
+    std::fclose(file);
+    json[size] = '\0';
+    char model[64]{};
+    if (!js_texto(json, nullptr, "product_id", model, sizeof model))
+      js_texto(json, nullptr, "device_name", model, sizeof model);
+    return !std::strncmp(model, "OLED", 4) && std::strspn(model + 4, "0123456789") == 2 &&
+           !std::strncmp(model + 6, "G3", 2);
+  }
+
   bool converter_format() {
     struct Request { int32_t timeout; uint32_t length; uint64_t address; };
     struct Format { uint32_t command, id, sender, action, option, target, event, length, values[8]; };
-    const auto current = converters();
+    const auto current = converters("first-buffer");
     unsigned fresh = 0;
-    bool ambiguous = false;
     size_t new_count = 0;
     for (unsigned uid : current) {
       if (std::find(previous_converters.begin(), previous_converters.end(), uid) != previous_converters.end()) continue;
       ++new_count;
-      if (fresh) ambiguous = true;
-      if (!ambiguous) fresh = uid;
+      fresh = std::max(fresh, uid);
     }
     std::printf("[earc-diag] converters before=%zu current=%zu new=%zu\n",
                 previous_converters.size(), current.size(), new_count);
-    if (ambiguous || !fresh) {
+    // Kodi picks the last new UID from a sorted set. Try that rule for the
+    // two converters seen when starting TrueHD on the LG G3.
+    const bool g3_dual = new_count == 2 && codec == DTS_EARC_TRUEHD && lg_g3();
+    if (new_count != 1 && !g3_dual) {
       std::printf("[earc-diag] converter configuration skipped: no unique converter\n");
       std::fflush(stdout);
       return false;
     }
+    std::printf("[earc-diag] selected converter id=%08x mixer=%d method=%s\n",
+                fresh, mixer_port, g3_dual ? "g3-highest-new-id" : "single-new-id");
     const unsigned hz = rate;
     const Format format{0x50020020, 0, 0, 1, 0, fresh, 0, 32, {hz, 8, 16, 0, 0, hz, 8, 16}};
     Request req{0, 32, reinterpret_cast<uintptr_t>(&format)};
     const int result = ioctl(ipc, _IOW('M', 2, Request), &req);
     const int error = result < 0 ? errno : 0;
-    std::printf("[earc-diag] converter configuration result=%d errno=%d rate=%u channels=8 bits=16\n",
-                result, error, hz);
+    std::printf("[earc-diag] converter configuration id=%08x result=%d errno=%d rate=%u channels=8 bits=16\n",
+                fresh, result, error, hz);
     std::fflush(stdout);
     return result == 0;
   }
@@ -421,7 +441,7 @@ class EarcAudio {
     api->unref(pad);
     if (!probe) return false;
     mix_output();
-    previous_converters = converters();
+    previous_converters = converters("before-start");
     return api->set_state(pipeline, state_paused) != 0;
   }
 
