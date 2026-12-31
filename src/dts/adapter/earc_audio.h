@@ -3,10 +3,14 @@
 
 #include "../dts_media.h"
 #include "fel_gst_abi.h"
+extern "C" {
+#include "../../js.h"
+}
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -162,7 +166,11 @@ class EarcAudio {
   static std::vector<unsigned> converters() {
     std::vector<unsigned> result;
     DIR *dir = opendir("/proc/aaudio/instances");
-    if (!dir) return result;
+    if (!dir) {
+      std::printf("[earc-diag] converter list unavailable errno=%d\n", errno);
+      std::fflush(stdout);
+      return result;
+    }
     while (dirent *entry = readdir(dir)) {
       char path[128], target[256];
       int len = std::snprintf(path, sizeof path, "/proc/aaudio/instances/%s", entry->d_name);
@@ -182,17 +190,32 @@ class EarcAudio {
   bool converter_format() {
     struct Request { int32_t timeout; uint32_t length; uint64_t address; };
     struct Format { uint32_t command, id, sender, action, option, target, event, length, values[8]; };
+    const auto current = converters();
     unsigned fresh = 0;
-    for (unsigned uid : converters()) {
+    bool ambiguous = false;
+    size_t new_count = 0;
+    for (unsigned uid : current) {
       if (std::find(previous_converters.begin(), previous_converters.end(), uid) != previous_converters.end()) continue;
-      if (fresh) return false;
-      fresh = uid;
+      ++new_count;
+      if (fresh) ambiguous = true;
+      if (!ambiguous) fresh = uid;
     }
-    if (!fresh) return false;
+    std::printf("[earc-diag] converters before=%zu current=%zu new=%zu\n",
+                previous_converters.size(), current.size(), new_count);
+    if (ambiguous || !fresh) {
+      std::printf("[earc-diag] converter configuration skipped: no unique converter\n");
+      std::fflush(stdout);
+      return false;
+    }
     const unsigned hz = rate;
     const Format format{0x50020020, 0, 0, 1, 0, fresh, 0, 32, {hz, 8, 16, 0, 0, hz, 8, 16}};
     Request req{0, 32, reinterpret_cast<uintptr_t>(&format)};
-    return ioctl(ipc, _IOW('M', 2, Request), &req) == 0;
+    const int result = ioctl(ipc, _IOW('M', 2, Request), &req);
+    const int error = result < 0 ? errno : 0;
+    std::printf("[earc-diag] converter configuration result=%d errno=%d rate=%u channels=8 bits=16\n",
+                result, error, hz);
+    std::fflush(stdout);
+    return result == 0;
   }
 
   bool output_type(snd_ctl_elem_value &value, bool write = false) const {
@@ -216,16 +239,71 @@ class EarcAudio {
     output_type(value, true);
   }
 
-  void send(const char *uri, const char *payload) const {
-    Api::LunaContext ctx{};
-    ctx.public_bus = 1;
-    api->luna(uri, payload, &ctx);
+  enum class AudioCall { Register, Describe, Connect, Resync, Disconnect, Unregister };
+
+  static const char *audio_method(AudioCall method) {
+    static const char *const labels[] = {
+      "UMI/register", "tv/setQualityAttribute:input", "UMI/connect",
+      "tv/setQualityAttribute:resync", "UMI/disconnect", "UMI/unregister",
+    };
+    return labels[static_cast<unsigned>(method)];
   }
 
-  void call(const char *method, const std::string &contents) const {
-    const std::string uri = std::string("luna://com.webos.service.audio/") + method;
+  template<AudioCall method>
+  static int luna_reply(void *, void *message, void *) {
+    using PayloadReader = const char *(*)(void *);
+    static const auto read = []() -> PayloadReader {
+      const int flags = RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE;
+      void *ls = dlopen("libluna-service2.so.3", flags);
+      if (!ls) ls = dlopen("libluna-service2.so", flags);
+      if (!ls) return nullptr;
+      const auto reader = reinterpret_cast<PayloadReader>(dlsym(ls, "LSMessageGetPayload"));
+      dlclose(ls);
+      return reader;
+    }();
+
+    const char *json = read && message ? read(message) : nullptr;
+    char value[8]{};
+    const bool has_result = json && js_bruto(json, nullptr, "returnValue", value, sizeof value) &&
+      (!std::strcmp(value, "true") || !std::strcmp(value, "false"));
+    const bool has_error = json && js_tem(json, nullptr, "errorCode");
+    std::printf("[earc-diag] LG audio reply method=%s payload=%d returnValue=%s hasErrorCode=%d errorCode=%.0f\n",
+                audio_method(method), !!json, has_result ? value : "missing", has_error,
+                has_error ? js_num(json, nullptr, "errorCode", -1.0) : 0.0);
+    std::fflush(stdout);
+    return 1;
+  }
+
+  void send(AudioCall method, const char *payload) const {
+    // Reply contexts outlive the audio session. The callback never refers to EarcAudio.
+    static struct {
+      const char *uri;
+      Api::LunaContext context;
+    } requests[] = {
+      {"luna://com.webos.service.audio/UMI/register",
+       {luna_reply<AudioCall::Register>, nullptr, nullptr, 0, 1, 0}},
+      {"luna://com.webos.service.audio/tv/setQualityAttribute",
+       {luna_reply<AudioCall::Describe>, nullptr, nullptr, 0, 1, 0}},
+      {"luna://com.webos.service.audio/UMI/connect",
+       {luna_reply<AudioCall::Connect>, nullptr, nullptr, 0, 1, 0}},
+      {"luna://com.webos.service.audio/tv/setQualityAttribute",
+       {luna_reply<AudioCall::Resync>, nullptr, nullptr, 0, 1, 0}},
+      {"luna://com.webos.service.audio/UMI/disconnect",
+       {luna_reply<AudioCall::Disconnect>, nullptr, nullptr, 0, 1, 0}},
+      {"luna://com.webos.service.audio/UMI/unregister",
+       {luna_reply<AudioCall::Unregister>, nullptr, nullptr, 0, 1, 0}},
+    };
+    static std::mutex lock;
+    auto &request = requests[static_cast<unsigned>(method)];
+    std::lock_guard<std::mutex> guard(lock);
+    const int result = api->luna(request.uri, payload, &request.context);
+    std::printf("[earc-diag] LG audio call method=%s helper_result=%d\n", audio_method(method), result);
+    std::fflush(stdout);
+  }
+
+  void call(AudioCall method, const std::string &contents) const {
     const std::string payload = "{" + contents + "}";
-    send(uri.c_str(), payload.c_str());
+    send(method, payload.c_str());
   }
 
   static const char *mixer() {
@@ -242,21 +320,26 @@ class EarcAudio {
     contents += R"(},"categoryInfo":{)";
     if (configure) contents += std::string(R"("codec":")") +
       (codec == DTS_EARC_TRUEHD ? "truehd" : "pcm") + R"(","channel":"8","immersive":")" + (atmos ? "atmos" : "none") + "\"";
-    call("tv/setQualityAttribute", contents + "}");
+    call(configure ? AudioCall::Describe : AudioCall::Resync, contents + "}");
   }
 
   static int sink_probe(void *, void *info, void *ctx) {
     auto &a = *static_cast<EarcAudio *>(ctx);
     const unsigned index = a.sink_buffers.fetch_add(1, std::memory_order_relaxed);
     if (!index) {
+      const auto *probe = static_cast<const fel_gst::ProbeInfo *>(info);
+      const size_t size = probe && probe->data ? a.api->buffer_size(probe->data) : 0;
+      std::printf("[earc-diag] first sink buffer codec=%d bytes=%zu carrier=%dHz atmos=%d\n",
+                  a.codec, size, a.rate, a.atmos);
+      std::fflush(stdout);
       a.api->set(a.sink, "pcm-multi-ch", 0, nullptr);
       if (!a.converter_format()) {
         a.sink_error.store(true, std::memory_order_release);
         return fel_gst::probe_drop;
       }
-      a.call("UMI/register", a.media_info);
+      a.call(AudioCall::Register, a.media_info);
       a.report(true);
-      a.call("UMI/connect", a.media_info + "," + mixer() + "," + attribute() + R"(,"activate":true)");
+      a.call(AudioCall::Connect, a.media_info + "," + mixer() + "," + attribute() + R"(,"activate":true)");
       // The first buffer was allocated as silence to negotiate the carrier.
       return fel_gst::probe_ok;
     }
@@ -404,7 +487,7 @@ public:
   }
 
   bool tick(const char *media_id, bool playing, bool first_frame) {
-    if (sink_error.load(std::memory_order_acquire)) return false;
+    if (sink_error.load(std::memory_order_acquire)) return startup_failed("first sink buffer");
     if (!playing) return true;
     if (queue.empty()) {
       if (end_requested && source && !end_sent) {
@@ -430,12 +513,13 @@ public:
         video_root = node;
       }
     }
-    if (!pad || !video_root || !media_id || !*media_id) return now < deadline;
+    if (!pad || !video_root || !media_id || !*media_id)
+      return now < deadline || startup_failed("video sink, pipeline or media ID timeout");
     void *event = api->sticky(pad, fel_gst::segment, 0);
-    if (!event) return now < deadline;
+    if (!event) return now < deadline || startup_failed("video segment timeout");
     const void *seg = nullptr;
     api->parse_segment(event, &seg);
-    const bool ok = seg && pump(seg, video_root, media_id, first_frame, now);
+    const bool ok = seg ? pump(seg, video_root, media_id, first_frame, now) : startup_failed("invalid video segment");
     api->mini_unref(event);
     return ok;
   }
@@ -445,8 +529,8 @@ public:
     if (pipeline) {
       api->set_state(pipeline, state_null);
       if (sink_buffers && !media_info.empty()) {
-        send("luna://com.webos.service.audio/UMI/disconnect", disconnect_payload.c_str());
-        send("luna://com.webos.service.audio/UMI/unregister", unregister_payload.c_str());
+        send(AudioCall::Disconnect, disconnect_payload.c_str());
+        send(AudioCall::Unregister, unregister_payload.c_str());
         mix_output();
       }
       if (source) api->unref(source);
@@ -459,33 +543,43 @@ public:
   }
 
 private:
+  static bool startup_failed(const char *stage) {
+    std::printf("[earc-diag] output failed stage=%s\n", stage);
+    std::fflush(stdout);
+    return false;
+  }
+
   bool pump(const void *seg, void *root, const char *media_id, bool first_frame,
             std::chrono::steady_clock::time_point now) {
-    if (!pipeline && !build(media_id)) return false;
+    if (!pipeline && !build(media_id)) return startup_failed("audio pipeline setup");
     if (!primed) {
       // Negotiate the sink with a silent carrier packet. Keep the first
       // genuine burst until LG has switched the output out of PCM mix.
       const uint64_t time = api->running_time(seg, gst_format_time, queue.front().pts);
-      if (!push(time == UINT64_MAX ? 0 : time, queue.front().data.size(), nullptr)) return false;
+      std::printf("[earc-diag] sending first carrier buffer bytes=%zu queued=%zu\n",
+                  queue.front().data.size(), bytes);
+      std::fflush(stdout);
+      if (!push(time == UINT64_MAX ? 0 : time, queue.front().data.size(), nullptr))
+        return startup_failed("first carrier buffer push");
       primed = true;
     }
     if (!output_is_bitstream()) {
-      if (synced) return false;
-      return now < deadline;
+      if (synced) return startup_failed("bitstream output lost");
+      return now < deadline || startup_failed("bitstream output timeout");
     }
     int current = state_null;
     api->get_state(root, &current, nullptr, 0);
-    if (current != state_playing) return now < deadline;
+    if (current != state_playing) return now < deadline || startup_failed("video playing timeout");
     const uint64_t base = api->base_time(root);
     if (!synced || base != last_base) {
       void *clock = api->clock(root);
-      if (!clock) return now < deadline;
+      if (!clock) return now < deadline || startup_failed("video clock timeout");
       api->set_state(pipeline, state_paused);
       api->use_clock(pipeline, clock);
       api->unref(clock);
       api->start_time(pipeline, UINT64_MAX);
       api->set_base_time(pipeline, base);
-      if (!api->set_state(pipeline, state_playing)) return false;
+      if (!api->set_state(pipeline, state_playing)) return startup_failed("audio pipeline Play");
       last_base = base;
       synced = true;
       std::printf("[earc] bitstream clock synchronized | codec=%d carrier=%dHz × 8\n", codec, rate);
@@ -498,7 +592,7 @@ private:
       const auto &burst = queue.front();
       const uint64_t time = api->running_time(seg, gst_format_time, burst.pts);
       if (time != UINT64_MAX) {
-        if (!push(time, burst.data.size(), &burst)) return false;
+        if (!push(time, burst.data.size(), &burst)) return startup_failed("bitstream buffer push");
         pending += burst.data.size();
       }
       bytes -= burst.data.size();
