@@ -256,7 +256,7 @@ static void uxAplicar(void) {
       uxRestaurar=uxConfirmar=0;
       uxNotificar("O valor mudou em outra tela. Confira antes de confirmar.");return;
     }
-    const int ops[]={AJ_BUFFER,AJ_BUFFER_DADOS,AJ_RAM_OVERLAY,AJ_RAM_VERDE,AJ_BUFFER_NATIVE_CONNECTIONS,AJ_BUFFER_CONVERSION_CONNECTIONS};
+    const int ops[]={AJ_BUFFER,AJ_BUFFER_DADOS,AJ_PLAYBACK_HUD,AJ_PLAYBACK_HUD_GREEN,AJ_BUFFER_NATIVE_CONNECTIONS,AJ_BUFFER_CONVERSION_CONNECTIONS};
     int count=uxBufferConexoesDisponivel()?6:4;
     int old[6];for(int i=0;i<count;i++)old[i]=valor[ops[i]];
     valor[AJ_BUFFER]=uxRestaurar?valorPadrao[AJ_BUFFER]:uxPendente;
@@ -419,14 +419,14 @@ static int uxEvento(SDL_Keycode k) {
           return 1;
         }
         if(uxBufferConexoesDisponivel()) {
-          if(uxOk(k))uxBufferOpcaoAlternar(uxBufferDadosFoco==1?AJ_BUFFER_DADOS:uxBufferDadosFoco==2?AJ_RAM_OVERLAY:AJ_RAM_VERDE);
+          if(uxOk(k))uxBufferOpcaoAlternar(uxBufferDadosFoco==1?AJ_BUFFER_DADOS:uxBufferDadosFoco==2?AJ_PLAYBACK_HUD:AJ_PLAYBACK_HUD_GREEN);
           else if(k==SDLK_LEFT && uxBufferDadosFoco>1)uxBufferDadosFoco--;
           else if(k==SDLK_RIGHT && uxBufferDadosFoco<3)uxBufferDadosFoco++;
           else if(k==SDLK_UP)uxBufferDadosFoco=5;
           else if(k==SDLK_DOWN) {uxBufferDadosFoco=0;uxRodape=1;}
           return 1;
         }
-        if(uxOk(k))uxBufferOpcaoAlternar(uxBufferDadosFoco==1?AJ_BUFFER_DADOS:uxBufferDadosFoco==2?AJ_RAM_OVERLAY:AJ_RAM_VERDE);
+        if(uxOk(k))uxBufferOpcaoAlternar(uxBufferDadosFoco==1?AJ_BUFFER_DADOS:uxBufferDadosFoco==2?AJ_PLAYBACK_HUD:AJ_PLAYBACK_HUD_GREEN);
         else if(k==SDLK_LEFT || k==SDLK_RIGHT) {
           if(uxBufferDadosFoco==1)uxBufferDadosAlternar();
           else uxBufferDadosFoco=k==SDLK_LEFT?3:2;

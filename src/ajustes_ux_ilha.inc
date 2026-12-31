@@ -941,7 +941,7 @@ static void ajPontRamFoco(int a,int b) {
 static void ajPontRamAlternar(int a,int b) {
   ajPontRamFoco(a,b);
   if(ajPontEdVale() && uxOp==AJ_BUFFER && uxBufferDadosDisponivel())
-    uxBufferOpcaoAlternar(a==2?AJ_RAM_OVERLAY:AJ_RAM_VERDE);
+    uxBufferOpcaoAlternar(a==2?AJ_PLAYBACK_HUD:AJ_PLAYBACK_HUD_GREEN);
 }
 static void ajPontBufferConexaoFoco(int foco,int b) {
   (void)b;
@@ -1279,7 +1279,7 @@ static void aj2EditorEscolha(GfxRect m) {
     }
     if(uxBufferDadosDisponivel()) {
       float yy=top+136.0f,cw=lw/3.0f;
-      const int ops[]={AJ_BUFFER_DADOS,AJ_RAM_OVERLAY,AJ_RAM_VERDE};
+      const int ops[]={AJ_BUFFER_DADOS,AJ_PLAYBACK_HUD,AJ_PLAYBACK_HUD_GREEN};
       const char *labels[]={"Buffer data","RAM overlay","Green (OSD)"};   /* kept in English (owner, 06/11/2026) */
       gfx_cor((GfxRect){lx,yy-4,lw,1},0,1,1,1,0.14f);
       gfx_anel((GfxRect){lx,yy+4,lw,60},16.0f/60.0f,1,1,1,1,0.12f);
@@ -1317,10 +1317,10 @@ static void aj2EditorEscolha(GfxRect m) {
     const char *ramLabel=labelW<160.0f?"RAM":"RAM overlay";
     t=ajTxtC(TXT_V2_24,ramLabel,labelW);
     txt_desenhar_alpha(t,main.x+24,main.y+(main.h-t.h)*0.5f,0.85f);
-    aj2PilulaEstado(-1,main.x+main.w-24,main.y+main.h*0.5f,ajustes_ram_overlay(),1);
+    aj2PilulaEstado(-1,main.x+main.w-24,main.y+main.h*0.5f,ajustes_playback_hud(),1);
     t=ajTxtC(TXT_V2_24,"Green button",green.w-110.0f);
     txt_desenhar_alpha(t,green.x+12,green.y+(green.h-t.h)*0.5f,0.85f);
-    aj2ChipLiga(AJ_RAM_VERDE,green.x+green.w-24,green.y+green.h*0.5f,ajustes_ram_verde(),1);
+    aj2ChipLiga(AJ_PLAYBACK_HUD_GREEN,green.x+green.w-24,green.y+green.h*0.5f,ajustes_playback_hud_green(),1);
     if(ajPontEditor) {
       ponteiro_alvo(main.x,main.y,green.x-main.x,main.h,ajPontRamFoco,ajPontRamAlternar,2,0);
       ponteiro_alvo(green.x,green.y,green.w,green.h,ajPontRamFoco,ajPontRamAlternar,3,0);

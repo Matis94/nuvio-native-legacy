@@ -37,7 +37,7 @@
 #include "legfontes.h"
 #include "memlog.h"
 #ifdef NV_HTTP_BUFFER_DIAG
-#include "ramoverlay.h"
+#include "playback_hud.h"
 #endif
 #include "dvtela.h"
 #include "abrecine.h"
@@ -3959,7 +3959,7 @@ static float transporteBarraSoY(void) {
 static void desenharHudDiagnostico(Uint32 agora) {
   /* Reserve the same space before, during and after the controls animate. */
   float bar_top = fminf(transporteBarraY(), transporteBarraSoY()) * gfx_escala_ui();
-  ramoverlay_desenhar(agora, ajustes_ram_overlay(), bar_top);
+  playback_hud_desenhar(agora, ajustes_playback_hud(), bar_top);
 }
 #endif
 static int transporteCompacto(void) {
@@ -4959,12 +4959,12 @@ static int ativarBotao(int i, int repetiu) {
 }
 
 #ifdef NV_HTTP_BUFFER_DIAG
-static int bufferRamTecla(const SDL_Event *e) {
-  if(ajustes_ram_verde() && e->type==SDL_KEYDOWN && !e->key.repeat &&
+static int playbackHudTecla(const SDL_Event *e) {
+  if(ajustes_playback_hud_green() && e->type==SDL_KEYDOWN && !e->key.repeat &&
      (e->key.keysym.sym==SDLK_F2 || e->key.keysym.scancode==NV_SCANCODE_GREEN)) {
-    (void)ajustes_ram_overlay_alternar();
+    (void)ajustes_playback_hud_alternar();
 #if defined(NV_WEBOS) && defined(NV_DV_FEL)
-    if (ajustes_ram_overlay()) video_fel_trace_scene();
+    if (ajustes_playback_hud()) video_fel_trace_scene();
 #endif
     return 1;
   }
@@ -4973,7 +4973,7 @@ static int bufferRamTecla(const SDL_Event *e) {
 #endif
 void player_evento(const SDL_Event *e) {
 #ifdef NV_HTTP_BUFFER_DIAG
-  if(bufferRamTecla(e))return;
+  if(playbackHudTecla(e))return;
 #endif
   // QUALQUER ENTRADA E ATIVIDADE, antes de qualquer return: tecla, clique ou roda
   // do Magic Remote/mouse, toque e botoes do controle. O painel de pausa so sobe

@@ -732,8 +732,8 @@ typedef enum {
   AJ_HERO_PASTA_DETALHES, // Device-local folder hero details, append-only; on by default.
   AJ_DV_AUDIO_FIXO, // experimental, append-only, device-local; off by default
   AJ_BUFFER_DADOS, // nested in the buffer chooser, device-local; off by default
-  AJ_RAM_OVERLAY, // nested playback RAM overlay, device-local, off by default
-  AJ_RAM_VERDE, // optional green-key RAM shortcut, device-local, off by default
+  AJ_PLAYBACK_HUD, // nested Playback HUD, device-local, off by default
+  AJ_PLAYBACK_HUD_GREEN, // optional green-key HUD shortcut, device-local, off by default
   AJ_MP4_BD_TEST, // experimental separate-track P7 MP4, append-only, default OFF
   AJ_DV7_MAPPING, // isolated P7 RPU mapping experiment; append-only, default OFF
   AJ_UPDATE_NOTIFICATIONS, // device-local; automatic notices off by default
@@ -1966,8 +1966,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Mostrar detalhes da pasta no destaque", V_LIGA, 2),
   ESC("Dolby Vision audio output", V_DV_AUDIO_FIXO, 3),
   ESC("Show buffer data in player", V_LIGA, 2),
-  ESC("RAM overlay", V_LIGA, 2),
-  ESC("Green button shortcut", V_LIGA, 2),
+  ESC("Playback HUD", V_LIGA, 2),
+  ESC("Green button shows HUD on screen", V_LIGA, 2),
   ESC("Dolby Vision MP4 (experimental)", V_LIGA, 2),
   ESC("Dolby Vision P7 mapping (experimental)", V_LIGA, 2),
   ESC("Update notifications", V_LIGA, 2),
@@ -2343,8 +2343,8 @@ static const char *CHAVE[] = {
   "heroFolderDetailsLocal",
   "dvFixedAudioTestLocal",
   "bufferPlayerDataLocal",
-  "ramOverlayLocal",
-  "ramGreenShortcutLocal",
+  "playbackHudLocal",
+  "playbackHudGreenShortcutLocal",
   "mp4BdRemuxTestLocal",
   "dv7PreserveMappingTestLocal",
   "updateNotificationsLocal",
@@ -3598,8 +3598,8 @@ int ajustes_buffer_preset(void) {
   return v >= 0 && v < 4 ? v : 0;
 }
 int ajustes_buffer_dados(void) { return lig(AJ_BUFFER_DADOS); }
-int ajustes_ram_overlay(void) { return lig(AJ_RAM_OVERLAY); }
-int ajustes_ram_verde(void) { return lig(AJ_RAM_VERDE); }
+int ajustes_playback_hud(void) { return lig(AJ_PLAYBACK_HUD); }
+int ajustes_playback_hud_green(void) { return lig(AJ_PLAYBACK_HUD_GREEN); }
 static int bufferConnections(int op,int fallback) { return valor[op]>=0 && valor[op]<4?valor[op]+1:fallback; }
 int ajustes_buffer_native_connections(void) { return bufferConnections(AJ_BUFFER_NATIVE_CONNECTIONS,1); }
 int ajustes_buffer_conversion_connections(void) { return bufferConnections(AJ_BUFFER_CONVERSION_CONNECTIONS,1); }
@@ -3627,7 +3627,7 @@ static int overlayAlternar(int op) {
   if(gravar())return 1;
   valor[op]=antes;return 0;
 }
-int ajustes_ram_overlay_alternar(void) { return overlayAlternar(AJ_RAM_OVERLAY); }
+int ajustes_playback_hud_alternar(void) { return overlayAlternar(AJ_PLAYBACK_HUD); }
 int ajustes_fonte_idioma_audio(void) { return valor[AJ_FONTE_IDIOMA_AUDIO] == 0; }
 int ajustes_cache_seek_mb(void) {
   static const int MB[] = { 0, 256, 512, 1024 };
@@ -6588,7 +6588,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DTS_AC3:        /* o conversor de DTS e desta TV */
     case AJ_WEBOS_HLS_DTS: case AJ_WEBOS_HLS_DV7: case AJ_WEBOS_HLS_MODE: case AJ_WEBOS_HLS_TS:
     case AJ_DV_MKV:         /* o demux e o decoder sao desta TV */
-    case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
+    case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_PLAYBACK_HUD: case AJ_PLAYBACK_HUD_GREEN: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: case AJ_EXT_AUDIO_BUFOR:
     case AJ_HIST_CONTA: case AJ_SOCIAL: /* por perfil desta TV (perfilLocal); o web nao tem */
     case AJ_TAM_MAX: case AJ_TAM_MIN: /* o web nao tem a faixa de tamanho */
@@ -6689,7 +6689,7 @@ static int soNaTv(int op) {
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
     case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
-    case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_DV_MKV: case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_UPDATE_NOTIFICATIONS: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS: case AJ_REMEMBER_PROFILE:
+    case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_DV_MKV: case AJ_LOSSLESS_EARC: case AJ_DV_FEL: case AJ_DV7: case AJ_DV_AUDIO_FIXO: case AJ_BUFFER_DADOS: case AJ_PLAYBACK_HUD: case AJ_PLAYBACK_HUD_GREEN: case AJ_MP4_BD_TEST: case AJ_DV7_MAPPING: case AJ_UPDATE_NOTIFICATIONS: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS: case AJ_REMEMBER_PROFILE:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM: case AJ_EXT_AUDIO_BUFOR:
     case AJ_WEBOS_HLS_DTS: case AJ_WEBOS_HLS_DV7: case AJ_WEBOS_HLS_MODE: case AJ_WEBOS_HLS_TS:
     case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_BUFFER:
@@ -7244,7 +7244,7 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_EXT_AUDIO_CACHE || op == AJ_EXT_AUDIO_PASSO || op == AJ_EXT_AUDIO_GRANDE ||
       op == AJ_EXT_AUDIO_MODO || op == AJ_EXT_AUDIO_SERIE || op == AJ_EXT_AUDIO_SEGUIR || op == AJ_EXT_AUDIO_AVISO || op == AJ_EXT_AUDIO_AUTO || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM || op == AJ_EXT_AUDIO_BUFOR) return 1;
   // Child of AJ_BUFFER's editor, intentionally not a standalone Settings row.
-  if(op==AJ_BUFFER_DADOS || op==AJ_RAM_OVERLAY || op==AJ_RAM_VERDE || uxBufferConexao(op))return 1;
+  if(op==AJ_BUFFER_DADOS || op==AJ_PLAYBACK_HUD || op==AJ_PLAYBACK_HUD_GREEN || uxBufferConexao(op))return 1;
   // Os limites dos provedores sao editados dentro da folha de ordem.
   if (op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE) return 1;
   // Only the shared parent appears in the category; these editors are its children.

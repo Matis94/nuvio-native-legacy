@@ -116,19 +116,19 @@ int main(void) {
 
   assert(AJ_BUFFER_DADOS==AJ_MP4_BD_TEST-3 && ajustes_escopo(AJ_BUFFER_DADOS)==ESC_TV);
   assert(!ajustePortavel(AJ_BUFFER_DADOS) && !ajusteAparelho(AJ_BUFFER_DADOS));
-  assert(!ajustes_ram_overlay() && !ajustes_ram_verde());
-  assert(ajustes_escopo(AJ_RAM_OVERLAY)==ESC_TV && ajustes_escopo(AJ_RAM_VERDE)==ESC_TV);
-  assert(!ajustePortavel(AJ_RAM_OVERLAY) && !ajustePortavel(AJ_RAM_VERDE));
-  assert(!ajusteAparelho(AJ_RAM_OVERLAY) && !ajusteAparelho(AJ_RAM_VERDE));
+  assert(!ajustes_playback_hud() && !ajustes_playback_hud_green());
+  assert(ajustes_escopo(AJ_PLAYBACK_HUD)==ESC_TV && ajustes_escopo(AJ_PLAYBACK_HUD_GREEN)==ESC_TV);
+  assert(!ajustePortavel(AJ_PLAYBACK_HUD) && !ajustePortavel(AJ_PLAYBACK_HUD_GREEN));
+  assert(!ajusteAparelho(AJ_PLAYBACK_HUD) && !ajusteAparelho(AJ_PLAYBACK_HUD_GREEN));
   // Independent persistent switches share one row, navigated left/right.
   open_buffer();switch_row();key(SDLK_RIGHT);assert(uxBufferDadosFoco==2);
-  key(SDLK_RETURN);assert(ajustes_ram_overlay() && !ajustes_ram_verde());
+  key(SDLK_RETURN);assert(ajustes_playback_hud() && !ajustes_playback_hud_green());
   key(SDLK_RIGHT);assert(uxBufferDadosFoco==3);key(SDLK_RETURN);
-  assert(ajustes_ram_overlay() && ajustes_ram_verde());
-  key(SDLK_ESCAPE);valor[AJ_RAM_OVERLAY]=valor[AJ_RAM_VERDE]=1;ajustes_dir(dir);
-  assert(ajustes_ram_overlay() && ajustes_ram_verde());
-  open_buffer();ajPontRamAlternar(3,0);assert(!ajustes_ram_verde() && ajustes_ram_overlay());
-  ajPontRamAlternar(2,0);assert(!ajustes_ram_overlay());key(SDLK_ESCAPE);
+  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
+  key(SDLK_ESCAPE);valor[AJ_PLAYBACK_HUD]=valor[AJ_PLAYBACK_HUD_GREEN]=1;ajustes_dir(dir);
+  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
+  open_buffer();ajPontRamAlternar(3,0);assert(!ajustes_playback_hud_green() && ajustes_playback_hud());
+  ajPontRamAlternar(2,0);assert(!ajustes_playback_hud());key(SDLK_ESCAPE);
   int before=ajustes_buffer_preset();
   open_buffer();switch_row();key(SDLK_RETURN);
   assert(uxEditor && uxPendente==3 && uxBufferDados==0 && ajustes_buffer_dados());
@@ -154,16 +154,16 @@ int main(void) {
   assert(definirValorDireto(AJ_BUFFER_NATIVE_CONNECTIONS,2));
   assert(definirValorDireto(AJ_BUFFER_CONVERSION_CONNECTIONS,2));
   open_buffer();ajPontRamAlternar(2,0);ajPontRamAlternar(3,0);
-  assert(ajustes_ram_overlay() && ajustes_ram_verde());
+  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
   memcpy(goodDir,dirAjustes,sizeof goodDir);
   snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");
   uxRestaurar=1;uxAplicar();
   assert(uxEditor && ajustes_buffer_preset()==2 && ajustes_buffer_dados());
-  assert(ajustes_ram_overlay() && ajustes_ram_verde());
+  assert(ajustes_playback_hud() && ajustes_playback_hud_green());
   assert(ajustes_buffer_native_connections()==3 && ajustes_buffer_conversion_connections()==3);
   memcpy(dirAjustes,goodDir,sizeof goodDir);
   uxRestaurar=1;uxAplicar();
-  assert(!uxEditor && !ajustes_buffer_dados() && !ajustes_ram_overlay() && !ajustes_ram_verde() && ajustes_buffer_preset()==0);
+  assert(!uxEditor && !ajustes_buffer_dados() && !ajustes_playback_hud() && !ajustes_playback_hud_green() && ajustes_buffer_preset()==0);
   assert(ajustes_buffer_native_connections()==1 && ajustes_buffer_conversion_connections()==1);
   // "Dolby Vision audio output" is gone (owner 27/11): no row, always the original audio.
   valor[AJ_DV_AUDIO_FIXO]=1;assert(ajustes_dv_audio_fixo()==0 && foraDestaPlataforma(AJ_DV_AUDIO_FIXO));
@@ -182,8 +182,8 @@ int main(void) {
   snprintf(dirAjustes,sizeof dirAjustes,"/dev/null/not-a-directory");key(SDLK_RETURN);
   assert(uxEditor && uxBufferDados==1 && !ajustes_buffer_dados() && ajustes_buffer_preset()==0);
   ajPontRamAlternar(2,0);ajPontRamAlternar(3,0);
-  assert(!ajustes_ram_overlay() && !ajustes_ram_verde());
-  assert(!ajustes_ram_overlay_alternar() && !ajustes_ram_overlay());
+  assert(!ajustes_playback_hud() && !ajustes_playback_hud_green());
+  assert(!ajustes_playback_hud_alternar() && !ajustes_playback_hud());
   ajPontBufferDados(0,0);
   // Failing to save a size cannot affect an already saved ON toggle.
   memcpy(dirAjustes,saved,sizeof saved);key(SDLK_RETURN);assert(ajustes_buffer_dados());

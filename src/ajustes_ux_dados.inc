@@ -35,7 +35,7 @@ static int uxDiferente(int op) {
   if(op==AJ_BUFFER && uxBufferConexoesDisponivel() &&
      (valor[AJ_BUFFER_NATIVE_CONNECTIONS]!=valorPadrao[AJ_BUFFER_NATIVE_CONNECTIONS] ||
       valor[AJ_BUFFER_CONVERSION_CONNECTIONS]!=valorPadrao[AJ_BUFFER_CONVERSION_CONNECTIONS]))return 1;
-  if(op==AJ_BUFFER && uxBufferDadosDisponivel() && (valor[AJ_BUFFER_DADOS]!=valorPadrao[AJ_BUFFER_DADOS] || valor[AJ_RAM_OVERLAY]!=valorPadrao[AJ_RAM_OVERLAY] || valor[AJ_RAM_VERDE]!=valorPadrao[AJ_RAM_VERDE]))return 1;
+  if(op==AJ_BUFFER && uxBufferDadosDisponivel() && (valor[AJ_BUFFER_DADOS]!=valorPadrao[AJ_BUFFER_DADOS] || valor[AJ_PLAYBACK_HUD]!=valorPadrao[AJ_PLAYBACK_HUD] || valor[AJ_PLAYBACK_HUD_GREEN]!=valorPadrao[AJ_PLAYBACK_HUD_GREEN]))return 1;
   return uxTemPadrao(op) && uxValorAtual(op) != uxValorPadrao(op);
 }
 

@@ -1,5 +1,5 @@
 #ifdef NV_HTTP_BUFFER_DIAG
-#include "ramoverlay.h"
+#include "playback_hud.h"
 #include "memlog.h"
 #include "gfx.h"
 #include "text.h"
@@ -349,7 +349,7 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
 }
 #endif
 
-void ramoverlay_desenhar(uint32_t now, int enabled, float bar_top) {
+void playback_hud_desenhar(uint32_t now, int enabled, float bar_top) {
   static int sampled;
   static uint32_t sampled_at;
   static MemlogInfo memory;
