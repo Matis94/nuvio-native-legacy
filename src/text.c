@@ -2333,17 +2333,28 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float margem, f
   else if (txt_borda_enfase(borda)) txt_desenhar_alpha(b, x - margem, y - margem, alpha);
 }
 
-void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha) {
+static void desenharLinhaTom(TxtLinha l, float x, float y, float cr, float cg, float cb,
+                            float alpha, float escala) {
   // Layout probes use alpha zero to measure cached lines without drawing.
   if (!l.tex || alpha <= 0.0f) return;
   camadaAtualizar();
   GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
   if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  r.w *= escala;
+  r.h *= escala;
 #ifdef ESTATVIVO_TESTE
   extern void estatvivo_teste_texto(GfxRect r);
   if (alpha > 0.5f) estatvivo_teste_texto(r);
 #endif
   gfx_rect(r, l.tex, GFX_TEXTO, 0, cr != 1 || cg != 1 || cb != 1, 0, 0.0f, cr, cg, cb, alpha);
+}
+
+void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha) {
+  desenharLinhaTom(l, x, y, cr, cg, cb, alpha, 1.0f);
+}
+
+void txt_desenhar_escalado(TxtLinha l, float x, float y, float escala) {
+  desenharLinhaTom(l, x, y, 1, 1, 1, 1, escala);
 }
 
 float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,

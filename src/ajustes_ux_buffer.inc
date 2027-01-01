@@ -49,47 +49,35 @@ static void ajBufferHudPreview(GfxRect frame) {
   };
   enum { count = sizeof rows / sizeof *rows };
   const float inset = 8.0f, pad = 8.0f, gap = 9.0f, rowGap = 2.0f;
-  const float width = fminf(frame.w * 0.83f, frame.w - 2 * inset);
-  const float maxHeight = fminf(frame.h * 0.84f, frame.h - 2 * inset);
-  float scale = fminf(1.0f, fminf(width / 244.0f, maxHeight / 158.0f));
-  if (scale <= 0.0f) return;
+  GfxRect hud = { frame.x + inset, frame.y + inset,
+                  fminf(frame.w * 0.83f, frame.w - 2 * inset),
+                  fminf(frame.h * 0.79f, frame.h - 2 * inset) };
+  if (hud.w <= 0.0f || hud.h <= 0.0f) return;
+  gfx_cor(hud, 7.0f / hud.h, 0.05f, 0.065f, 0.09f, 0.92f);
 
-  const float previousScale = gfx_escala();
-  // Measure at the preview scale so deferred text textures cannot resize the panel.
-  for (int pass = 0; pass < 6; pass++) {
-    float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 18.0f;
-    gfx_escala_sair(previousScale * scale);
-    for (int i = 0; i < count; i++) {
-      int labelHeight, valueHeight;
-      labelWidth = fmaxf(labelWidth, txt_medir_linha(TXT_G14B, rows[i].label, &labelHeight));
-      valueWidth = fmaxf(valueWidth, txt_medir_linha(TXT_G16B, rows[i].value, &valueHeight));
-      rowHeight = fmaxf(rowHeight, fmaxf(labelHeight, valueHeight) + rowGap);
-    }
-    const float height = 2 * pad + count * rowHeight;
-    const float neededWidth = 2 * pad + labelWidth + gap + valueWidth;
-    // Leave room for text texture rounding and pixel snapping.
-    const float fit = fminf(width / ((neededWidth + 2.0f) * scale),
-                            maxHeight / ((height + 2.0f) * scale));
-    if (fit < 1.0f) {
-      scale *= fit * 0.90f;
-      continue;
-    }
-
-    GfxRect hud = { (frame.x + inset) / scale, (frame.y + inset) / scale,
-                    width / scale, height };
-    gfx_cor(hud, 7.0f / hud.h, 0.05f, 0.065f, 0.09f, 0.92f);
-    const float valueX = fminf(fmaxf(pad + labelWidth + gap, hud.w * 0.37f),
-                               hud.w - pad - valueWidth);
-    for (int i = 0; i < count; i++) {
-      float y = hud.y + pad + i * rowHeight;
-      TxtLinha label = txt_linha(TXT_G14B, rows[i].label, 205, 213, 226, 255);
-      TxtLinha value = txt_linha(TXT_G16B, rows[i].value, 255, 255, 255, 255);
-      txt_desenhar(label, hud.x + pad, y + (rowHeight - label.h) * 0.5f);
-      txt_desenhar(value, hud.x + valueX, y + (rowHeight - value.h) * 0.5f);
-    }
-    break;
+  // The interface may enforce a minimum font size. Fit the drawn quads
+  // inside the thumbnail without changing the text layer's raster scale.
+  float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 18.0f;
+  for (int i = 0; i < count; i++) {
+    int labelHeight, valueHeight;
+    labelWidth = fmaxf(labelWidth, txt_medir_linha(TXT_G14B, rows[i].label, &labelHeight));
+    valueWidth = fmaxf(valueWidth, txt_medir_linha(TXT_G16B, rows[i].value, &valueHeight));
+    rowHeight = fmaxf(rowHeight, fmaxf(labelHeight, valueHeight) + rowGap);
   }
-  gfx_escala_sair(previousScale);
+  const float neededWidth = 2 * pad + labelWidth + gap + valueWidth;
+  const float neededHeight = 2 * pad + count * rowHeight;
+  const float scale = fminf(1.0f, fminf(hud.w / (neededWidth + 2.0f),
+                                       hud.h / (neededHeight + 2.0f)));
+  const float valueX = fminf(fmaxf((pad + labelWidth + gap) * scale, hud.w * 0.37f),
+                             hud.w - (pad + valueWidth) * scale);
+  const float top = hud.y + (hud.h - count * rowHeight * scale) * 0.5f;
+  for (int i = 0; i < count; i++) {
+    const float y = top + i * rowHeight * scale;
+    TxtLinha label = txt_linha(TXT_G14B, rows[i].label, 205, 213, 226, 255);
+    TxtLinha value = txt_linha(TXT_G16B, rows[i].value, 255, 255, 255, 255);
+    txt_desenhar_escalado(label, hud.x + pad * scale, y + (rowHeight - label.h) * scale * 0.5f, scale);
+    txt_desenhar_escalado(value, hud.x + valueX, y + (rowHeight - value.h) * scale * 0.5f, scale);
+  }
 }
 
 static void ajBufferComparar(int op, GfxRect r) {

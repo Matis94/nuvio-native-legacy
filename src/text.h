@@ -351,6 +351,8 @@ TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
 
 // Desenha no canto superior esquerdo (x,y).
 void txt_desenhar(TxtLinha l, float x, float y);
+// Redimensiona o desenho na camada atual, reaproveitando a mesma textura.
+void txt_desenhar_escalado(TxtLinha l, float x, float y, float escala);
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha);
 void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso);
 // Borda da legenda (b = textura na cor da borda), desenhada ANTES do texto:
