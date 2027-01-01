@@ -88,8 +88,10 @@ static void value(const char *text, float x, float y, TxtEstilo style) {
   txt_glifos(style, text, 236, 236, 236, x, y, 1.0f);
 }
 
+static const float hud_line_color[3] = {0.227f, 0.227f, 0.235f};
+
 static void rule(float x, float y, float width) {
-  gfx_cor((GfxRect){x, y, width, 1}, 0, 35.0f / 255.0f, 37.0f / 255.0f, 42.0f / 255.0f, 1.0f);
+  gfx_cor((GfxRect){x, y, width, 1}, 0, hud_line_color[0], hud_line_color[1], hud_line_color[2], 1.0f);
 }
 
 static void section(const char *text, float x, float width, float *y) {
@@ -269,7 +271,7 @@ static void fel_card_draw(const PlaybackHud *hud, const char *heading,
   };
   const float radius = 0.04f;
   gfx_cor(card, radius, 18.0f / 255.0f, 19.0f / 255.0f, 23.0f / 255.0f, 0.88f);
-  gfx_anel(card, radius, 1.0f, 48.0f / 255.0f, 50.0f / 255.0f, 56.0f / 255.0f, 0.60f);
+  gfx_anel(card, radius, 1.0f, hud_line_color[0], hud_line_color[1], hud_line_color[2], 1.0f);
   float x = card.x + HUD_CARD_PAD, y = card.y + HUD_CARD_HEADER;
   txt_desenhar_alpha(txt_linha(TXT_G20B, heading, 180, 180, 182, 255), x, card.y + 9, 1.0f);
   for (size_t i = first; i < end; ++i) {
