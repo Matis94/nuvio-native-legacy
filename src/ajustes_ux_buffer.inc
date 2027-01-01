@@ -55,17 +55,15 @@ static void ajBufferHudPreview(GfxRect frame) {
   if (scale <= 0.0f) return;
 
   const float previousScale = gfx_escala();
-  // Fit complete translated lines at the actual preview scale, including font fallback.
+  // Measure at the preview scale so deferred text textures cannot resize the panel.
   for (int pass = 0; pass < 6; pass++) {
-    TxtLinha labels[count], values[count];
-    float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 0.0f;
+    float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 18.0f;
     gfx_escala_sair(previousScale * scale);
     for (int i = 0; i < count; i++) {
-      labels[i] = txt_linha(TXT_G14B, rows[i].label, 205, 213, 226, 255);
-      values[i] = txt_linha(TXT_G16B, rows[i].value, 255, 255, 255, 255);
-      labelWidth = fmaxf(labelWidth, labels[i].w);
-      valueWidth = fmaxf(valueWidth, values[i].w);
-      rowHeight = fmaxf(rowHeight, fmaxf(labels[i].h, values[i].h) + rowGap);
+      int labelHeight, valueHeight;
+      labelWidth = fmaxf(labelWidth, txt_medir_linha(TXT_G14B, rows[i].label, &labelHeight));
+      valueWidth = fmaxf(valueWidth, txt_medir_linha(TXT_G16B, rows[i].value, &valueHeight));
+      rowHeight = fmaxf(rowHeight, fmaxf(labelHeight, valueHeight) + rowGap);
     }
     const float height = 2 * pad + count * rowHeight;
     const float neededWidth = 2 * pad + labelWidth + gap + valueWidth;
@@ -84,8 +82,10 @@ static void ajBufferHudPreview(GfxRect frame) {
                                hud.w - pad - valueWidth);
     for (int i = 0; i < count; i++) {
       float y = hud.y + pad + i * rowHeight;
-      txt_desenhar(labels[i], hud.x + pad, y + (rowHeight - labels[i].h) * 0.5f);
-      txt_desenhar(values[i], hud.x + valueX, y + (rowHeight - values[i].h) * 0.5f);
+      TxtLinha label = txt_linha(TXT_G14B, rows[i].label, 205, 213, 226, 255);
+      TxtLinha value = txt_linha(TXT_G16B, rows[i].value, 255, 255, 255, 255);
+      txt_desenhar(label, hud.x + pad, y + (rowHeight - label.h) * 0.5f);
+      txt_desenhar(value, hud.x + valueX, y + (rowHeight - value.h) * 0.5f);
     }
     break;
   }
@@ -185,7 +185,7 @@ static void ajBufferControle(float x, float y, float alpha) {
   for (int i = 0; i < 4; i++)
     gfx_cor((GfxRect){x + 8 + (i % 2) * 8, y - 10 + (i / 2) * 7, 4, 4},
             0.5f, tinta, tinta, tinta, alpha);
-  gfx_cor((GfxRect){x + 10, y + 5, 8, 8}, 0.5f, 0.31f, 0.91f, 0.42f, 1);
+  gfx_cor((GfxRect){x + 10, y + 5, 8, 8}, 0.5f, tinta, tinta, tinta, alpha);
 }
 
 static void ajBufferInspetorEscolha(int linha, GfxRect r) {

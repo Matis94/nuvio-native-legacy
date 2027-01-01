@@ -714,7 +714,7 @@ static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var
 // tabela e esquecida junto com a de fonteDe.
 #define LG_MEM 4096
 #define LG_VIAS 4
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
+static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w, altura; unsigned uso; } lgMem[LG_MEM];
 static unsigned lgRelogio;
 // COBERTURA DAS FORMAS ARABES (bidi.c). Um bit por codepoint de FB50-FEFF, por
 // fonte: "ja perguntei" e "tem". Chaveado pelo ponteiro da fonte, esquecido junto
@@ -1625,10 +1625,10 @@ static void estiloVolta(TTF_Font *g, TTF_Font *f, int ant) {
 }
 
 static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
-                         int extra, int *w) {
+                         int extra, int *w, int *altura) {
   Corrida c[TXT_CORR_MAX];
-  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0;
-  if (n <= 1) { int h; return TTF_SizeUTF8(f, s, w, &h); }
+  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0, asc = 0, abaixo = 0;
+  if (n <= 1) return TTF_SizeUTF8(f, s, w, altura);
   for (i = 0; i < n; i++) {
     char pedaco[1600];
     int cw = 0, ch = 0, ant, len = c[i].fim - c[i].ini;
@@ -1640,10 +1640,16 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
         if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
       }
       ant = estiloSoma(g, f, ex);
-      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) soma += cw;
+      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) {
+        int as = TTF_FontAscent(g);
+        soma += cw;
+        if (as > asc) asc = as;
+        if (ch - as > abaixo) abaixo = ch - as;
+      }
       estiloVolta(g, f, ant); }
   }
   *w = soma;
+  *altura = asc + abaixo;
   return 0;
 }
 
@@ -2164,13 +2170,14 @@ static SDL_Surface *rasterTracking(TxtEstilo estilo, const char *s, SDL_Color co
 // usa para dimensionar a superficie, entao as larguras coincidem;
 // tests/text_largura.sh confere isso no Mac.
 static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
-                             int enfase);
+                             int enfase, int *altura);
 static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
-                        int enfase) {
+                        int enfase, int *altura) {
   unsigned long long h = 1469598103934665603ull;
   unsigned n = 0, slot;
   unsigned char var;
-  int w;
+  int w, alturaMedida = 0;
+  if (altura) *altura = 0;
   camadaAtualizar();
   importadasAtualizar();
   if (!familiaImportada(familia) && (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N))
@@ -2192,23 +2199,25 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
           lgMem[k].enf == (unsigned char)enfase && lgMem[k].var == var &&
           lgMem[k].cam == (unsigned char)camada) {
         lgMem[k].uso = ++lgRelogio;
+        if (altura) *altura = lgMem[k].altura;
         return lgMem[k].w;
       }
       if (!lgMem[k].ok) { if (lgMem[velha].ok) velha = k; }
       else if (lgMem[velha].ok && lgMem[k].uso < lgMem[velha].uso) velha = k;
     }
     slot = velha; }
-  w = larguraLinhaMedir(estilo, s, familia, enfase);
+  w = larguraLinhaMedir(estilo, s, familia, enfase, &alturaMedida);
   lgMem[slot].h = h; lgMem[slot].n = n; lgMem[slot].fam = (unsigned char)familia;
   lgMem[slot].estilo = (unsigned char)estilo; lgMem[slot].enf = (unsigned char)enfase;
-  lgMem[slot].var = var; lgMem[slot].w = w; lgMem[slot].ok = 1;
+  lgMem[slot].var = var; lgMem[slot].w = w; lgMem[slot].altura = alturaMedida; lgMem[slot].ok = 1;
   lgMem[slot].uso = ++lgRelogio;
   lgMem[slot].cam = (unsigned char)camada;
+  if (altura) *altura = alturaMedida;
   return w;
 }
 
 static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
-                             int enfase) {
+                             int enfase, int *altura) {
   char limpo[1024], vis[1600];
   TTF_Font *fl = fonteDe(familia, estilo, s), *a1, *a2;
   if (!fl) return 0;
@@ -2231,10 +2240,11 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
-  int w = 0;
-  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w);
+  int w = 0, h = 0;
+  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w, &h);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
+  *altura = (int)(h / ESC_T + 0.5f);
   return (int)(w / ESC_T + 0.5f);
 }
 
@@ -2242,10 +2252,16 @@ int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   // Consultas de layout antes de txt_iniciar nao devem marcar fontes como
   // ausentes para sempre nem guardar uma largura zero no cache.
   if (!TTF_WasInit()) return 0;
-  return larguraLinha(estilo, s, familia, 0);
+  return larguraLinha(estilo, s, familia, 0, NULL);
 }
 int txt_largura(TxtEstilo estilo, const char *s) {
   return txt_largura_familia(estilo, i18n(s), fonteInterface);
+}
+
+int txt_medir_linha(TxtEstilo estilo, const char *s, int *altura) {
+  if (altura) *altura = 0;
+  if (!TTF_WasInit()) return 0;
+  return larguraLinha(estilo, i18n(s), fonteInterface, 0, altura);
 }
 
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
@@ -2402,7 +2418,7 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   s = i18n(s);
   const int medida = enfase & ~TXT_ENF_ANEL;   // the outline ring is cut like its text
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
-  if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida) <= maxW)
+  if (!s || !*s || (float)larguraLinha(estilo, s, familia, medida, NULL) <= maxW)
     return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
   char buf[512];
   size_t n = strlen(s);
@@ -2421,7 +2437,7 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
     if (!n) break;
     char t[520];
     snprintf(t, sizeof t, "%s\xe2\x80\xa6", buf);
-    if ((float)larguraLinha(estilo, t, familia, medida) <= maxW)
+    if ((float)larguraLinha(estilo, t, familia, medida, NULL) <= maxW)
       return linhaFamilia(estilo, t, r, g, b, a, familia, enfase);
   }
   return linhaFamilia(estilo, "\xe2\x80\xa6", r, g, b, a, familia, enfase);
