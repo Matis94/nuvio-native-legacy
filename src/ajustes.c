@@ -1965,9 +1965,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tamanho do destaque", V_HERO_TAMANHO, 3),       // local: heroSizeLocal
   ESC("Mostrar detalhes da pasta no destaque", V_LIGA, 2),
   ESC("Dolby Vision audio output", V_DV_AUDIO_FIXO, 3),
-  ESC("Show buffer data in player", V_LIGA, 2),
-  ESC("Playback HUD", V_LIGA, 2),
-  ESC("Green button shows HUD on screen", V_LIGA, 2),
+  ESC("Dados do buffer", V_LIGA, 2),
+  ESC("HUD de reprodução", V_LIGA, 2),
+  ESC("Botão verde exibe o HUD", V_LIGA, 2),
   ESC("Dolby Vision MP4 (experimental)", V_LIGA, 2),
   ESC("Dolby Vision P7 mapping (experimental)", V_LIGA, 2),
   ESC("Update notifications", V_LIGA, 2),
@@ -7521,8 +7521,12 @@ static const char *rotuloNovo(int op) {
     default: return NULL;
   }
 }
+static const char *uxBufferTitulo(void) {
+  return uxBufferDadosDisponivel() ? "Configurações do buffer e do HUD de reprodução" : "Configurações do buffer";
+}
+
 static const char *rotuloOpcao(int op) {
-  if (op == AJ_BUFFER && uxBufferDadosDisponivel()) return "Tamanho do buffer e Playback HUD";
+  if (op == AJ_BUFFER && uxBufferDadosDisponivel()) return uxBufferTitulo();
   if (op == AJ_WEBOS_HLS_MODE) {
     static char hls[96];
     snprintf(hls, sizeof hls, "HLS (%s)", i18n("experimental"));

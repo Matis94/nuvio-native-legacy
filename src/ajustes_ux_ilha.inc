@@ -767,9 +767,9 @@ static void ajDesenharModais(void) {
                         : i18n("Mais itens por fileira usam mais memória; em TVs com 1 GB a Home pode ficar lenta ou fechar. Se o app fechar, ele volta sozinho ao valor anterior."),
                     de, para, "Continuar", "Cancelar", uxConfirmar, ajPontConfirmar);
     } else if (uxBufferPainel()) {
-      ajConfirmacao("Buffer settings", 0, "Restore buffer defaults?",
-                    "Restore the buffer size and all options in this menu to their default values.",
-                    NULL, NULL, "Restore", "Cancel", uxConfirmar, ajPontConfirmar);
+      ajConfirmacao(uxBufferTitulo(), 0, "Restaurar os padrões do buffer?",
+                    "Restaura o tamanho do buffer e todas as opções deste menu para os valores padrão.",
+                    NULL, NULL, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
     } else {
       snprintf(texto, sizeof texto, i18n("O valor voltará para “%s”. %s"), padrao,
         !strcmp(uxEscopoValor(uxOp, uxValorPadrao(uxOp)), "Conta/perfil") ? i18n("Esta preferência participa dos ajustes do perfil. Nenhum serviço será desconectado.")
@@ -967,7 +967,7 @@ static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
   if (ajRetrato()) y -= 76.0f;
   if (uxTemPadrao(uxOp) && !(uxBufferPainel() && uxBufferEscolhendo)) {
     int foco=uxRodape==1;
-    const char *label = uxBufferPainel() ? "Restore defaults" : "Restaurar padrão";
+    const char *label = uxBufferPainel() ? "Restaurar padrões" : "Restaurar padrão";
     TxtLinha t = foco ? ajTxtT(TXT_V2_SEG, label) : ajTxt(TXT_V2_SEG, label);
     float w = 24 + 24 + 10 + t.w + 24;
     if (ajPontEditor) ponteiro_alvo(m.x + 52, y, w, 64, ajPontEdRodape, NULL, 0, 0);

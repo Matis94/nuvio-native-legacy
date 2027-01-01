@@ -1,21 +1,21 @@
 /* The selected buffer row owns the inspector. Its choice list uses a draft
  * until OK, while the switches save immediately. */
 static const struct { const char *label, *icon, *help, *compactHelp; } ajBufferLinhas[UX_BUFFER_LINHAS] = {
-  { "Buffer size", "aj_database",
-    "How much video the app keeps ahead. Applies from the next video.",
-    "How much video to keep ahead. Applies from the next video." },
-  { "TV player connections", "aj_monitor",
-    "HTTP downloads for the TV player. 2–4 use parallel downloads. With Automatic, they request a 64 MiB buffer.",
-    "2–4 parallel HTTP downloads. Automatic requests 64 MiB." },
-  { "DTS and Dolby Vision conversion connections", "aj_layers",
-    "HTTP downloads for DTS, TrueHD and Dolby Vision conversion. 1 uses a continuous request. 2–4 download in parallel.",
-    "1 continuous HTTP request. 2–4 parallel downloads." },
-  { "Buffer data", "aj_download",
-    "Shows buffer information alongside the playback controls.", NULL },
-  { "Playback HUD", "aj_monitor-play",
-    "Shows video, audio, buffer, CPU and memory information during playback.", NULL },
-  { "Green button shows HUD on screen", NULL,
-    "Press the green button during playback to show or hide the Playback HUD.", NULL }
+  { "Tamanho do buffer", "aj_database",
+    "Quanto vídeo o app mantém adiantado. Vale a partir do próximo vídeo.",
+    "Quanto vídeo manter adiantado. Vale a partir do próximo vídeo." },
+  { "Conexões do player da TV", "aj_monitor",
+    "Downloads HTTP para o player da TV. De 2 a 4 conexões baixam em paralelo. Em Automático, pedem um buffer de 64 MiB.",
+    "De 2 a 4 downloads HTTP em paralelo. Automático pede 64 MiB." },
+  { "Conexões da conversão de DTS e Dolby Vision", "aj_layers",
+    "Downloads HTTP para conversão de DTS, TrueHD e Dolby Vision. Uma conexão usa um pedido contínuo. De 2 a 4 baixam em paralelo.",
+    "Um pedido HTTP contínuo. De 2 a 4 downloads em paralelo." },
+  { "Dados do buffer", "aj_download",
+    "Mostra dados do buffer junto aos controles de reprodução.", NULL },
+  { "HUD de reprodução", "aj_monitor-play",
+    "Mostra informações de vídeo, áudio, buffer, CPU e memória durante a reprodução.", NULL },
+  { "Botão verde exibe o HUD", NULL,
+    "Pressione o botão verde durante a reprodução para mostrar ou ocultar o HUD.", NULL }
 };
 
 static int ajBufferPresetMiB(int preset) {
@@ -24,9 +24,9 @@ static int ajBufferPresetMiB(int preset) {
 
 static void ajBufferValor(int op, int valor, char *texto, size_t cap) {
   if (op == AJ_BUFFER && valor > 0) snprintf(texto, cap, "%d MiB", ajBufferPresetMiB(valor));
-  else if (op == AJ_BUFFER) snprintf(texto, cap, "Automatic");
+  else if (op == AJ_BUFFER) snprintf(texto, cap, "Automático");
   else if (uxBufferConexao(op)) snprintf(texto, cap, "%d", valor + 1);
-  else snprintf(texto, cap, "%s", valor == 0 ? "On" : "Off");
+  else snprintf(texto, cap, "%s", valor == 0 ? "Ligado" : "Desligado");
 }
 
 static TxtLinha ajBufferTexto(const char *s, float w) {
@@ -39,12 +39,12 @@ static TxtLinha ajBufferTexto(const char *s, float w) {
 
 static void ajBufferHudPreview(GfxRect frame) {
   static const struct { const char *label, *value; } rows[] = {
-    { "Picture", "3840 × 2160" },
-    { "Dolby Vision", "Profile 8.1" },
-    { "Video format", "HEVC · 10-bit" },
-    { "Video bitrate", "48.6 Mb/s" },
-    { "Audio", "Dolby Atmos" },
-    { "Buffer ahead", "8.0 s" },
+    { "Imagem de vídeo", "3840 × 2160" },
+    { "Dolby Vision", "Perfil 8.1" },
+    { "Formato de vídeo", "HEVC · 10 bits" },
+    { "Taxa de vídeo", "48.6 Mb/s" },
+    { "Áudio", "Dolby Atmos" },
+    { "Buffer à frente", "8.0 s" },
     { "CPU / RAM", "14% · 180 MiB" },
   };
   const float pad = 8.0f, width = 236.0f, firstRow = 25.0f, rowHeight = 17.0f;
@@ -57,7 +57,7 @@ static void ajBufferHudPreview(GfxRect frame) {
   gfx_escala_sair(previousScale * scale);
   GfxRect hud = { (frame.x + pad) / scale, (frame.y + pad) / scale, width, height };
   gfx_cor(hud, 7.0f / hud.h, 0, 0, 0, 0.9f);
-  txt_desenhar(ajTxt(TXT_G16B, "Playback"), hud.x + pad, hud.y + 5.0f);
+  txt_desenhar(ajTxt(TXT_G16B, "Reprodução"), hud.x + pad, hud.y + 5.0f);
   const float valueX = 108.0f, gap = 6.0f;
   for (int i = 0; i < count; i++) {
     float y = hud.y + firstRow + i * rowHeight;
@@ -86,15 +86,15 @@ static void ajBufferComparar(int op, GfxRect r) {
       gfx_cor((GfxRect){ bar.x + 8, bar.y + 21, (bar.w - 16) * 0.4f, 3 }, 0, ar, ag, ab, 1);
       if (i) {
         const int mib = ajBufferPresetMiB(ajustes_buffer_preset());
-        char buffer[48];
-        snprintf(buffer, sizeof buffer, "Buffer: %d / %d MiB", mib * 3 / 4, mib);
+        char buffer[96];
+        snprintf(buffer, sizeof buffer, i18n("Buffer: %d / %d MiB"), mib * 3 / 4, mib);
         TxtLinha t = ajTxtC(TXT_G14B, buffer, bar.w - 16);
         txt_desenhar(t, bar.x + bar.w - 8 - t.w, bar.y + 19 - t.h);
       }
     } else if (i) {
       ajBufferHudPreview(frame);
     }
-    TxtLinha state = ajTxt(TXT_V2_24, i ? "On" : "Off");
+    TxtLinha state = ajTxt(TXT_V2_24, i ? "Ligado" : "Desligado");
     txt_desenhar(state, frame.x + (w - state.w) * 0.5f, frame.y + h + 5);
   }
 }
@@ -218,7 +218,7 @@ static void aj2EditorBuffer(GfxRect m) {
   int lado = !ajRetrato() || w >= 960.0f, n = 0, pos = 0;
   for (int i = 0; i < UX_BUFFER_LINHAS; i++) n += uxBufferLinhaVisivel(i);
 
-  TxtLinha titulo = ajTxtC(TXT_V2_TIT, "Buffer settings", w);
+  TxtLinha titulo = ajTxtC(TXT_V2_TIT, uxBufferTitulo(), w);
   txt_desenhar(titulo, x, y);
   y += 68.0f;
   float lh = lado ? h : fminf(n * 54.0f, h * 0.45f);
