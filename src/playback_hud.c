@@ -267,7 +267,7 @@ static void fel_card_draw(const PlaybackHud *hud, const char *heading,
   static const char *const labels[] = {
     "Layers", "State", "Feed", "Decoder", "Layer trace", "Output", "Renderer", "YUV"
   };
-  gfx_cor(card, 0.04f, 0.086f, 0.098f, 0.125f, 0.72f);
+  gfx_cor(card, 0.04f, 0.090f, 0.098f, 0.125f, 0.88f);
   float x = card.x + HUD_CARD_PAD, y = card.y + HUD_CARD_HEADER;
   txt_desenhar_alpha(txt_linha(TXT_G20B, heading, 180, 180, 182, 255), x, card.y + 9, 1.0f);
   for (size_t i = first; i < end; ++i) {
@@ -305,9 +305,13 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
   float previous_scale = gfx_escala();
   gfx_escala_sair(scale);
   GfxRect frame = {HUD_X / scale, top / scale, HUD_WIDTH, height};
-  gfx_cor(frame, 0.05f, 0.082f, 0.098f, 0.145f, 0.76f);
+  gfx_rect((GfxRect){frame.x - 20.0f, frame.y - 6.0f, frame.w + 40.0f, frame.h + 40.0f},
+           0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f);
+  gfx_cor(frame, 0.05f, 0.067f, 0.075f, 0.094f, 0.92f);
+  gfx_luz_canto(frame, 0.05f, frame.w * 0.22f, -frame.h * 0.35f,
+                frame.h * 0.85f, 1, 1, 1, 0.055f);
   float x = frame.x + HUD_INSET, y = frame.y + 20;
-  txt_desenhar_alpha(txt_linha(TXT_G26B, "Playback", 243, 242, 239, 255), x, y, 1.0f);
+  title("Playback", x, y, TXT_G26B);
   y += 36;
   section("VIDEO", x, HUD_INNER, &y);
   row("Picture", hud->picture, x, &y);
