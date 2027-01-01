@@ -40,11 +40,11 @@ static TxtLinha ajBufferTexto(const char *s, float w) {
 static void ajBufferHudPreview(GfxRect frame) {
   static char cpuRam[48];
   static const struct { const char *label, *value; } rows[] = {
-    { "Imagem de vídeo", "3840 × 2160" },
+    { "Picture", "3840 × 2160" },
     { "HDR", "Dolby Vision" },
-    { "Formato", "HEVC" },
+    { "Format", "HEVC" },
     { "Bitrate", "48.6 Mb/s" },
-    { "Áudio", "Dolby Atmos" },
+    { "Audio", "Dolby Atmos" },
     { "Buffer", "8.0 s" },
     { "CPU / RAM", cpuRam },
   };
@@ -64,6 +64,8 @@ static void ajBufferHudPreview(GfxRect frame) {
 
   // The interface may enforce a minimum font size. Fit the drawn quads
   // inside the thumbnail without changing the text layer's raster scale.
+  // Match the English labels in the playback HUD.
+  i18n_pausar(1);
   float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 18.0f;
   for (int i = 0; i < count; i++) {
     int labelHeight, valueHeight;
@@ -85,6 +87,7 @@ static void ajBufferHudPreview(GfxRect frame) {
     txt_desenhar_escalado(label, hud.x + pad * scale, y + (rowHeight - label.h) * scale * 0.5f, scale);
     txt_desenhar_escalado(value, hud.x + valueX, y + (rowHeight - value.h) * scale * 0.5f, scale);
   }
+  i18n_pausar(0);
 }
 
 static void ajBufferComparar(int op, GfxRect r) {
@@ -107,8 +110,10 @@ static void ajBufferComparar(int op, GfxRect r) {
       if (i) {
         const int mib = ajBufferPresetMiB(ajustes_buffer_preset());
         char buffer[96];
-        snprintf(buffer, sizeof buffer, i18n("Buffer: %d MiB"), mib);
+        snprintf(buffer, sizeof buffer, "Buffer: %d MiB", mib);
+        i18n_pausar(1);
         TxtLinha t = ajTxt(TXT_G14B, buffer);
+        i18n_pausar(0);
         // Match the HUD thumbnail's text density as the preview shrinks.
         const float scale = fminf(1.0f, fminf(h * 0.08f / fmaxf(1.0f, t.h),
                                               (bar.w - 16.0f) / fmaxf(1.0f, t.w)));
