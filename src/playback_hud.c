@@ -89,7 +89,7 @@ static void value(const char *text, float x, float y, TxtEstilo style) {
 }
 
 static void rule(float x, float y, float width) {
-  gfx_cor((GfxRect){x, y, width, 1}, 0, 0.227f, 0.227f, 0.235f, 1.0f);
+  gfx_cor((GfxRect){x, y, width, 1}, 0, 35.0f / 255.0f, 37.0f / 255.0f, 42.0f / 255.0f, 1.0f);
 }
 
 static void section(const char *text, float x, float width, float *y) {
