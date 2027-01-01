@@ -965,11 +965,13 @@ static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
 #endif
   if(uxOp==AJ_GUIA_CATEGORIAS)return;
   if (ajRetrato()) y -= 76.0f;
-  if (uxTemPadrao(uxOp) && !(uxBufferPainel() && uxBufferEscolhendo)) {
+  const int buffer = uxBufferPainel();
+  if (uxTemPadrao(uxOp) && !(buffer && uxBufferEscolhendo)) {
     int foco=uxRodape==1;
-    const char *label = uxBufferPainel() ? "Restaurar padrões" : "Restaurar padrão";
+    const char *label = buffer ? "Restaurar padrões" : "Restaurar padrão";
     TxtLinha t = foco ? ajTxtT(TXT_V2_SEG, label) : ajTxt(TXT_V2_SEG, label);
-    float w = 24 + 24 + 10 + t.w + 24;
+    const float textWidth = buffer ? txt_largura(TXT_V2_SEG, label) : t.w;
+    float w = 24 + 24 + 10 + textWidth + 24;
     if (ajPontEditor) ponteiro_alvo(m.x + 52, y, w, 64, ajPontEdRodape, NULL, 0, 0);
     if (foco) ajPilulaAcento((GfxRect){ m.x + 52, y, w, 64 }, 32, 1);
     else ajNeutro((GfxRect){ m.x + 52, y, w, 64 }, 32, 0.08f, AJ_CHIP_SOL, 1);

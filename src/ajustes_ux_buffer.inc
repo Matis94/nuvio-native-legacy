@@ -231,6 +231,12 @@ static void aj2EditorBuffer(GfxRect m) {
   int lado = !ajRetrato() || w >= 960.0f, n = 0, pos = 0;
   for (int i = 0; i < UX_BUFFER_LINHAS; i++) n += uxBufferLinhaVisivel(i);
 
+  // Keep the footer's text ahead of the thumbnails in the frame's texture budget.
+  AjDica dicas[] = {
+    { "↑ ↓", "Escolher" }, { "OK", uxBufferEscolhendo ? "Confirmar" : "Selecionar" }, { "Voltar", uxBufferEscolhendo ? "Cancelar" : "Fechar" }
+  };
+  aj2RodapeEditor(m, m.w - 104.0f, dicas, 3);
+
   TxtLinha titulo = ajTxtC(TXT_V2_TIT, uxBufferTitulo(), w);
   txt_desenhar(titulo, x, y);
   y += 68.0f;
@@ -271,8 +277,4 @@ static void aj2EditorBuffer(GfxRect m) {
       ponteiro_alvo(row.x, row.y, row.w, row.h, ajPontBufferLinha, ajPontBufferAtivar, i, 0);
   }
   ajBufferInspetor(inspetor);
-  AjDica dicas[] = {
-    { "↑ ↓", "Escolher" }, { "OK", uxBufferEscolhendo ? "Confirmar" : "Selecionar" }, { "Voltar", uxBufferEscolhendo ? "Cancelar" : "Fechar" }
-  };
-  aj2RodapeEditor(m, m.w - 104.0f, dicas, 3);
 }

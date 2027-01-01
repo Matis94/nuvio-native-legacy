@@ -540,16 +540,17 @@ static float aj2DicasLinha(const AjDica *d, int n, float x, float yc, TxtEstilo 
   int i;
   float x0 = x;
   for (i = 0; i < n; i++) {
-    TxtLinha k = ajTxt(ek, d[i].k), l = ajTxt(el, d[i].l);
-    float kw = k.w + 2 * kpad < kmin ? kmin : k.w + 2 * kpad;
+    const float keyWidth = txt_largura(ek, d[i].k), labelWidth = txt_largura(el, d[i].l);
+    const float kw = fmaxf(kmin, keyWidth + 2 * kpad);
     if (desenha == 1) {
+      TxtLinha k = ajTxt(ek, d[i].k), l = ajTxt(el, d[i].l);
       ajNeutro((GfxRect){ x, yc - kh * 0.5f, kw, kh }, kh * 0.5f, 0.09f, AJ_CHIP_SOL, a);
       txt_desenhar_alpha(k, x + (kw - k.w) * 0.5f, yc - k.h * 0.5f, 0.82f * a);
       txt_desenhar_alpha(l, x + kw + g1, yc - l.h * 0.5f, 0.55f * a);
       aj2DicasAlvo(d[i].k, x, yc, kw, kh);
     }
     if (desenha) aj2DicasAlvo(d[i].k, x, yc, kw, kh);
-    x += kw + g1 + l.w + g2;
+    x += kw + g1 + labelWidth + g2;
   }
   return x - x0 - g2;
 }
