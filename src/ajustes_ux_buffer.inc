@@ -40,29 +40,54 @@ static TxtLinha ajBufferTexto(const char *s, float w) {
 static void ajBufferHudPreview(GfxRect frame) {
   static const struct { const char *label, *value; } rows[] = {
     { "Imagem de vídeo", "3840 × 2160" },
-    { "Dolby Vision", "Perfil 8.1" },
-    { "Formato de vídeo", "HEVC · 10 bits" },
-    { "Taxa de vídeo", "48.6 Mb/s" },
+    { "HDR", "Dolby Vision 8.1" },
+    { "Formato", "HEVC · 10-bit" },
+    { "Bitrate", "48.6 Mb/s" },
     { "Áudio", "Dolby Atmos" },
-    { "Buffer à frente", "8.0 s" },
+    { "Buffer", "8.0 s" },
     { "CPU / RAM", "14% · 180 MiB" },
   };
-  const float pad = 8.0f, width = 236.0f, firstRow = 25.0f, rowHeight = 17.0f;
-  const int count = sizeof rows / sizeof *rows;
-  const float height = firstRow + count * rowHeight + 4.0f;
-  // Fit the whole overlay into both the standard and compact thumbnails.
-  float scale = fminf(1.0f, fminf((frame.w - 2 * pad) / width, (frame.h - 2 * pad) / height));
+  enum { count = sizeof rows / sizeof *rows };
+  const float inset = 8.0f, pad = 8.0f, gap = 9.0f, rowGap = 2.0f;
+  const float width = fminf(frame.w * 0.83f, frame.w - 2 * inset);
+  const float maxHeight = fminf(frame.h * 0.84f, frame.h - 2 * inset);
+  float scale = fminf(1.0f, fminf(width / 244.0f, maxHeight / 158.0f));
   if (scale <= 0.0f) return;
-  float previousScale = gfx_escala();
-  gfx_escala_sair(previousScale * scale);
-  GfxRect hud = { (frame.x + pad) / scale, (frame.y + pad) / scale, width, height };
-  gfx_cor(hud, 7.0f / hud.h, 0, 0, 0, 0.9f);
-  txt_desenhar(ajTxt(TXT_G16B, "Reprodução"), hud.x + pad, hud.y + 5.0f);
-  const float valueX = 108.0f, gap = 6.0f;
-  for (int i = 0; i < count; i++) {
-    float y = hud.y + firstRow + i * rowHeight;
-    txt_desenhar(ajTxtC(TXT_G14B, rows[i].label, valueX - pad - gap), hud.x + pad, y);
-    txt_desenhar(ajTxtC(TXT_G14B, rows[i].value, hud.w - valueX - pad), hud.x + valueX, y);
+
+  const float previousScale = gfx_escala();
+  // Fit complete translated lines at the actual preview scale, including font fallback.
+  for (int pass = 0; pass < 6; pass++) {
+    TxtLinha labels[count], values[count];
+    float labelWidth = 0.0f, valueWidth = 0.0f, rowHeight = 0.0f;
+    gfx_escala_sair(previousScale * scale);
+    for (int i = 0; i < count; i++) {
+      labels[i] = txt_linha(TXT_G14B, rows[i].label, 205, 213, 226, 255);
+      values[i] = txt_linha(TXT_G16B, rows[i].value, 255, 255, 255, 255);
+      labelWidth = fmaxf(labelWidth, labels[i].w);
+      valueWidth = fmaxf(valueWidth, values[i].w);
+      rowHeight = fmaxf(rowHeight, fmaxf(labels[i].h, values[i].h) + rowGap);
+    }
+    const float height = 2 * pad + count * rowHeight;
+    const float neededWidth = 2 * pad + labelWidth + gap + valueWidth;
+    // Leave room for text texture rounding and pixel snapping.
+    const float fit = fminf(width / ((neededWidth + 2.0f) * scale),
+                            maxHeight / ((height + 2.0f) * scale));
+    if (fit < 1.0f) {
+      scale *= fit * 0.90f;
+      continue;
+    }
+
+    GfxRect hud = { (frame.x + inset) / scale, (frame.y + inset) / scale,
+                    width / scale, height };
+    gfx_cor(hud, 7.0f / hud.h, 0.05f, 0.065f, 0.09f, 0.92f);
+    const float valueX = fminf(fmaxf(pad + labelWidth + gap, hud.w * 0.37f),
+                               hud.w - pad - valueWidth);
+    for (int i = 0; i < count; i++) {
+      float y = hud.y + pad + i * rowHeight;
+      txt_desenhar(labels[i], hud.x + pad, y + (rowHeight - labels[i].h) * 0.5f);
+      txt_desenhar(values[i], hud.x + valueX, y + (rowHeight - values[i].h) * 0.5f);
+    }
+    break;
   }
   gfx_escala_sair(previousScale);
 }
