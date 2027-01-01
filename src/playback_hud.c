@@ -80,16 +80,16 @@ typedef struct {
 } PlaybackHud;
 
 static void title(const char *text, float x, float y, TxtEstilo style) {
-  txt_desenhar_alpha(txt_linha(style, text, 164, 182, 203, 255), x, y, 1.0f);
+  txt_desenhar_alpha(txt_linha(style, text, 154, 154, 156, 255), x, y, 1.0f);
 }
 
 static void value(const char *text, float x, float y, TxtEstilo style) {
   // Keep changing counters on the shared glyph atlas instead of caching lines.
-  txt_glifos(style, text, 230, 239, 249, x, y, 1.0f);
+  txt_glifos(style, text, 236, 236, 236, x, y, 1.0f);
 }
 
 static void rule(float x, float y, float width) {
-  gfx_cor((GfxRect){x, y, width, 1}, 0, 0.30f, 0.37f, 0.46f, 0.75f);
+  gfx_cor((GfxRect){x, y, width, 1}, 0, 0.227f, 0.227f, 0.235f, 1.0f);
 }
 
 static void section(const char *text, float x, float width, float *y) {
@@ -267,10 +267,9 @@ static void fel_card_draw(const PlaybackHud *hud, const char *heading,
   static const char *const labels[] = {
     "Layers", "State", "Feed", "Decoder", "Layer trace", "Output", "Renderer", "YUV"
   };
-  gfx_cor(card, 0.04f, 0.09f, 0.12f, 0.16f, 0.95f);
-  gfx_anel(card, 0.04f, 1, 0.32f, 0.39f, 0.48f, 0.6f);
+  gfx_cor(card, 0.04f, 0.086f, 0.098f, 0.125f, 0.72f);
   float x = card.x + HUD_CARD_PAD, y = card.y + HUD_CARD_HEADER;
-  title(heading, x, card.y + 9, TXT_G20B);
+  txt_desenhar_alpha(txt_linha(TXT_G20B, heading, 180, 180, 182, 255), x, card.y + 9, 1.0f);
   for (size_t i = first; i < end; ++i) {
     const HudDetail *detail = &hud->details[i];
     if (!detail->count) continue;
@@ -306,10 +305,9 @@ static void hud_draw(const PlaybackHud *hud, const char *cpu, const char *ram, c
   float previous_scale = gfx_escala();
   gfx_escala_sair(scale);
   GfxRect frame = {HUD_X / scale, top / scale, HUD_WIDTH, height};
-  gfx_cor(frame, 0.05f, 0.055f, 0.077f, 0.111f, 0.92f);
-  gfx_anel(frame, 0.05f, 1, 0.38f, 0.45f, 0.54f, 0.8f);
+  gfx_cor(frame, 0.05f, 0.082f, 0.098f, 0.145f, 0.76f);
   float x = frame.x + HUD_INSET, y = frame.y + 20;
-  title("Playback", x, y, TXT_G26B);
+  txt_desenhar_alpha(txt_linha(TXT_G26B, "Playback", 243, 242, 239, 255), x, y, 1.0f);
   y += 36;
   section("VIDEO", x, HUD_INNER, &y);
   row("Picture", hud->picture, x, &y);
