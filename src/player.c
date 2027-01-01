@@ -6746,8 +6746,98 @@ static const SubtitleFbTrigger subFbGained = { .name = "focus-gained", .timeout 
 static const SubtitleFbTrigger *subFbTrigger;
 
 static int subtitleFbActive(void) {
-  return aberto && comVideo && !mini && !janAtiva && encolhe >= 0.999f;
+  int fullscreen = aberto && comVideo && !mini && !janAtiva && encolhe >= 0.999f;
+#ifdef NV_SUBTITLE_FB_MARKERS
+  return fullscreen && webos_bx_bars_supported();
+#else
+  return fullscreen;
+#endif
 }
+
+#ifdef NV_SUBTITLE_FB_MARKERS
+// Screen calibration independent of the subtitle shader, in the same backbuffer.
+static struct {
+  GLint viewport[4];
+  int x, y[2], side, armed, shown, reported;
+  Uint32 start;
+} subFbMarkers;
+
+static void subtitleMarkersFromText(const unsigned char *mask, int bar_pixels, Uint32 now) {
+  unsigned char brightest[4] = {0};
+  int max_rgb = -1, alpha_min = 255, alpha_max = 0;
+  for (int i = 0; i < bar_pixels; i++) {
+    const unsigned char *px = subFbBefore[i];
+    if (!mask[i] || memcmp(px, subFbAfter[i], 4)) continue;
+    int rgb = px[0] + px[1] + px[2];
+    if (rgb > max_rgb) {
+      max_rgb = rgb;
+      memcpy(brightest, px, sizeof brightest);
+    }
+    if (px[3] < alpha_min) alpha_min = px[3];
+    if (px[3] > alpha_max) alpha_max = px[3];
+  }
+  printf("[sub-mark] text tick=%u pos=%.3f rgb=%u,%u,%u alpha=%u alphaRange=%d..%d\n",
+         now, subFb.pos, brightest[0], brightest[1], brightest[2], brightest[3], alpha_min, alpha_max);
+  if (subFbMarkers.shown || subFb.osd || now - subFbEventTick < 2000) return;
+
+  const GLint *vp = subFbViewport;
+  int side = (int)lroundf(18.f * vp[3] / NV_TELA_H);
+  int margin = side / 2;
+  int split = vp[1] + (int)lroundf((NV_TELA_H - subFb.bar_y) * vp[3] / NV_TELA_H);
+  int x = subFb.x - margin - side;
+  if (x < vp[0]) x = subFb.x + subFb.w + margin;
+  if (side < 2 || x + side > vp[0] + vp[2] ||
+      split - 2 * margin - side < vp[1] || split + margin + side > vp[1] + vp[3]) return;
+
+  memcpy(subFbMarkers.viewport, vp, sizeof subFbMarkers.viewport);
+  subFbMarkers.x = x;
+  subFbMarkers.y[0] = split + margin;
+  subFbMarkers.y[1] = (int)fmaxf(vp[1] + margin,
+                           fminf(split - margin - side, subFb.y + subFb.bar_rows / 2 - side / 2));
+  subFbMarkers.side = side;
+  subFbMarkers.start = now;
+  subFbMarkers.shown = 1;
+}
+
+static void subtitleMarkersPresent(Uint32 now) {
+  GLint viewport[4], fbo;
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+  if (fbo || memcmp(viewport, subFbMarkers.viewport, sizeof viewport)) return;
+
+  GLboolean scissor_on = glIsEnabled(GL_SCISSOR_TEST), write_mask[4];
+  GLint scissor[4];
+  GLfloat clear_color[4];
+  glGetBooleanv(GL_COLOR_WRITEMASK, write_mask);
+  glGetIntegerv(GL_SCISSOR_BOX, scissor);
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, clear_color);
+  glEnable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glClearColor(1.f, 0.f, 1.f, 1.f);
+  int side = subFbMarkers.side;
+  int report = !subFbMarkers.reported;
+  for (int i = 0; i < 2; i++) {
+    int x = subFbMarkers.x, y = subFbMarkers.y[i];
+    glScissor(x, y, side, side);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (report) {
+      unsigned char px[4] = {0};
+      glReadPixels(x + side / 2, y + side / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+      int valid = glGetError() == GL_NO_ERROR;
+      printf("[sub-mark] region=%s tick=%u rectGL=%d,%d,%d,%d rgb=%u,%u,%u alpha=%u valid=%d\n",
+             i ? "bar" : "picture", now, x, y, side, side, px[0], px[1], px[2], px[3], valid);
+    }
+  }
+  glClearColor(clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
+  glColorMask(write_mask[0], write_mask[1], write_mask[2], write_mask[3]);
+  glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+  if (!scissor_on) glDisable(GL_SCISSOR_TEST);
+  if (report) {
+    subFbMarkers.reported = 1;
+    fflush(stdout);
+  }
+}
+#endif
 
 static void subtitleFbLog(const char *phase, const SubtitleFbSample *s) {
   printf("[sub-fb] %s trigger=%s eventMs=%u frameMs=%u pos=%.3f osd=%d generation=%u "
@@ -6763,6 +6853,9 @@ static void subtitleFbFinish(const char *reason) {
   printf("[sub-fb] end trigger=%s eventMs=%u samples=%d reason=%s pos=%.3f osd=%d\n",
          subFbTrigger->name, subFbEventTick, subFbPost, reason, video_pos(), visivel);
   subFbTrigger = NULL;
+#ifdef NV_SUBTITLE_FB_MARKERS
+  subFbMarkers.armed = 0;
+#endif
   fflush(stdout);
 }
 
@@ -6780,6 +6873,11 @@ void player_subtitle_fb_event(const SDL_Event *event) {
   subFbTrigger = trigger;
   subFbEventTick = now;
   subFbPost = 0;
+#ifdef NV_SUBTITLE_FB_MARKERS
+  subFbMarkers.armed = trigger == &subFbLost;
+  subFbMarkers.shown = 0;
+  subFbMarkers.reported = 0;
+#endif
   printf("[sub-fb] event trigger=%s eventMs=%u pos=%.3f osd=%d\n", trigger->name, now, video_pos(), visivel);
   unsigned generation = legenda_geracao();
   for (int i = 0; i < subFbCount; i++) {
@@ -6834,6 +6932,11 @@ static void subtitleFbEnd(void) {
 }
 
 void player_subtitle_fb_present(Uint32 now) {
+#ifdef NV_SUBTITLE_FB_MARKERS
+  // Leave the first sampled frame untouched to establish a baseline.
+  int draw_markers = subFbMarkers.armed && subFbMarkers.shown &&
+                     now - subFbMarkers.start < 4000 && subtitleFbActive() && !visivel;
+#endif
   if (subFbReady) {
     subFbReady = 0;
     GLint viewport[4], fbo;
@@ -6854,6 +6957,9 @@ void player_subtitle_fb_present(Uint32 now) {
       if (subFb.final_valid) for (int i = 0; i < total; i++)
         subFb.kept[i < bar_pixels] += mask[i] && !memcmp(subFbBefore[i], subFbAfter[i], 4);
     }
+#ifdef NV_SUBTITLE_FB_MARKERS
+    if (subFbMarkers.armed && subFb.kept[1]) subtitleMarkersFromText(mask, bar_pixels, now);
+#endif
     if (subFbCount == 3) {
       memmove(subFbHistory, subFbHistory + 1, 2 * sizeof(subFbHistory[0]));
       subFbCount--;
@@ -6868,6 +6974,9 @@ void player_subtitle_fb_present(Uint32 now) {
     }
   }
   if (subFbTrigger && now - subFbEventTick > subFbTrigger->timeout) subtitleFbFinish("timeout");
+#ifdef NV_SUBTITLE_FB_MARKERS
+  if (draw_markers && subFbMarkers.armed) subtitleMarkersPresent(now);
+#endif
 }
 #endif
 // Owner 14/11/2026: the subtitle fades as ONE picture (Stremio, CSS opacity

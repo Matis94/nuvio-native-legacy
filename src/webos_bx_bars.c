@@ -1,12 +1,35 @@
 #include "webos_bx_bars.h"
 
-#ifdef NV_WEBOS_BX_BAR_DAMAGE
+#if defined(NV_WEBOS_BX_BAR_DAMAGE) || defined(NV_SUBTITLE_FB_MARKERS)
 #include "avisos.h"
 #include "webosver.h"
+#include <string.h>
+
+static int bx_webos5_model(char *model, size_t capacity) {
+  if (nv_webos_major() != 5) return 0;
+  char info[256];
+  avisos_tv_linha(info, sizeof info, model, capacity);
+  return strlen(model) >= 8 && !strncmp(model, "OLED", 4) &&
+         model[4] >= '0' && model[4] <= '9' && model[5] >= '0' && model[5] <= '9' &&
+         !strncmp(model + 6, "BX", 2);
+}
+
+#ifdef NV_SUBTITLE_FB_MARKERS
+int webos_bx_bars_supported(void) {
+  static int supported = -1;
+  if (supported < 0) {
+    char model[64];
+    supported = bx_webos5_model(model, sizeof model);
+  }
+  return supported;
+}
+#endif
+#endif
+
+#ifdef NV_WEBOS_BX_BAR_DAMAGE
 #include <SDL2/SDL.h>
 #include <math.h>
 #include <stdio.h>
-#include <string.h>
 
 // wl_surface.damage is available on Wayland v1 and uses surface coordinates.
 enum { SURFACE_DAMAGE = 2 };
@@ -17,17 +40,9 @@ static int logged_width, logged_height, logged_bottom;
 static Uint32 last_report;
 static unsigned requests;
 
-static int is_bx(const char *model) {
-  return strlen(model) >= 8 && !strncmp(model, "OLED", 4) &&
-         model[4] >= '0' && model[4] <= '9' && model[5] >= '0' && model[5] <= '9' &&
-         !strncmp(model + 6, "BX", 2);
-}
-
 void webos_bx_bars_init(void (*wayland_marshal)(void *, unsigned, ...), void *surface_handle) {
-  char model[64], info[256];
-  if (!wayland_marshal || !surface_handle || nv_webos_major() != 5) return;
-  avisos_tv_linha(info, sizeof info, model, sizeof model);
-  if (!is_bx(model)) return;
+  char model[64];
+  if (!wayland_marshal || !surface_handle || !bx_webos5_model(model, sizeof model)) return;
   surface = surface_handle;
   marshal = wayland_marshal;
   printf("[bx-bars] damage test ready model=%s webos=5\n", model);

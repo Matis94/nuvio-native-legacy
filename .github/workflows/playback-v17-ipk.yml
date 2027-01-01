@@ -36,9 +36,9 @@ jobs:
       # NUVIO_VERSION is the version the app shows (Settings, updater); the
       # webOS package keeps the three-part 2.0.9 of appinfo.json.
       NUVIO_VERSION: 2.0.9.5
-      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && 'BX bottom bar refresh test' || 'stable build6' }}
-      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && 'bx-bottom-bar-refresh-test' || 'stable-build6' }}
-      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && '-DNV_SUBTITLE_FB_DIAG -DNV_WEBOS_BX_BAR_DAMAGE' || '' }}
+      NUVIO_BUILD_LABEL: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && 'BX subtitle markers test' || 'stable build6' }}
+      NUVIO_BUILD_SLUG: ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && 'bx-subtitle-markers-test' || 'stable-build6' }}
+      NUVIO_EXTRA_CFLAGS: -DNV_HTTP_BUFFER_DIAG -DNV_BUFFER_SEEK_TEST -DNV_NATIVE_SEEK_TEST -DNV_DV_TRUEHD_TEST -DNV_DV_FIXED_AUDIO_TEST -DNV_MP4_BD_TEST -DNV_PLAYBACK_TEST_BUILD=24 -DNV_DV7_MAPPING_TEST -DNV_HEVC_SEI_TEST -DNV_WEBOS_HLS_TEST -DNV_DV_FEL -DNV_EARC_TEST ${{ github.ref_name == 'Nuvio_webOS_2.0.9.5_subtitles_test' && '-DNV_SUBTITLE_FB_DIAG -DNV_SUBTITLE_FB_MARKERS' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
