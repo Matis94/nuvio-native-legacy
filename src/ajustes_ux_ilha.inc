@@ -966,12 +966,25 @@ static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
   if(uxOp==AJ_GUIA_CATEGORIAS)return;
   if (ajRetrato()) y -= 76.0f;
   const int buffer = uxBufferPainel();
+#ifdef NV_TOUCH_UI
+  const int showHints = !(ajPontEditor && (ajTelaCheia() || uxOp == AJ_INTERFACE_MODO));
+#else
+  const int showHints = 1;
+#endif
+  const float hintsWidth = showHints ?
+      aj2DicasLinha(d, n, 0, 0, TXT_V2_KBD18, 36, 40, 11, TXT_V2_24, 10, 24, 0, 1) : 0.0f;
+  float hintsY = y + 32.0f;
   if (uxTemPadrao(uxOp) && !(buffer && uxBufferEscolhendo)) {
     int foco=uxRodape==1;
     const char *label = buffer ? "Restaurar padrões" : "Restaurar padrão";
     TxtLinha t = foco ? ajTxtT(TXT_V2_SEG, label) : ajTxt(TXT_V2_SEG, label);
     const float textWidth = buffer ? txt_largura(TXT_V2_SEG, label) : t.w;
     float w = 24 + 24 + 10 + textWidth + 24;
+    // The buffer editor reserves 24 px above the footer and 40 px below it.
+    if (buffer && showHints && w + 20.0f + hintsWidth > colW) {
+      y -= 16.0f;
+      hintsY += 42.0f;
+    }
     if (ajPontEditor) ponteiro_alvo(m.x + 52, y, w, 64, ajPontEdRodape, NULL, 0, 0);
     if (foco) ajPilulaAcento((GfxRect){ m.x + 52, y, w, 64 }, 32, 1);
     else ajNeutro((GfxRect){ m.x + 52, y, w, 64 }, 32, 0.08f, AJ_CHIP_SOL, 1);
@@ -979,11 +992,9 @@ static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
     else ajIcone("aj_rotate-ccw-clock", m.x + 52 + 24, y + 20, 24, 0.85f);
     txt_desenhar_alpha(t, m.x + 52 + 58, y + (64 - t.h) * 0.5f, foco ? 1.0f : 0.85f);
   }
-#ifdef NV_TOUCH_UI
-  if (ajPontEditor && (ajTelaCheia() || uxOp == AJ_INTERFACE_MODO)) return;
-#endif
-  { float w = aj2DicasLinha(d, n, 0, 0, TXT_V2_KBD18, 36, 40, 11, TXT_V2_24, 10, 24, 0, 1);
-    aj2DicasLinha(d, n, m.x + 52 + colW - w, y + 32, TXT_V2_KBD18, 36, 40, 11, TXT_V2_24, 10, 24, 1, 1); }
+  if (showHints)
+    aj2DicasLinha(d, n, m.x + 52 + colW - hintsWidth, hintsY,
+                  TXT_V2_KBD18, 36, 40, 11, TXT_V2_24, 10, 24, 1, 1);
 }
 // A ordem real da Home ao lado do limite (gr-wrap: padding 20 24, linhas de
 // 44, nome 22, posicao 17, cartazes 24 x 36).
