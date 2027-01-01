@@ -108,8 +108,12 @@ static void ajBufferComparar(int op, GfxRect r) {
         const int mib = ajBufferPresetMiB(ajustes_buffer_preset());
         char buffer[96];
         snprintf(buffer, sizeof buffer, i18n("Buffer: %d MiB"), mib);
-        TxtLinha t = ajTxtC(TXT_G14B, buffer, bar.w - 16);
-        txt_desenhar(t, bar.x + bar.w - 8 - t.w, bar.y + 19 - t.h);
+        TxtLinha t = ajTxt(TXT_G14B, buffer);
+        // Match the HUD thumbnail's text density as the preview shrinks.
+        const float scale = fminf(1.0f, fminf(h * 0.08f / fmaxf(1.0f, t.h),
+                                              (bar.w - 16.0f) / fmaxf(1.0f, t.w)));
+        txt_desenhar_escalado(t, bar.x + bar.w - 8 - t.w * scale,
+                             bar.y + 19 - t.h * scale, scale);
       }
     } else if (i) {
       ajBufferHudPreview(frame);
