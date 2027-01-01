@@ -38,14 +38,15 @@ static TxtLinha ajBufferTexto(const char *s, float w) {
 }
 
 static void ajBufferHudPreview(GfxRect frame) {
+  static char cpuRam[48];
   static const struct { const char *label, *value; } rows[] = {
     { "Imagem de vídeo", "3840 × 2160" },
-    { "HDR", "Dolby Vision 8.1" },
-    { "Formato", "HEVC · 10-bit" },
+    { "HDR", "Dolby Vision" },
+    { "Formato", "HEVC" },
     { "Bitrate", "48.6 Mb/s" },
     { "Áudio", "Dolby Atmos" },
     { "Buffer", "8.0 s" },
-    { "CPU / RAM", "14% · 180 MiB" },
+    { "CPU / RAM", cpuRam },
   };
   enum { count = sizeof rows / sizeof *rows };
   const float inset = 8.0f, pad = 8.0f, gap = 9.0f, rowGap = 2.0f;
@@ -53,6 +54,12 @@ static void ajBufferHudPreview(GfxRect frame) {
                   fminf(frame.w * 0.83f, frame.w - 2 * inset),
                   fminf(frame.h * 0.79f, frame.h - 2 * inset) };
   if (hud.w <= 0.0f || hud.h <= 0.0f) return;
+  // Total RAM is stable. Read it once when opening either settings preview.
+  if (!cpuRam[0]) {
+    const long total = memlog_total_mb();
+    if (total > 0) snprintf(cpuRam, sizeof cpuRam, "14%% · %ld MiB", total);
+    else snprintf(cpuRam, sizeof cpuRam, "14%% · —");
+  }
   gfx_cor(hud, 7.0f / hud.h, 0.05f, 0.065f, 0.09f, 0.92f);
 
   // The interface may enforce a minimum font size. Fit the drawn quads
