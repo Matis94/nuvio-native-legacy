@@ -1465,10 +1465,15 @@ static void ajDesenharTela(void) {
       ajToqueCamada();
 #endif
     }
-  if (p.lA > 0.003f && uxIndice >= 1) {
+  float listaA = p.lA;
+  // Fade the covered list with the Glass Buffer editor. When the editor is
+  // fully open, drawing the list would leave its surface visible through it.
+  if (ajVid() && uxBufferPainel() && (aj2EdVisto || aj2EditorPainel()))
+    listaA *= 1.0f - p.eA;
+  if (listaA > 0.003f && uxIndice >= 1) {
     GfxRect fr = aj2ListaR();
     float oy = p.lOy > 0 ? p.lOy : aj2GradeOrigemY(uxIndice);
-    gfx_opacidade_grupo = g0 * p.lA;
+    gfx_opacidade_grupo = g0 * listaA;
     gfx_transformar(fr.x, oy, p.lS, p.lDx, 0);
     aj2TextoLista = p.lTxt;
     if (uxIndice >= 2) ajDesenharFolha(); else aj2DesenharDiferencas();
