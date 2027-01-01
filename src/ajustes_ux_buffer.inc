@@ -87,7 +87,7 @@ static void ajBufferComparar(int op, GfxRect r) {
       if (i) {
         const int mib = ajBufferPresetMiB(ajustes_buffer_preset());
         char buffer[96];
-        snprintf(buffer, sizeof buffer, i18n("Buffer: %d / %d MiB"), mib * 3 / 4, mib);
+        snprintf(buffer, sizeof buffer, i18n("Buffer: %d MiB"), mib);
         TxtLinha t = ajTxtC(TXT_G14B, buffer, bar.w - 16);
         txt_desenhar(t, bar.x + bar.w - 8 - t.w, bar.y + 19 - t.h);
       }

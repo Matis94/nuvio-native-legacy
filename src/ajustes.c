@@ -8683,7 +8683,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_WEBOS_HLS_MODE: return "Use HLS fMP4 or MPEG-TS for the DTS and Dolby Vision P7 conversions. HLS outputs Dolby Digital (AC-3). Can help on some devices. Use only if you have issues. Reopen the video to apply.";
     case AJ_LOSSLESS_EARC: return "Sends Dolby TrueHD (including Atmos) and DTS-HD Master Audio to a compatible soundbar or receiver in their original format. Enable eARC Support and set Digital Sound Output to Pass Through in your TV settings. Reopen the video to apply.";
-    case AJ_DV_FEL: return "Play Dolby Vision Profile 7 FEL from compatible 4K MKV and MP4 files. Reopen the video to apply.";
+    case AJ_DV_FEL: return "Play Dolby Vision Profile 7 FEL from compatible MKV and MP4 files. Reopen the video to apply.";
     case AJ_DV7: return "Converte MKV e MP4 Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
     case AJ_DV_AUDIO_FIXO: return "Original audio may reload video when switching formats. AAC stereo / Dolby Digital 5.1 converts supported tracks for smoother switching. Conversion does not preserve lossless audio or Atmos/DTS:X metadata. Reopen the video to apply.";
     case AJ_MP4_BD_TEST: return "Helps play compatible Dolby Vision MP4 files that fail to open normally. Off by default. Reopen the video to apply.";
