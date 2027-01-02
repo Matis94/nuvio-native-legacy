@@ -1,7 +1,7 @@
 name: Build webOS 2.0.9.5
 on:
   push:
-    branches: [Nuvio_webOS_2.0.9.5, Nuvio_webOS_2.0.9.5_resume_intro_fix]
+    branches: [Nuvio_webOS_2.0.9.5]
   workflow_dispatch:
     inputs:
       full_regression:
