@@ -2481,6 +2481,9 @@ int main(int argc, char **argv) {
     { static int jaCarimbou;
       if (!jaCarimbou) { jaCarimbou = 1; nvPrimeiroQuadroFeito = 1; arranque_etapa("quadro-1"); marco("primeiro quadro na tela");
         NV_ETAPA("pronto");
+#ifdef NV_WEBOS
+        player_dts_restore_prefetch();
+#endif
 #ifdef __EMSCRIPTEN__
         // Chegou: zera o contador de arranques falhados (tizen-shell.html).
         EM_ASM({ try { localStorage.setItem('nv-boot-falhas', '0'); } catch (e) {} });
