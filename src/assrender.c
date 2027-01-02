@@ -36,10 +36,11 @@ int assrender_bytes_sao_fonte(const void *dados, size_t n) {
          !memcmp(p, "typ1", 4) || !memcmp(p, "ttcf", 4);
 }
 
-int assrender_ler_pasta_fontes(const char *dir,
+typedef int (*AssFonteFd)(const char *nome, int fd, void *u);
+static int ass_ler_pasta_fontes(const char *dir,
                                void (*cb)(const char *nome, const void *dados,
                                           size_t tam, void *u),
-                               void *u, int *ignorados) {
+                               AssFonteFd mapear, void *u, int *ignorados) {
   DIR *d;
   struct dirent *e;
   int lidas = 0, fora = 0;
@@ -60,6 +61,9 @@ int assrender_ler_pasta_fontes(const char *dir,
     if (fread(cab, 1, 4, f) != 4 || !assrender_bytes_sao_fonte(cab, 4)) {
       fclose(f); fora++; continue;
     }
+    if (mapear && mapear(e->d_name, fileno(f), u)) {
+      fclose(f); lidas++; continue;
+    }
     buf = malloc((size_t)st.st_size);
     if (buf && fseek(f, 0, SEEK_SET) == 0 &&
         fread(buf, 1, (size_t)st.st_size, f) == (size_t)st.st_size) {
@@ -72,6 +76,13 @@ int assrender_ler_pasta_fontes(const char *dir,
   closedir(d);
   if (ignorados) *ignorados = fora;
   return lidas;
+}
+
+int assrender_ler_pasta_fontes(const char *dir,
+                               void (*cb)(const char *nome, const void *dados,
+                                          size_t tam, void *u),
+                               void *u, int *ignorados) {
+  return ass_ler_pasta_fontes(dir, cb, NULL, u, ignorados);
 }
 
 /* Pasta das fontes do app que o libass le (Noto Naskh incluso). `wasm` e o
@@ -756,17 +767,31 @@ static int assNaskhBold;           /* NotoNaskhArabic-Bold chegou ao libass nest
 static int assVistoThai;           /* NotoSansThai-Regular chegou ao libass nesta carga (#369) */
 static int assVistoHebraico;       /* NotoSansHebrew-Regular reached libass in this load */
 static char assPastaExtra[640];    /* NV_TPK: pasta de fontes baixadas (dados/fontes) */
-static void ass_fonte_da_pasta(const char *nome, const void *dados, size_t tam, void *u) {
-  (void)u;
+static void ass_marcar_fonte_da_pasta(const char *nome) {
   if (!strcmp(nome, "NotoNaskhArabic-Regular.ttf")) assVistoNaskh = 1;
   if (!strcmp(nome, "NotoNaskhArabic-Bold.ttf")) assNaskhBold = 1;
   if (!strcmp(nome, "NotoSansThai-Regular.ttf")) assVistoThai = 1;
   if (!strcmp(nome, "NotoSansHebrew-Regular.ttf")) assVistoHebraico = 1;
+}
+static void ass_fonte_da_pasta(const char *nome, const void *dados, size_t tam, void *u) {
+  (void)u;
+  ass_marcar_fonte_da_pasta(nome);
   /* The UI subset shares the family name but lacks mixed-script glyphs.
    * Plain subtitles use the verified complete face; leave UI selection intact. */
   if (!strcmp(nome, "NotoNaskhArabic-Subset.ttf")) return;
   ass_add_font(assLib, nome, (const char *)dados, (int)tam);
 }
+
+#if defined(NV_WEBOS) && defined(ASS_NV_WEBOS_FONT_MAP)
+static int ass_mapear_fonte_sistema(const char *nome, int fd, void *u) {
+  (void)u;
+  if (!strcmp(nome, "NotoNaskhArabic-Subset.ttf")) return 1;
+  if (ass_nv_add_readonly_font(assLib, nome, fd) <= 0) return 0;
+  ass_marcar_fonte_da_pasta(nome);
+  return 1;
+}
+#endif
+
 #ifdef NV_TPK
 static int assNaskhFalhou;         /* a completa nao veio: vale o recorte da interface */
 static void ass_subset_naskh_locked(void) {
@@ -789,11 +814,15 @@ static void ass_subset_naskh_locked(void) {
 #endif
 static void ass_carregar_pasta_locked(void) {
   int ignorados = 0, lidas;
+  AssFonteFd mapear = NULL;
   if (!assLib || !assPastaFontes[0]) return;
   assNaskhBold = 0;
   assVistoThai = 0;
   assVistoHebraico = 0;
-  lidas = assUsaSistema ? assrender_ler_pasta_fontes(assPastaFontes, ass_fonte_da_pasta, NULL, &ignorados) : 0;
+#if defined(NV_WEBOS) && defined(ASS_NV_WEBOS_FONT_MAP)
+  if (!strcmp(assPastaFontes, "/usr/share/fonts")) mapear = ass_mapear_fonte_sistema;
+#endif
+  lidas = assUsaSistema ? ass_ler_pasta_fontes(assPastaFontes, ass_fonte_da_pasta, mapear, NULL, &ignorados) : 0;
   assVistoNaskh = 0;
   if (assPastaFontesApp[0] && (!assUsaSistema || strcmp(assPastaFontesApp, assPastaFontes)))
     assrender_ler_pasta_fontes(assPastaFontesApp, ass_fonte_da_pasta, NULL, NULL);
