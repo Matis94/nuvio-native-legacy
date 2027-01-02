@@ -179,7 +179,13 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include <math.h>
 #ifdef NV_ANDROID
 #include <pthread.h>
+#endif
+#if defined(NV_ANDROID) || defined(NV_WEBOS)
 #include <stdatomic.h>
+#endif
+#ifdef NV_WEBOS
+#include <stdint.h>
+#include "js.h"
 #endif
 #include "ponteiro.h"
 #include "atividade.h"
@@ -813,6 +819,94 @@ static int idxAtual(void) {
   return idx;
 }
 static int ehCanal(void) { return canalSessao; }
+enum { DTS_AVISO_NAO_CONFIRMADO = -1 };
+
+#ifdef NV_WEBOS
+enum {
+  DTS_RESTORE_IDLE, DTS_RESTORE_PENDING, DTS_RESTORE_UNKNOWN, DTS_RESTORE_ACTIVE,
+  DTS_RESTORE_STATES
+};
+/* Keep the request ID and its status in one atomic value so that a late
+ * reply cannot replace a newer result. The request ID advances by STATES. */
+static unsigned dtsRestoreRequest;
+static atomic_uint dtsRestoreState;
+static Uint32 dtsRestoreAskedAt;
+static int dtsRestoreCheckedSource;
+
+static int dtsRestoreTrue(const char *v) {
+  return v && !strncmp(v, "true", 4) && v[4] && strchr(" \t\r\n,}", v[4]);
+}
+
+static int dtsRestoreActive(const char *json) {
+  if (!json) return 0;
+  json += strspn(json, " \t\r\n");
+  if (*json != '{') return 0;
+  const char *end = js_fim(json);
+  if (end[-1] != '}' || end[strspn(end, " \t\r\n")] ||
+      !dtsRestoreTrue(js_valor_raiz_em(json, end, "returnValue"))) return 0;
+  const char *dts = js_valor_raiz_em(json, end, "dtsActive");
+  /* Older profiles expose only active. On newer profiles it includes TrueHD. */
+  return dtsRestoreTrue(dts ? dts : js_valor_raiz_em(json, end, "active"));
+}
+
+static void dtsRestoreReply(const char *json, void *ctx) {
+  unsigned pending = (unsigned)(uintptr_t)ctx;
+  unsigned request = pending - DTS_RESTORE_PENDING;
+  int active = dtsRestoreActive(json);
+  if (atomic_compare_exchange_strong(&dtsRestoreState, &pending,
+      request + (active ? DTS_RESTORE_ACTIVE : DTS_RESTORE_UNKNOWN))) {
+    printf("[dts-restore] status=%s\n", active ? "active" : "unconfirmed");
+    fflush(stdout);
+  }
+}
+
+static void dtsRestorePedir(Uint32 agora) {
+  dtsRestoreRequest += DTS_RESTORE_STATES;
+  unsigned pending = dtsRestoreRequest + DTS_RESTORE_PENDING;
+  void *ctx = (void *)(uintptr_t)pending;
+  dtsRestoreAskedAt = agora;
+  atomic_store(&dtsRestoreState, pending);
+  if (!video_luna("luna://io.github.josippapez.dtsenabler.service/status", "{}",
+                  dtsRestoreReply, ctx)) dtsRestoreReply(NULL, ctx);
+}
+
+void player_dts_restore_prefetch(void) {
+  if (!dtsRestoreRequest) dtsRestorePedir(SDL_GetTicks());
+}
+#endif
+
+static int dtsAvisoEstado(int estado, Uint32 agora) {
+#ifdef NV_WEBOS
+  if (estado == VIDEO_DTS_SEM_SOM && !video_audio_nao_suportado()) {
+    unsigned status = atomic_load(&dtsRestoreState) - dtsRestoreRequest;
+    const Uint32 prazo = 8000u;
+    Uint32 idade = agora - dtsRestoreAskedAt;
+    if (!dtsRestoreCheckedSource) {
+      dtsRestoreCheckedSource = 1;
+      if (status == DTS_RESTORE_IDLE || status == DTS_RESTORE_UNKNOWN ||
+          (status == DTS_RESTORE_PENDING && idade >= prazo) ||
+          (status == DTS_RESTORE_ACTIVE && idade >= 60000u)) {
+        dtsRestorePedir(agora);
+        status = atomic_load(&dtsRestoreState) - dtsRestoreRequest;
+        idade = 0;
+      }
+    }
+    if (status == DTS_RESTORE_ACTIVE || (status == DTS_RESTORE_PENDING && idade < prazo))
+      return VIDEO_DTS_NENHUM;
+    return DTS_AVISO_NAO_CONFIRMADO;
+  }
+#else
+  (void)agora;
+#endif
+  return estado;
+}
+
+static const char *dtsAvisoNaoConfirmado(void) {
+  static char texto[96];
+  snprintf(texto, sizeof texto, "DTS · %s", i18n("Desconhecido"));
+  return texto;
+}
+
 // A MARCA DO DTS da faixa que esta tocando (DTS, DTS-HD, DTS:X), ou -1. Aparece
 // em todo estado do DTS — a TV tocando sozinha, o app convertendo, a conversao
 // desligada ou falha (dono, 06/10: "a badge do DTS ... quando for ativado ou
@@ -2480,6 +2574,9 @@ static int preTituloLegendaUsar(const char *url) {
 static void tocarFonteInterno(const char *url);
 static void tocarFonteInterno(const char *url) {
   dtsConvertedNotice=(NvDtsNotice){0}; dtsNoticeTrack=-1;
+#ifdef NV_WEBOS
+  dtsRestoreCheckedSource = 0;
+#endif
 #ifdef NV_DV_TRUEHD_TEST
   truehdConvertedNotice=(NvDtsNotice){0};truehdDesde=0;truehdVisto=0;truehdTrack=-1;
 #endif
@@ -4583,7 +4680,7 @@ static void avMontarOsd(AoVivoOsd *o) {
     if (strcasecmp(video_hdr(), "none") && video_hdr()[0])
       snprintf(o->info[k++], sizeof o->info[0], i18n("Imagem: %s"), video_tem_dolby_vision() ? "Dolby Vision" : video_hdr());
     { const char *d = NULL;
-      switch (video_dts_estado()) {
+      switch (dtsAvisoEstado(video_dts_estado(), SDL_GetTicks())) {
         case VIDEO_DTS_NATIVO:     d = "Áudio: DTS, decodificado pela TV"; break;
         case VIDEO_DTS_PREPARANDO: d = "Áudio: DTS, preparando a conversão"; break;
 #ifdef NV_TPK
@@ -4594,6 +4691,8 @@ static void avMontarOsd(AoVivoOsd *o) {
 #endif
         case VIDEO_DTS_FALHOU:     d = "Áudio: DTS, a conversão falhou (sem som)"; break;
         case VIDEO_DTS_SEM_SOM:    d = "Áudio: DTS, esta TV não toca (sem som)"; break;
+        case DTS_AVISO_NAO_CONFIRMADO:
+          snprintf(o->info[k++], sizeof o->info[0], "%s", dtsAvisoNaoConfirmado()); break;
       }
       if (d) snprintf(o->info[k++], sizeof o->info[0], "%s", i18n(d)); }
     if (textoAudioAtual()[0]) snprintf(o->info[k++], sizeof o->info[0], i18n("Áudio: %s"), textoAudioAtual());
@@ -8104,7 +8203,8 @@ void player_desenhar(Uint32 agora) {
   // cartao de abertura ja esta na tela.
   { static int dtsVisto;
     static Uint32 dtsDesde;
-    int e = player_carregando() || ehCanal() ? VIDEO_DTS_NENHUM : video_dts_estado();
+    int e = player_carregando() || ehCanal() ? VIDEO_DTS_NENHUM
+            : dtsAvisoEstado(video_dts_estado(), agora);
     { const VideoFaixa *ft = video_audio(video_audio_atual());
       if (nv_dts_notice_track(&dtsConvertedNotice, &dtsNoticeTrack, ft ? ft->stream_index : -1)) dtsDesde = agora; }
     if (e != dtsVisto) { dtsVisto = e; dtsDesde = agora; }
@@ -8123,6 +8223,7 @@ void player_desenhar(Uint32 agora) {
         pd.texto = e == VIDEO_DTS_NATIVO ? i18n("Áudio DTS nativo")
                  : e == VIDEO_DTS_CONVERTIDO ? i18n("Áudio DTS convertido nesta TV")
                  : e == VIDEO_DTS_FALHOU ? i18n("Não deu para converter o áudio DTS")
+                 : e == DTS_AVISO_NAO_CONFIRMADO ? dtsAvisoNaoConfirmado()
                  : i18n("Esta TV não toca áudio DTS");
         pd.semFim = 1; pd.aberta = 1;
         plrilha_pedir(&pd);
