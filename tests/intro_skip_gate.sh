@@ -8,11 +8,11 @@ set -eu
 cd "$(dirname "$0")/.."
 DIR=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-intro-skip-gate.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
-# The seek-in-flight rule exists only in the Tizen 4/5 build (src/intro_skip_gate.h), so the
-# first test sets that define. A second binary without it checks the 6+ answers (hold and
-# one retry, no seek-in-flight rule).
+# Tizen 4/5 and webOS share the seek-in-flight rule. Tizen 6+ keeps its own behavior.
 cc -Isrc -DNV_TPK40 -O1 -Wall -Wextra -o "$DIR/test" tests/intro_skip_gate.c -lm
 "$DIR/test"
+cc -Isrc -DNV_WEBOS -O1 -Wall -Wextra -o "$DIR/test_webos" tests/intro_skip_gate.c -lm
+"$DIR/test_webos"
 cc -Isrc -O1 -Wall -Wextra -o "$DIR/test_6plus" tests/intro_skip_gate_6plus.c
 "$DIR/test_6plus"
 

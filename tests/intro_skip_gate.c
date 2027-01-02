@@ -18,7 +18,11 @@ static void ok(int cond, const char *label) {
 }
 
 int main(void) {
+#ifdef NV_WEBOS
+  printf("intro skip (webOS)\n");
+#else
   printf("intro skip (Tizen 4/5)\n");
+#endif
 
   // No position rule: playing at 0.00 s may skip (the first-frame hold covers the seek).
   ok(nv_intro_skip_ready(0, -1) == 1, "idle, never refused: may skip (the #18 hold covers frame 0)");
