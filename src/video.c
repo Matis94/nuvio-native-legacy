@@ -2036,8 +2036,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   { double v = numeroDe(p, "\"currentTime\":");
     if (v >= 0) {
       bufferandoClock(v/1000.0);
-      nv_seekview_clock(&seekView,v/1000.0);
       posSeg = posNativa = v / 1000.0;
+      nv_seekview_clock(&seekView,posNativa);
       amPublicar(v / 1000.0);
       // Primeiro quadro com avanco: o numero de inicio de verdade.
       // The clock must MOVE 0.10 s from its first reading (firstframe.h, #18,
@@ -6257,8 +6257,8 @@ void video_buscar(double segundos) {
 
 #ifdef NV_WEBOS
 // The intro auto-skip retry (player.c, #21), as on the .tpk: a seek still on
-// its way (resting, sent without seekDone, or waiting for video.c's own retry).
-int video_busca_em_voo(void) { return seekEm || seekEnvEm || seekRetryEm; }
+// its way or waiting for the playback clock, including converter seeks.
+int video_busca_em_voo(void) { return bufferandoSeekPendente(); }
 unsigned video_busca_falhas(void) { return buscaDesistiu; }
 #endif
 

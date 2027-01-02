@@ -633,7 +633,7 @@ static double posGravar(void) {
 // wait never applied and the protection disappeared silently from the second
 // episode on.
 // Every Tizen (#21 fix-up) and LG (03/12/2026): the refusal hold and one retry of a refused skip. The
-// seek-in-flight rule is 4/5 only, inside nv_intro_skip_ready. Other platforms do
+// seek-in-flight rule covers Tizen 4/5 and webOS, inside nv_intro_skip_ready. Other platforms do
 // not report refused seeks (Android): the skip there behaves as it always did.
 #ifdef PLR_PULO_REPETE
 static unsigned skipRefusalsSeen;   // video_busca_falhas() value already counted
@@ -6018,8 +6018,13 @@ void player_atualizar(float dt, Uint32 agora) {
       !stream_folha_aberta() && !faixas_aberta() && !episodios_aberto() &&
       !episodios_menu_aberto_qualquer() && !pausao_visivel() &&
       !video_bufferando_ms() && !creditosAuto.buscaPendente && canSkip()) {
+    double posAuto = posSeg;
+#ifdef NV_WEBOS
+    // Sample after the seek gate. posSeg was read before startup resume.
+    posAuto = video_pos();
+#endif
     double fimT = 0.0; int tipoT = 0;
-    if (intro_auto_ativo(posSeg, &fimT, &tipoT) &&
+    if (intro_auto_ativo(posAuto, &fimT, &tipoT) &&
         intro_auto_pular(tipoT, fimT, duracaoSeg, ajustes_pular_abertura(), ajustes_pular_resumo(),
                          ajustes_pular_creditos() && !creditosAuto.fonteMudou) &&
         !intro_auto_ja(tipoT, fimT)) {
