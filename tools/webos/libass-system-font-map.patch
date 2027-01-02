@@ -1,0 +1,109 @@
+diff --git a/libass/ass.h b/libass/ass.h
+index 39b6f70..7f608f6 100644
+--- a/libass/ass.h
++++ b/libass/ass.h
+@@ -813,6 +813,14 @@ int ass_read_styles(ASS_Track *track, const char *fname, const char *codepage);
+ void ass_add_font(ASS_Library *library, const char *name, const char *data,
+                   int data_size);
+
++#define ASS_NV_WEBOS_FONT_MAP 1
++/**
++ * Register a system font from a read-only filesystem without copying it.
++ * The caller may close fd on return. A positive result is the mapped size
++ * in bytes. A negative errno means the caller may use ass_add_font instead.
++ */
++int ass_nv_add_readonly_font(ASS_Library *library, const char *name, int fd);
++
+ /**
+  * \brief Remove all fonts stored in an ass_library object.
+  * This can only be called safely if all ASS_Track and ASS_Renderer instances
+diff --git a/libass/ass_library.c b/libass/ass_library.c
+index a27aada..9f5fd65 100644
+--- a/libass/ass_library.c
++++ b/libass/ass_library.c
+@@ -29,6 +29,12 @@
+ #endif
+
+ #include "ass.h"
++#include <errno.h>
++#include <limits.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <sys/statvfs.h>
++
+ #include "ass_library.h"
+ #include "ass_utils.h"
+ #include "ass_string.h"
+@@ -103,6 +109,40 @@ void ass_set_style_overrides(ASS_Library *priv, char **list)
+         *q = strdup(*p);
+ }
+
++int ass_nv_add_readonly_font(ASS_Library *priv, const char *name, int fd)
++{
++    struct stat st;
++    struct statvfs fs;
++    if (!priv || !name || !*name)
++        return -EINVAL;
++    if (fstat(fd, &st) || fstatvfs(fd, &fs))
++        return -errno;
++    if (!S_ISREG(st.st_mode) || st.st_size < 4 || st.st_size > INT_MAX)
++        return -EINVAL;
++    if (!(fs.f_flag & ST_RDONLY))
++        return -EPERM;
++
++    /* FreeType and the shaper see the same font bytes as ass_add_font. The
++     * system filesystem must be read-only so a map cannot be truncated. */
++    size_t size = (size_t) st.st_size;
++    char *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
++    if (data == MAP_FAILED)
++        return -errno;
++
++    size_t idx = priv->num_fontdata;
++    char *label = strdup(name);
++    if (!label || (!(idx & (idx - 32)) &&
++        !ASS_REALLOC_ARRAY(priv->fontdata, FFMAX(2 * idx, 32)))) {
++        free(label);
++        munmap(data, size);
++        return -ENOMEM;
++    }
++
++    priv->fontdata[idx] = (ASS_Fontdata) { label, data, (int) size, true };
++    priv->num_fontdata++;
++    return (int) size;
++}
++
+ void ass_add_font(ASS_Library *priv, const char *name, const char *data, int size)
+ {
+     size_t idx = priv->num_fontdata;
+@@ -121,6 +161,7 @@ void ass_add_font(ASS_Library *priv, const char *name, const char *data, int siz
+     memcpy(priv->fontdata[idx].data, data, size);
+
+     priv->fontdata[idx].size = size;
++    priv->fontdata[idx].file_mapped = false;
+
+     priv->num_fontdata++;
+     return;
+@@ -134,7 +175,10 @@ void ass_clear_fonts(ASS_Library *priv)
+ {
+     for (size_t i = 0; i < priv->num_fontdata; i++) {
+         free(priv->fontdata[i].name);
+-        free(priv->fontdata[i].data);
++        if (priv->fontdata[i].file_mapped)
++            munmap(priv->fontdata[i].data, priv->fontdata[i].size);
++        else
++            free(priv->fontdata[i].data);
+     }
+     free(priv->fontdata);
+     priv->fontdata = NULL;
+diff --git a/libass/ass_library.h b/libass/ass_library.h
+index 0a97960..4859599 100644
+--- a/libass/ass_library.h
++++ b/libass/ass_library.h
+@@ -27,6 +27,7 @@ typedef struct {
+     char *name;
+     char *data;
+     int size;
++    bool file_mapped;
+ } ASS_Fontdata;
+
+ struct ass_library {
