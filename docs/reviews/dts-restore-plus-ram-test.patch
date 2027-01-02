@@ -1,0 +1,224 @@
+diff --git a/src/dts_tv.h b/src/dts_tv.h
+index 78a6a78..6a13df5 100644
+--- a/src/dts_tv.h
++++ b/src/dts_tv.h
+@@ -3,6 +3,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include "js.h"
+ /* Does this TV decode DTS itself? Decided from the starfish release major
+  * (/etc/starfish-release, "release 11.2" -> 11), never from the TV's answer:
+  * newer LGs play the DTS track SILENT instead of raising errorCode 200 (#285,
+@@ -76,9 +77,29 @@ static inline int nv_dts_converter_ja(int release_major, int faixa_dts,
+   return faixa_dts && conversao_disponivel && !ja_tentou &&
+          !nv_dts_tv_decodifica(release_major);
+ }
+-/* Silent playback is certain: no DTS on this TV and no conversion to run. */
+-static inline int nv_dts_sem_som(int release_major, int faixa_dts,
+-                                 int conversao_disponivel) {
++/* The firmware heuristic calls for a capability check, not a silence verdict. */
++static inline int nv_dts_precisa_confirmar(int release_major, int faixa_dts,
++                                           int conversao_disponivel) {
+   return faixa_dts && !conversao_disponivel && !nv_dts_tv_decodifica(release_major);
+ }
++
++static inline int nv_dts_json_boolean(const char *v) {
++  if (!v) return -1;
++  if (!strncmp(v, "true", 4) && strchr(" \t\r\n,}", v[4])) return 1;
++  if (!strncmp(v, "false", 5) && strchr(" \t\r\n,}", v[5])) return 0;
++  return -1;
++}
++
++/* On newer DTS Enabler profiles, active requires DTS AND TrueHD. Prefer the
++ * DTS-specific field even when false. Older profiles only report active. */
++static inline int nv_dts_restore_status(const char *json) {
++  if (!json) return -1;
++  json += strspn(json, " \t\r\n");
++  if (*json != '{') return -1;
++  const char *end = js_fim(json);
++  if (end[-1] != '}' || end[strspn(end, " \t\r\n")] ||
++      nv_dts_json_boolean(js_valor_raiz_em(json, end, "returnValue")) != 1) return -1;
++  const char *dts = js_valor_raiz_em(json, end, "dtsActive");
++  return nv_dts_json_boolean(dts ? dts : js_valor_raiz_em(json, end, "active"));
++}
+ #endif
+diff --git a/src/player.c b/src/player.c
+index 4e8ac6e..f9abdea 100644
+--- a/src/player.c
++++ b/src/player.c
+@@ -813,6 +813,11 @@ static int idxAtual(void) {
+   return idx;
+ }
+ static int ehCanal(void) { return canalSessao; }
++static const char *dtsAvisoNaoConfirmado(void) {
++  static char texto[96];
++  snprintf(texto, sizeof texto, "DTS · %s", i18n("Desconhecido"));
++  return texto;
++}
+ // A MARCA DO DTS da faixa que esta tocando (DTS, DTS-HD, DTS:X), ou -1. Aparece
+ // em todo estado do DTS — a TV tocando sozinha, o app convertendo, a conversao
+ // desligada ou falha (dono, 06/10: "a badge do DTS ... quando for ativado ou
+@@ -4594,6 +4599,8 @@ static void avMontarOsd(AoVivoOsd *o) {
+ #endif
+         case VIDEO_DTS_FALHOU:     d = "Áudio: DTS, a conversão falhou (sem som)"; break;
+         case VIDEO_DTS_SEM_SOM:    d = "Áudio: DTS, esta TV não toca (sem som)"; break;
++        case VIDEO_DTS_NAO_CONFIRMADO:
++          snprintf(o->info[k++], sizeof o->info[0], "%s", dtsAvisoNaoConfirmado()); break;
+       }
+       if (d) snprintf(o->info[k++], sizeof o->info[0], "%s", i18n(d)); }
+     if (textoAudioAtual()[0]) snprintf(o->info[k++], sizeof o->info[0], i18n("Áudio: %s"), textoAudioAtual());
+@@ -8113,7 +8120,8 @@ void player_desenhar(Uint32 agora) {
+     if (pgDesde && (float)(agora - pgDesde) / 1000.0f < PG_SEG_TOTAL) dtsDesde = agora;
+     int convertedNotice=nv_dts_notice_show(&dtsConvertedNotice,
+       e==VIDEO_DTS_CONVERTIDO && agora-dtsDesde>=1500u,agora);
+-    if (e != VIDEO_DTS_NENHUM && e != VIDEO_DTS_PREPARANDO && agora - dtsDesde >= 1500u) {
++    if (e != VIDEO_DTS_NENHUM && e != VIDEO_DTS_PREPARANDO && e != VIDEO_DTS_VERIFICANDO &&
++        e != VIDEO_DTS_RESTAURADO && agora - dtsDesde >= 1500u) {
+       Uint32 dur = e == VIDEO_DTS_FALHOU || e == VIDEO_DTS_SEM_SOM ? 10000u : 5000u;
+       if (e==VIDEO_DTS_CONVERTIDO ? convertedNotice : agora-dtsDesde<1500u+dur) {
+         PlrIlhaPedido pd;
+@@ -8123,6 +8131,7 @@ void player_desenhar(Uint32 agora) {
+         pd.texto = e == VIDEO_DTS_NATIVO ? i18n("Áudio DTS nativo")
+                  : e == VIDEO_DTS_CONVERTIDO ? i18n("Áudio DTS convertido nesta TV")
+                  : e == VIDEO_DTS_FALHOU ? i18n("Não deu para converter o áudio DTS")
++                 : e == VIDEO_DTS_NAO_CONFIRMADO ? dtsAvisoNaoConfirmado()
+                  : i18n("Esta TV não toca áudio DTS");
+         pd.semFim = 1; pd.aberta = 1;
+         plrilha_pedir(&pd);
+diff --git a/src/video.c b/src/video.c
+index a8cefba..92febd1 100644
+--- a/src/video.c
++++ b/src/video.c
+@@ -2191,6 +2191,42 @@ static void edidPedir(void) {
+   __atomic_store_n(&edidEtapa, 1, __ATOMIC_RELEASE);
+   if (!video_luna(EDID_URI, EDID_CARGA, edidLs2, NULL)) edidPedirHelpers();
+ }
++
++static const char DTS_RESTORE_URI[] = "luna://io.github.josippapez.dtsenabler.service/status";
++enum { RESTORE_UNASKED, RESTORE_PENDING, RESTORE_UNKNOWN, RESTORE_OFF, RESTORE_ON };
++static atomic_int restoreDtsStatus;
++static Uint32 restoreDtsAskedAt;
++static unsigned restoreDtsSession;
++
++static void restoreDtsReply(const char *json, void *u) {
++  (void)u;
++  int active = nv_dts_restore_status(json);
++  int result = active == 1 ? RESTORE_ON : active == 0 ? RESTORE_OFF : RESTORE_UNKNOWN;
++  atomic_store(&restoreDtsStatus, result);
++  printf("[dts-restore] status=%s\n", result == RESTORE_ON ? "active" :
++         result == RESTORE_OFF ? "inactive" : "unavailable");
++  fflush(stdout);
++}
++
++/* Check the public status once per playback session, reusing recent results
++ * across reloads. A late reply can still replace the neutral state. */
++static int restoreDtsVideoState(void) {
++  Uint32 now = SDL_GetTicks();
++  unsigned current = __atomic_load_n(&sessao, __ATOMIC_ACQUIRE);
++  int state = atomic_load(&restoreDtsStatus);
++  if (state == RESTORE_UNASKED ||
++      (state >= RESTORE_UNKNOWN && current != restoreDtsSession && now - restoreDtsAskedAt >= 60000u)) {
++    restoreDtsAskedAt = now;
++    restoreDtsSession = current;
++    atomic_store(&restoreDtsStatus, RESTORE_PENDING);
++    printf("[dts-restore] asking DTS Enabler status\n"); fflush(stdout);
++    if (!video_luna(DTS_RESTORE_URI, "{}", restoreDtsReply, NULL)) restoreDtsReply(NULL, NULL);
++    state = atomic_load(&restoreDtsStatus);
++  }
++  if (state == RESTORE_ON) return VIDEO_DTS_RESTAURADO;
++  if (state >= RESTORE_UNKNOWN || now - restoreDtsAskedAt >= 8000u) return VIDEO_DTS_NAO_CONFIRMADO;
++  return VIDEO_DTS_VERIFICANDO;
++}
+ #ifdef NV_EARC_TEST
+ static unsigned earcReceiverFormats;
+ static int earcPassThrough, earcProbeStarted;
+@@ -4298,16 +4334,17 @@ void video_bombear(void) {
+     } else if (pronto && (!dtsEstado || dtsEstado == VIDEO_DTS_NATIVO))
+       dtsEstado = knownDts && dtsTvDts() ? VIDEO_DTS_NATIVO : 0;
+   }
+-  // Sem conversao nesta TV (adapter ausente, app morreu com ela aberta, webOS
+-  // 3/4): se a TV nao tem DTS, o silencio e certo — avisa na ilha em vez de
+-  // deixar parecer que toca.
+-  // The TV declares DTS (edidType): it plays the track itself, say so instead
+-  // of the "can't play DTS" guess (C3 owner's report, 11/11).
++  /* Without conversion, only a codec error proves that this track failed.
++   * EDID can omit DTS even when DTS Restore Plus is already active. */
+   else if (!dtsHabilitado && pronto &&
+-           (!dtsEstado || dtsEstado == VIDEO_DTS_SEM_SOM || dtsEstado == VIDEO_DTS_NATIVO)) {
++           dtsEstado != VIDEO_DTS_PREPARANDO && dtsEstado != VIDEO_DTS_CONVERTIDO &&
++           dtsEstado != VIDEO_DTS_FALHOU) {
+     int dts = video_faixa_dts(video_audio(audioAtual)) > 0;
+-    dtsEstado = dts && dtsTvDts() ? VIDEO_DTS_NATIVO
+-              : nv_dts_sem_som(webosMaior(), dts, 0) ? VIDEO_DTS_SEM_SOM : 0;
++    if (!dts) dtsEstado = VIDEO_DTS_NENHUM;
++    else if (audioNaoSup) dtsEstado = VIDEO_DTS_SEM_SOM;
++    else if (dtsTvDts()) dtsEstado = VIDEO_DTS_NATIVO;
++    else if (nv_dts_precisa_confirmar(webosMaior(), dts, 0)) dtsEstado = restoreDtsVideoState();
++    else dtsEstado = VIDEO_DTS_NENHUM;
+   }
+   // O ACB demora cerca de 1,5 s para ligar uma sessao. Se o usuario sair e
+   // reabrir nesse intervalo, o loadCompleted novo encontra bindVivo=1. Antes
+diff --git a/src/video.h b/src/video.h
+index 1e34267..c6fcb0d 100644
+--- a/src/video.h
++++ b/src/video.h
+@@ -493,8 +493,11 @@ enum {
+   VIDEO_DTS_NATIVO,         // a TV decodifica o DTS sozinha
+   VIDEO_DTS_PREPARANDO,     // a conversao local (PR #259) esta abrindo
+   VIDEO_DTS_CONVERTIDO,     // DTS -> AAC estereo convertido no app
+-  VIDEO_DTS_FALHOU,         // a conversao falhou; voltou ao nativo sem som
+-  VIDEO_DTS_SEM_SOM         // a TV recusa DTS e a conversao esta desligada aqui
++  VIDEO_DTS_FALHOU,         // a conversao falhou; voltou ao nativo
++  VIDEO_DTS_SEM_SOM,        // erro de codec reportado pelo pipeline
++  VIDEO_DTS_VERIFICANDO,    // esperando resposta do DTS Enabler
++  VIDEO_DTS_NAO_CONFIRMADO, // o suporte da TV nao foi confirmado
++  VIDEO_DTS_RESTAURADO      // DTS Enabler confirma o DTS ativo
+ };
+ int  video_dts_estado(void);
+ int  video_legenda_atual(void);   // -1 = desligada
+diff --git a/tests/dts_tv.c b/tests/dts_tv.c
+index e3fab6e..8ef2ae2 100644
+--- a/tests/dts_tv.c
++++ b/tests/dts_tv.c
+@@ -16,8 +16,8 @@ int main(void) {
+   CHECK(!nv_dts_converter_ja(26, 0, 1, 0));
+   CHECK(!nv_dts_converter_ja(26, 1, 1, 1));
+   CHECK(!nv_dts_converter_ja(26, 1, 0, 0));
+-  /* No DTS and no converter: say so instead of playing silent. */
+-  CHECK(nv_dts_sem_som(26, 1, 0)); CHECK(!nv_dts_sem_som(26, 1, 1));
++  /* Newer models with DTS and no converter require a capability check. */
++  CHECK(nv_dts_precisa_confirmar(26, 1, 0)); CHECK(!nv_dts_precisa_confirmar(26, 1, 1));
+   /* tv.model.edidType: what the TV declares. */
+   CHECK(nv_dts_edid("{\"configs\":{\"tv.model.edidType\":\"TrueHD+dts\"},\"returnValue\":true}") == 1);
+   CHECK(nv_dts_edid("{\"tv.model.edidType\" : \"AC3+DTS\"}") == 1);
+@@ -33,7 +33,17 @@ int main(void) {
+     CHECK(!nv_dts_edid_valor("{\"returnValue\":false}", v, sizeof v) && !v[0]);
+     CHECK(nv_dts_edid_erro("{\"returnValue\":false,\"errorCode\":-1}") == -1);
+     CHECK(nv_dts_edid_erro("{\"returnValue\":true}") == 0); }
+-  CHECK(!nv_dts_sem_som(26, 0, 0)); CHECK(!nv_dts_sem_som(4, 1, 0)); CHECK(!nv_dts_sem_som(0, 1, 0));
++  CHECK(!nv_dts_precisa_confirmar(26, 0, 0)); CHECK(!nv_dts_precisa_confirmar(4, 1, 0)); CHECK(!nv_dts_precisa_confirmar(0, 1, 0));
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":true,\"active\":false}") == 1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":false,\"active\":true}") == 0);
++  CHECK(nv_dts_restore_status(" {\"returnValue\":true,\"active\":true}") == 1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":false,\"dtsActive\":true}") == -1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":null,\"active\":true}") == -1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"nested\":{\"dtsActive\":true}}") == -1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":\"true\"}") == -1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":truex}") == -1);
++  CHECK(nv_dts_restore_status("{\"returnValue\":true,\"dtsActive\":true") == -1);
++  CHECK(nv_dts_restore_status(NULL) == -1);
+   if (!fails) puts("dts_tv ok");
+   return fails != 0;
+ }
+diff --git a/tests/dts_tv.sh b/tests/dts_tv.sh
+index 888c1d6..36795ca 100755
+--- a/tests/dts_tv.sh
++++ b/tests/dts_tv.sh
+@@ -2,5 +2,5 @@
+ set -e
+ cd "$(dirname "$0")/.."
+ t=${TMPDIR:-/tmp}/dts_tv.$$
+-cc -std=c11 -Wall -Wextra -Werror -Isrc tests/dts_tv.c -o "$t"
++cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -Isrc tests/dts_tv.c src/js.c -o "$t"
+ "$t"; rm -f "$t"
