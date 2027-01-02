@@ -57,6 +57,9 @@
 #include "text.h"
 #include "tex_cache.h"
 #include "memlog.h"
+#ifdef NV_RAM_TEST
+#include "legenda.h"
+#endif
 #include "mkvass.h"
 #include "assrender.h"
 #include "artehero.h"
@@ -3665,10 +3668,17 @@ static void recarregarFonteVOD(void) {
 // Release rendering caches without cancelling the active subtitle reader:
 // its bounded window must keep following playback after memory pressure.
 static void aliviarMemoria(void) {
+#ifdef NV_RAM_TEST
+  memlog_ram_amostra("before-trim", video_pos(), 0);
+  legenda_ram_aliviar();
+#endif
   tex_aliviar();
   txt_aliviar();
   assrender_aliviar();
   memlog_devolver();
+#ifdef NV_RAM_TEST
+  memlog_ram_amostra("after-trim", video_pos(), 0);
+#endif
 }
 static void abrirFonteManualDireta(const Stream *s) {
   novaGeracaoFonte(); limparFontePendente();

@@ -1,5 +1,9 @@
 // Ver legsync.h. Nucleo sem SDL/GL: o desenho e os textos ficam em legsyncui.c.
 #include "legsync.h"
+#ifdef NV_RAM_TEST
+#include "memlog.h"
+#include <strings.h>
+#endif
 #include "autosync.h"
 #include "legenda.h"
 #include "legenda2.h"
@@ -245,6 +249,12 @@ static void aoBaixar(const char *corpo, unsigned g, int vigente, void *u) {
   }
   pthread_mutex_unlock(&M);
   legenda_documento_liberar(velho);
+#ifdef NV_RAM_TEST
+  int cues = 0;
+  if (doc) legenda_documento_dados(doc, &cues);
+  printf("[ram-sub] ms=%llu event=external-sync-document subGen=%u currentAtCallback=%d cues=%d cueStructBytes=%zu\n",
+         memlog_ram_ms(), g, vigente, cues, (size_t)cues * sizeof(LegendaCue));
+#endif
   legenda_documento_liberar(doc);
   free(m);
 }
@@ -303,6 +313,13 @@ void legsync_primaria_externa(const char *url, const char *idioma, const char *o
   } else { free(m); m = NULL; }
   pthread_mutex_unlock(&M);
   legenda_documento_liberar(velho);
+#ifdef NV_RAM_TEST
+  int subdl = 0;
+  for (const char *name = origem; name && *name; ++name)
+    if (!strncasecmp(name, "subdl", 5)) { subdl = 1; break; }
+  printf("[ram-sub] ms=%llu event=select source=external provider=%s\n",
+         memlog_ram_ms(), subdl ? "subdl" : "addon");
+#endif
   if (m) legenda_carregar_idioma(url, idioma, aoBaixar, m);
   else legenda_carregar_idioma(url, idioma, NULL, NULL);
 }

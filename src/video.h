@@ -149,6 +149,9 @@ typedef struct {
 void video_fel_hud(VideoHudInfo *out);
 void video_fel_trace_scene(void);
 #endif
+#ifdef NV_RAM_TEST
+void video_ram_log(void);
+#endif
 double video_buffer_fim(void); // ate onde o buffer cobre (s); 0 se desconhecido
 // Ha quanto tempo (ms) o pipeline esta parado esperando dados, do par de
 // eventos bufferingStart/bufferingEnd do uMS; 0 quando NAO esta bufferizando.

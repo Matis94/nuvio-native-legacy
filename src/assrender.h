@@ -76,6 +76,10 @@ int  assrender_ativo(void);
  * Devolve o numero de imagens, ou -1 sem faixa/sem libass. */
 int  assrender_quadro_cpu(double posSeg);
 const char *assrender_diagnostico(void);
+#ifdef NV_RAM_TEST
+/* GL thread. The snapshot skips worker fields while their lock is busy. */
+void assrender_ram_log(void);
+#endif
 
 /* Cada troca de faixa/seek invalida resultados antigos antes de o worker
  * publicar o proximo quadro. */

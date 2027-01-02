@@ -1,7 +1,7 @@
 name: Build webOS 2.0.9.5
 on:
   push:
-    branches: [Nuvio_webOS_2.0.9.5, Nuvio_webOS_2.0.9.5_resume_intro_fix]
+    branches: [Nuvio_webOS_2.0.9.5, Nuvio_webOS_2.0.9.5_resume_intro_fix, Nuvio_webOS_2.0.9.5_ram_test]
   workflow_dispatch:
     inputs:
       full_regression:
@@ -42,6 +42,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 4
+      - name: Set RAM test build options
+        if: github.ref_name == 'Nuvio_webOS_2.0.9.5_ram_test'
+        run: |
+          echo "NUVIO_BUILD_LABEL=ram test" >> "$GITHUB_ENV"
+          echo "NUVIO_BUILD_SLUG=ram-test" >> "$GITHUB_ENV"
+          echo "NUVIO_EXTRA_CFLAGS=$NUVIO_EXTRA_CFLAGS -DNV_RAM_TEST" >> "$GITHUB_ENV"
       - name: Verify application source
         run: |
           git diff --check

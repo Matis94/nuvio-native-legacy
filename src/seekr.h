@@ -63,6 +63,9 @@ int  seekr_tem_chave(void);
 void seekr_pedir(const char *imdb, int t, int e, long durMs);
 void seekr_desligar(void);
 int  seekr_estado(void);
+#ifdef NV_RAM_TEST
+void seekr_ram_log(void);
+#endif
 // FIO DE DESENHO: textura 320x180 da miniatura de `posSeg` (0 enquanto nao ha
 // nenhuma) e, em *cueSeg, o instante em que aquele quadro foi tirado — e o que
 // a etiqueta deve mostrar, nao a posicao crua. Pede a folha sozinho; enquanto

@@ -1939,6 +1939,11 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   // esse campo em resposta NORMAL — os marcos encheram de
   // `pipeline erro: errorText":"No Error"`, que e ruido escondendo o sinal.
   if (strstr(p, "errorText") && !strstr(p, "\"No Error\"")) {
+#ifdef NV_RAM_TEST
+    printf("[ram-video] ms=%llu event=pipeline-error code=%.0f pos=%.3f\n",
+           memlog_ram_ms(), js_num(p, NULL, "errorCode", -1), posSeg);
+    memlog_ram_amostra("pipeline-error", posSeg, 0);
+#endif
 #ifdef NV_MP4_BD_TEST
     /* Export numeric diagnostics separately from the private backend JSON. */
     if(fonteMp4 || nv_url_e_mp4(urlAtual)) {
@@ -6539,6 +6544,32 @@ void video_buffer_test_text(char *out, size_t n) {
   size_t used = strlen(out);
   if (b.http_workers >= 1 && b.http_workers <= 4)
     snprintf(out + used, n - used, " · HTTP: %d (%s)", b.http_workers, route);
+}
+#endif
+#ifdef NV_RAM_TEST
+void video_ram_log(void) {
+  DtsBufferInfo b = {0};
+  const char *route = "native-ums";
+#ifdef NV_WEBOS_HLS_TEST
+  if (hlsAtivo() && hls.played) {
+    route = "hls"; b = hls.buffer;
+  } else
+#endif
+  if (dtsSessao) {
+    DtsPlaybackStatus st = {0};
+    route = "dts-dv";
+    dts_playback_status(dtsSessao, &st);
+    if (st.prepared && !st.failed) b = st.buffer;
+  } else if (moviebuffer_info(&b) > 0) {
+    route = "native-app-buffer";
+  }
+  printf("[ram-video] ms=%llu event=sample pos=%.3f route=%s playing=%d ready=%d bufferingMs=%u "
+         "bufferPreset=%d umsAheadSec=%.3f appCapacityBytes=%lld appReadyBytes=%lld p8HistoryBytes=%lld httpWorkers=%d\n",
+         memlog_ram_ms(), posSeg, route, video_tocando(), video_pronto(), video_bufferando_ms(),
+         ajustes_buffer_preset(), bufferSeg > 0 && bufferSeg >= posSeg ? bufferSeg - posSeg : -1.0,
+         b.capacity_bytes > 0 ? (long long)b.capacity_bytes : -1,
+         b.capacity_bytes > 0 ? (long long)(b.split_mp4 ? b.split_mp4_cached_bytes : b.ready_bytes) : -1,
+         b.capacity_bytes > 0 ? (long long)b.p8_history_bytes : -1, b.http_workers);
 }
 #endif
 // webOS: so o buffer em SEGUNDOS e real (bufferRange do uMS); bytes, conexoes

@@ -3,6 +3,9 @@
 #include "assperf.h"
 #include "rede.h"
 #include "idioma.h"
+#ifdef NV_RAM_TEST
+#include "memlog.h"
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -745,6 +748,48 @@ static pthread_cond_t prePronto = PTHREAD_COND_INITIALIZER;
 static void preLiberar(PreDownload *p) {
   if (!--p->refs) { free(p->bruto); free(p); }
 }
+#ifdef NV_RAM_TEST
+void legenda_ram_log(void) {
+  int cached = 0, pending = 0, active, isAss, count;
+  size_t cachedBytes = 0;
+  unsigned generation;
+  if (pthread_mutex_trylock(&trava)) return;
+  for (const PreDownload *p = downloadsSessao; p; p = p->next) {
+    if (!p->terminou) ++pending;
+    if (p->bruto) { ++cached; cachedBytes += (size_t)p->nb; }
+  }
+  active = ligada; isAss = docAss; count = nCues; generation = geracao;
+  pthread_mutex_unlock(&trava);
+  printf("[ram-sub] ms=%llu event=sample subGen=%u active=%d ass=%d cues=%d cueStructBytes=%zu rawCached=%d rawCacheBytes=%zu pending=%d\n",
+         memlog_ram_ms(), generation, active, isAss, count, (size_t)count * sizeof(LegendaCue),
+         cached, cachedBytes, pending);
+}
+
+/* Once parsed, a download with only the cache reference can be re-fetched if
+ * selected again. An in-flight download or a worker copying its bytes keeps its
+ * reference, and the active parsed document belongs to the renderer. */
+void legenda_ram_aliviar(void) {
+  int removed = 0;
+  size_t bytes = 0;
+  pthread_mutex_lock(&trava);
+  PreDownload **entry = &downloadsSessao;
+  while (*entry) {
+    PreDownload *p = *entry;
+    if (p->terminou && p->refs == 1) {
+      *entry = p->next;
+      if (p->bruto) bytes += (size_t)p->nb;
+      ++removed;
+      preLiberar(p);
+    } else {
+      entry = &p->next;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  printf("[ram-sub] ms=%llu event=cache-trim dropped=%d rawBytes=%zu\n",
+         memlog_ram_ms(), removed, bytes);
+}
+#endif
+
 static void preDescartar(const char *motivo) {
   if (!preDownload) return;
   printf("[legenda] pre-download: descartado (%s)\n", motivo);
@@ -836,6 +881,9 @@ static void *baixar(void *u) {
   char host[128]; double t0=msAgora();
   hostDoLink(p->url,host,sizeof host);
   char *bruto;
+#ifdef NV_RAM_TEST
+  memlog_ram_evento("external-download-start", p->g);
+#endif
   int reaproveitado = p->pre != NULL;
   if (p->pre) {
     pthread_mutex_lock(&trava);
@@ -850,12 +898,23 @@ static void *baixar(void *u) {
     printf("[legenda] download: host=%s %ld bytes em %.0f ms%s\n",host,bruto?nb:0L,msAgora()-t0,bruto?"":" (falhou)");
     fflush(stdout);
   }
+#ifdef NV_RAM_TEST
+  printf("[ram-sub] ms=%llu event=external-download-end subGen=%u rawBytes=%ld shared=%d msElapsed=%.0f\n",
+         memlog_ram_ms(), p->g, bruto ? nb : 0L, reaproveitado, msAgora() - t0);
+  memlog_ram_evento("external-parse-before", p->g);
+#endif
   char *corpo=bruto?legenda_utf8_idioma(bruto,nb,p->idioma,p->url,&cs):NULL; LegendaCue *v=NULL;
   free(bruto);
   if (corpo && strcmp(cs,"utf-8")) { printf("[legenda] texto em %s, convertido para UTF-8\n",cs); fflush(stdout); }
   int ass=corpo?legenda_eh_ass(corpo):0;
   int n=corpo?legenda_extrair(corpo,&v):0;
   char *plain = !ass ? documentoTexto(v, n) : NULL;
+#ifdef NV_RAM_TEST
+  printf("[ram-sub] ms=%llu event=external-parsed subGen=%u format=%s utf8Bytes=%zu convertedAssBytes=%zu cues=%d cueStructBytes=%zu\n",
+         memlog_ram_ms(), p->g, !corpo ? "unknown" : ass ? "ass" : "text",
+         corpo ? strlen(corpo) : 0, plain ? strlen(plain) : 0, n, (size_t)n * sizeof(LegendaCue));
+  memlog_ram_evento("external-parse-after", p->g);
+#endif
   double dur=0;
   int aceitarAss=0;
   int i;
@@ -871,8 +930,17 @@ static void *baixar(void *u) {
    * diagnostico. Quando o documento ASS chegou inteiro, libass recebe o
    * corpo original, sem passar pelo limite de 768 bytes de uma cue. */
   if (aceitarAss) {
+#ifdef NV_RAM_TEST
+    int rendered = aceitarAss == 2
+      ? assrender_carregar_texto(plain, strlen(plain), p->g)
+      : assrender_carregar(corpo, strlen(corpo), p->g);
+    printf("[ram-sub] ms=%llu event=external-renderer-load subGen=%u loaded=%d path=%s\n",
+           memlog_ram_ms(), p->g, rendered, aceitarAss == 2 ? "converted-text" : "authored-ass");
+    memlog_ram_evento("external-renderer-after", p->g);
+#else
     if (aceitarAss == 2) assrender_carregar_texto(plain, strlen(plain), p->g);
     else assrender_carregar(corpo, strlen(corpo), p->g);
+#endif
     fprintf(stderr, "[legenda] %s\n", assrender_diagnostico());
   } else if (ass && p->g == geracao) {
     // So o dono atual limpa: um download ATRASADO de outra faixa (a pessoa ja
@@ -884,6 +952,9 @@ static void *baixar(void *u) {
   free(plain);
   free(corpo);
   free(v);
+#ifdef NV_RAM_TEST
+  memlog_ram_evento("external-worker-done", p->g);
+#endif
   printf("[legenda] %s: %d blocos%s\n",ass?"ASS/SSA":"SubRip",n,n?"":" (falha)");
   fflush(stdout);
   free(p);return NULL;

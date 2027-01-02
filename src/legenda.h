@@ -19,6 +19,11 @@
 // visivelmente em pedacos.
 #define LEGENDA_SIMULTANEAS 3
 
+#ifdef NV_RAM_TEST
+void legenda_ram_log(void);
+void legenda_ram_aliviar(void);
+#endif
+
 typedef struct {
   double inicio, fim;
   char texto[768];

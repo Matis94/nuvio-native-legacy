@@ -602,6 +602,9 @@ static int tm_pct(const long *h, double p) {   // ms (bucket's upper edge), -99 
 }
 static pthread_mutex_t assDiagTrava = PTHREAD_MUTEX_INITIALIZER;
 static char assDiag[160] = "libass pronto";
+#ifdef NV_RAM_TEST
+static unsigned long assRamMissingGlyphs;  /* under assTrava, since app start */
+#endif
 static int assGlifoMsgs;   // assperf: mensagens de glifo ausente desta faixa (sob assTrava)
 
 static void ass_diag(const char *s) {
@@ -622,6 +625,9 @@ static void ass_mensagem(int nivel, const char *fmt, va_list args, void *dados) 
   char linha[768];
   (void)dados;
   vsnprintf(linha, sizeof linha, fmt, args);
+#ifdef NV_RAM_TEST
+  if (strstr(linha, "Glyph 0x") && strstr(linha, "not found")) ++assRamMissingGlyphs;
+#endif
   if (strstr(linha, "fontselect:")) assResolucaoFonte++;
   /* libass 0.17.5 (the .tpk's) says "fontselect: Using default font: (...)";
    * older ones "Using default font family". Log 19 (owner 24/11/2026, Kaguya):
@@ -6474,6 +6480,49 @@ int assrender_ativo(void) {
   return ativo;
 }
 
+#ifdef NV_RAM_TEST
+void assrender_ram_log(void) {
+  int events = -1, styles = -1, fontSelects = -1, fallbacks = -1, queued = -1;
+  long long currentBytes = -1, queuedBytes = -1, fontBytes = -1, seenFontBytes = -1, glBytes = -1;
+  unsigned generation = 0;
+  long long missingGlyphs = -1;
+  if (!pthread_mutex_trylock(&assTrava)) {
+    if (assTrack) {
+      events = assTrack->n_events; styles = assTrack->n_styles;
+      generation = __atomic_load_n(&assTrackGeracao, __ATOMIC_RELAXED);
+    }
+    fontSelects = assResolucaoFonte;
+    fallbacks = __atomic_load_n(&assFallbacks, __ATOMIC_RELAXED);
+    missingGlyphs = (long long)assRamMissingGlyphs;
+    fontBytes = (long long)assBytesAtuais;
+    seenFontBytes = (long long)assBytesFontesVistas;
+    pthread_mutex_unlock(&assTrava);
+  }
+  if (!pthread_mutex_trylock(&assFilaTrava)) {
+    queued = assFilaN; queuedBytes = (long long)ass_fila_bytes_locked();
+#if !ASS_NOVO
+    currentBytes = (long long)assAtual.bytes;
+    glBytes = 0;
+    for (int i = 0; i < assTexCap; ++i)
+      if (assTex[i].tex) glBytes += 4LL * assTex[i].w * assTex[i].h;
+#endif
+    pthread_mutex_unlock(&assFilaTrava);
+  }
+#if ASS_NOVO
+  currentBytes = (long long)assMain.bytes;
+  glBytes = (long long)assTcBytes + (long long)assAtN * ASS_AT_LADO * ASS_AT_LADO;
+  for (int i = 0; i < ASS_FLAT_RING; ++i)
+    for (int j = 0; j < ASS_FLAT_CAMADAS; ++j)
+      if (assFlatTex[i][j]) glBytes += 4LL * assFlatW[i][j] * assFlatH[i][j];
+#endif
+  printf("[ram-ass] ms=%llu subGen=%u active=%d plain=%d events=%d styles=%d fontSelects=%d fallbacks=%d "
+         "missingGlyphTotal=%lld trackFontBytes=%lld knownFontBytes=%lld queue=%d queuedFrameBytes=%lld "
+         "currentFrameBytes=%lld glTexturePayloadBytes=%lld\n",
+         memlog_ram_ms(), generation, assrender_ativo(), assrender_texto_simples(), events, styles,
+         fontSelects, fallbacks, missingGlyphs, fontBytes, seenFontBytes, queued, queuedBytes, currentBytes, glBytes);
+}
+#endif
+
 const char *assrender_diagnostico(void) {
   static char texto[256];
   char base[sizeof assDiag];
@@ -6570,6 +6619,9 @@ int assrender_borda_quer(void) { return 0; }
 #endif
 int assrender_quadro_cpu(double posSeg) { (void)posSeg; return -1; }
 const char *assrender_diagnostico(void) { return assDiag; }
+#ifdef NV_RAM_TEST
+void assrender_ram_log(void) {}
+#endif
 void assrender_geracao(unsigned geracao) { assGeracao = geracao; }
 void assrender_preaquecer(void) {}
 

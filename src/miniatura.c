@@ -53,6 +53,9 @@
 //
 // Logs `[miniatura]`, never URLs or keys.
 #include "seekr.h"
+#ifdef NV_RAM_TEST
+#include "memlog.h"
+#endif
 #include "miniplat.h"
 #include "mediaurl.h"
 
@@ -781,6 +784,23 @@ void seekr_desligar(void) {
 
 // ------------------------------------------------------------------ seekr.h surface
 int seekr_estado(void) { int r; pthread_mutex_lock(&mu); r = estado; pthread_mutex_unlock(&mu); return r; }
+
+#ifdef NV_RAM_TEST
+void seekr_ram_log(void) {
+  int worker = 0, tiles = 0, slots = 0, status;
+  size_t jpegBytes = 0;
+  if (pthread_mutex_trylock(&mu)) return;
+  status = estado;
+  if (job) {
+    worker = job->vivo; tiles = job->feitos; slots = job->n;
+    for (int i = 0; job->tiles && i < slots; ++i)
+      if (job->tiles[i].jpg) jpegBytes += (size_t)job->tiles[i].n;
+  }
+  pthread_mutex_unlock(&mu);
+  printf("[ram-thumbs] ms=%llu state=%d worker=%d cached=%d slots=%d jpegBytes=%zu\n",
+         memlog_ram_ms(), status, worker, tiles, slots, jpegBytes);
+}
+#endif
 int seekr_tem_chave(void) { return 1; }          // nothing to configure: made on this TV
 void seekr_definir_chave(const char *c) { (void)c; }
 void seekr_chave_propria(int p) { (void)p; }

@@ -14,6 +14,10 @@
 #include "anim.h"
 #include "layout.h"
 #include "legenda.h"
+#ifdef NV_RAM_TEST
+#include "memlog.h"
+#include <strings.h>
+#endif
 #include "mkvass.h"
 #include "tbburn.h"
 #include "assrender.h"
@@ -1370,6 +1374,11 @@ static void escolherLegenda(int i) {
     const VideoFaixa *fe = (i >= 0 && i < emb) ? video_legenda(i) : NULL;
     int vaiAoApp = fe && vaiOverlay(fe) && i != legOverlayNoGo && video_url_atual()[0] &&
                    video_legenda_ordinal_mkv(i) >= 0;
+#ifdef NV_RAM_TEST
+    if (i < emb)
+      printf("[ram-sub] ms=%llu event=select source=%s track=%d mkvOverlay=%d\n",
+             memlog_ram_ms(), fe ? "embedded" : "off", i, vaiAoApp);
+#endif
     // Qualquer escolha encerra a colheita anterior: o fio do mkvass nao pode
     // continuar entregando ao overlay uma faixa que a pessoa acabou de trocar.
     // MENOS quando a escolha vai ao overlay: mkvass_iniciar_ordinal ja troca a
@@ -3461,6 +3470,11 @@ void faixas_escolher_externa(const Legenda *l) {
   char id[24], idv[24];
   int n, j;
   if (!l || !l->url[0]) return;
+#ifdef NV_RAM_TEST
+  size_t len = strlen(l->arquivo);
+  printf("[ram-sub] ms=%llu event=select-external-menu fixedAssName=%d\n", memlog_ram_ms(),
+         len >= 9 && !strcasecmp(l->arquivo + len - 9, "fixed.ass"));
+#endif
   legAuto = 0;
   mkvass_parar();
   legOverlay = -1; legOverlayEsperando = -1; legOverlayEsperaReab = 0; legOverlayRetomar = 0; legOverlayTV = 0;

@@ -3331,7 +3331,15 @@ static void fecharSessao(int manter, int trocaFonte) {
     // do anterior. mkvass_parar grava o sidecar parcial com o que ja veio.
     mkvass_parar();
     mkvass_video_aberto(0);
-    if (!manter) { legenda_desligar(); memlog_devolver(); }
+    if (!manter) {
+#ifdef NV_RAM_TEST
+      if (comVideo) memlog_ram_amostra("before-player-subtitle-release", posSeg, 0);
+#endif
+      legenda_desligar(); memlog_devolver();
+#ifdef NV_RAM_TEST
+      if (comVideo) memlog_ram_amostra("after-player-subtitle-release", posSeg, 0);
+#endif
+    }
     printf("[player] saida: video %s %u ms, resto %u ms\n", manter ? "retido" : "parar",
            (unsigned)(tv - t0), (unsigned)(SDL_GetTicks() - tv));
     fflush(stdout); }
@@ -3486,6 +3494,10 @@ static Uint32 fundoAlvoEm;
 void player_ciclo_evento(Uint32 tipo) {
   if (tipo == SDL_APP_WILLENTERBACKGROUND || tipo == SDL_APP_DIDENTERBACKGROUND ||
       tipo == SDL_APP_LOWMEMORY || tipo == SDL_APP_TERMINATING) {
+#ifdef NV_RAM_TEST
+    if (tipo == SDL_APP_LOWMEMORY || tipo == SDL_APP_TERMINATING)
+      memlog_ram_amostra(tipo == SDL_APP_LOWMEMORY ? "sdl-low-memory" : "sdl-terminating", video_pos(), 0);
+#endif
 #ifdef NV_TPK
     // SAIDA DO APP: o host para o player (#412). A sessao do video fica
     // suspensa no ponto exato e reabre quando o app volta (video_tpk.c).
@@ -5354,7 +5366,42 @@ static void introTmdbTardio(Uint32 agora) {
   }
 }
 
+#ifdef NV_RAM_TEST
+static void player_ram_sample(Uint32 now) {
+  static Uint32 checked, sampled, scanned;
+  static int hadVideo;
+  if (!comVideo) { hadVideo = 0; return; }
+  int first = !hadVideo;
+  if (!first && now - checked < 3000u) return;
+  hadVideo = 1; checked = now;
+  long available = memlog_livre_mb();
+  Uint32 cadence = available >= 0 && available < 200 ? 3000u : 15000u;
+  if (!first && now - sampled < cadence) return;
+  int processes = first || now - scanned >= 15000u;
+  sampled = now;
+  if (processes) scanned = now;
+  memlog_ram_amostra(first ? "playback-start" : "playback", video_pos(), processes);
+  video_ram_log();
+  legenda_ram_log();
+  assrender_ram_log();
+  seekr_ram_log();
+  long ranges, fetched, textures;
+  int blocks, total, textureCount;
+  mkvass_estatisticas(&ranges, &fetched, &blocks, &total);
+  tex_estatisticas(&textureCount, NULL, &textures, NULL, NULL);
+  const char *primary = faixas_legenda_externa_id()[0] ? "external" :
+                        faixas_legenda_ativa() >= 0 ? "embedded" : "off";
+  printf("[ram-player] ms=%llu pos=%.3f primary=%s mkvBlocks=%d mkvTotal=%d mkvRanges=%ld "
+         "mkvFetchedBytes=%ld uiTextures=%d uiTextureBytes=%ld\n",
+         memlog_ram_ms(), video_pos(), primary, blocks, total, ranges, fetched, textureCount, textures);
+  fflush(stdout);
+}
+#endif
+
 void player_atualizar(float dt, Uint32 agora) {
+#ifdef NV_RAM_TEST
+  player_ram_sample(agora);
+#endif
   { // Test build: say when the audio of another source starts, and why not.
     static int extVisto;
     char falha[160], t[384];

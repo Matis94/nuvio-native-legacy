@@ -6,6 +6,12 @@ typedef struct { long rss_kib, peak_kib, available_kib, total_kib; } MemlogInfo;
 void memlog_ler(MemlogInfo *);
 #endif
 
+#ifdef NV_RAM_TEST
+unsigned long long memlog_ram_ms(void);
+void memlog_ram_amostra(const char *event, double pos, int processes);
+void memlog_ram_evento(const char *event, unsigned generation);
+#endif
+
 // So nos pontos de log, nunca por quadro. Sem /proc valido, sufixo vazio.
 void memlog_amostra(char *sufixo, size_t tamanho);
 void memlog_evento(const char *evento);
