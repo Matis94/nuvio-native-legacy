@@ -405,7 +405,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .build-cache/sdk.tar.zst
-          key: native-v14-fixed-audio-sdk-amd64-hls-${{ env.NUVIO_WEBOS_HLS }}-${{ hashFiles('tools/Dockerfile', 'tools/build-ass-arm.sh', 'tools/build-dts-ffmpeg.sh', 'tools/tpk/libass-hybrid/hybrid.patch', 'tools/tpk/libass-hybrid/cflags') }}
+          key: native-v14-fixed-audio-sdk-amd64-hls-${{ env.NUVIO_WEBOS_HLS }}-${{ hashFiles('tools/Dockerfile', 'tools/build-ass-arm.sh', 'tools/build-dts-ffmpeg.sh', 'tools/tpk/libass-hybrid/hybrid.patch', 'tools/tpk/libass-hybrid/cflags', 'tools/webos/libass-system-font-map.patch') }}
       - name: Build webOS SDK, libass, FFmpeg and Rust
         run: |
           if [ -f .build-cache/sdk.tar.zst ]; then
@@ -422,7 +422,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .build-cache/sdk.tar.zst
-          key: native-v14-fixed-audio-sdk-amd64-hls-${{ env.NUVIO_WEBOS_HLS }}-${{ hashFiles('tools/Dockerfile', 'tools/build-ass-arm.sh', 'tools/build-dts-ffmpeg.sh', 'tools/tpk/libass-hybrid/hybrid.patch', 'tools/tpk/libass-hybrid/cflags') }}
+          key: native-v14-fixed-audio-sdk-amd64-hls-${{ env.NUVIO_WEBOS_HLS }}-${{ hashFiles('tools/Dockerfile', 'tools/build-ass-arm.sh', 'tools/build-dts-ffmpeg.sh', 'tools/tpk/libass-hybrid/hybrid.patch', 'tools/tpk/libass-hybrid/cflags', 'tools/webos/libass-system-font-map.patch') }}
       - name: Restore P2P cache
         uses: actions/cache/restore@v4
         with:

@@ -34,7 +34,7 @@ ENV NUVIO_ASS_ROOT=/opt/nuvio-ass
 # the new subtitle engine (NV_ASS_NOVO in tools/arm.sh). Change the patch or
 # its cflags and this layer (only from here on) is rebuilt.
 COPY build-ass-arm.sh /tmp/build-ass-arm.sh
-COPY tpk/libass-hybrid/hybrid.patch tpk/libass-hybrid/cflags /tmp/libass-hybrid/
+COPY tpk/libass-hybrid/hybrid.patch tpk/libass-hybrid/cflags webos/libass-system-font-map.patch /tmp/libass-hybrid/
 RUN chmod +x /tmp/build-ass-arm.sh \
   && CC=arm-webos-linux-gnueabi-gcc NUVIO_SYSROOT="$NUVIO_SYSROOT" \
      NUVIO_ASS_ROOT="$NUVIO_ASS_ROOT" /tmp/build-ass-arm.sh \

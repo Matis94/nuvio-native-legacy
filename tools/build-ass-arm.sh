@@ -90,13 +90,19 @@ if [ "$ASS_BASE" = hybrid ]; then
   tar -xzf "$BUILD/mpvNova-libass-$NOVA_REV.tar.gz" -C "$BUILD/libass-hybrid" --strip-components=1
   cd "$BUILD/libass-hybrid"
   patch -p1 -s --forward < "$HYBRID_DIR/hybrid.patch"
+  MAP_PATCH="$HYBRID_DIR/libass-system-font-map.patch"
+  if [ -f "$MAP_PATCH" ]; then patch -p1 -s --forward < "$MAP_PATCH"; fi
   ./autogen.sh >/dev/null
   # The cflags come after the image's -O2 (the last -O wins), as in tools/tpk/deps.sh.
   CFLAGS="$CFLAGS $(tr -d '\n' < "$HYBRID_DIR/cflags")" \
     ./configure --host="${CC%-gcc}" --prefix="$PREFIX" --enable-static --disable-shared --disable-fontconfig --disable-require-system-font-provider --disable-enca --disable-libunibreak --disable-asm
   make -j2; make install
   # What is inside, for tools/arm.sh and the [ass] tv log line.
-  { echo "$NOVA_REV"; cat "$HYBRID_DIR/hybrid.patch" "$HYBRID_DIR/cflags"; } | sha256sum | cut -d' ' -f1 > "$PREFIX/lib/.libass-hybrid"
+  {
+    echo "$NOVA_REV"
+    cat "$HYBRID_DIR/hybrid.patch" "$HYBRID_DIR/cflags"
+    if [ -f "$MAP_PATCH" ]; then cat "$MAP_PATCH"; fi
+  } | sha256sum | cut -d' ' -f1 > "$PREFIX/lib/.libass-hybrid"
   grep -q "ass_nv_set_engine" "$PREFIX/include/ass/ass.h" || { echo "libass hybrid: ASS_NV_API missing from ass.h" >&2; exit 1; }
 else
   fetch "https://github.com/libass/libass/releases/download/${LIBASS_VERSION}/libass-${LIBASS_VERSION}.tar.xz" libass.tar.xz
